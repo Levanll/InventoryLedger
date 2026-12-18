@@ -13,6 +13,7 @@ object RecType {
 /** 统一业务错误码 */
 object ErrCode {
     const val DUPLICATE_ITEM = "DUPLICATE_ITEM"
+    const val EXPIRY_BATCH_CONFLICT = "EXPIRY_BATCH_CONFLICT"
     const val INSUFFICIENT_STOCK = "INSUFFICIENT_STOCK"
     const val ITEM_NOT_FOUND = "ITEM_NOT_FOUND"
     const val ALREADY_REVERTED = "ALREADY_REVERTED"
@@ -55,6 +56,7 @@ data class InboundInput(
     val lowThreshold: Double = 0.0,
     val existingItemId: Long? = null,
     val allowCreateSpec: Boolean = false,
+    val requireFreshSpec: Boolean = false,
     // ---- 保质期 ----
     val expiryEnabled: Boolean = false,
     val productionDate: Long? = null,
