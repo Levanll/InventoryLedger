@@ -56,6 +56,13 @@ class InventoryService(private val db: AppDatabase) {
             )
         }
 
+        if (input.requireFreshSpec && input.spec.isBlank()) {
+            throw AppException(
+                ErrCode.INVALID_ARG,
+                "请填写不同的批次规格",
+                en = "Enter a different spec for this lot"
+            )
+        }
         val (expEnabled, prodDate, shelfDays) = normalizeExpiry(input)
 
         return db.withTransaction {
@@ -63,7 +70,7 @@ class InventoryService(private val db: AppDatabase) {
             val categoryId = input.categoryId ?: catDao.findIdByName("未分类", null)
 
             // ---- 分支 1：追加 ----
-            if (input.existingItemId != null) {
+            if (input.existingItemId != null && !input.requireFreshSpec) {
                 val item = itemDao.getById(input.existingItemId)
                     ?: throw AppException(
                         ErrCode.ITEM_NOT_FOUND, "待追加的商品不存在",
@@ -79,17 +86,15 @@ class InventoryService(private val db: AppDatabase) {
                     en = "Stock cannot exceed ${Constants.QTY_MAX.toInt()}"
                 )
                 }
-                // 追加时若用户填了新保质期信息则覆盖，否则保留原值
-                val newProd = if (expEnabled) prodDate else item.productionDate
-                val newShelf = if (expEnabled) shelfDays else item.shelfLifeDays
-                val newEnabled = if (expEnabled) true else item.expiryEnabled
+                // Validate inside the transaction and before changing any row or record.
+                val expiry = expiryForAppend(item, BatchExpiry(expEnabled, prodDate, shelfDays))
 
                 itemDao.update(
                     item.copy(
                         quantity = after,
-                        expiryEnabled = newEnabled && newProd != null && newShelf != null,
-                        productionDate = newProd,
-                        shelfLifeDays = newShelf,
+                        expiryEnabled = expiry.enabled,
+                        productionDate = expiry.productionDate,
+                        shelfLifeDays = expiry.shelfLifeDays,
                         categoryId = input.categoryId ?: item.categoryId,
                         updatedAt = now
                     )
@@ -108,9 +113,9 @@ class InventoryService(private val db: AppDatabase) {
             }
 
             // ---- 冲突检测 / 复活空条目 ----
-            if (!input.allowCreateSpec) {
+            if (!input.allowCreateSpec || input.requireFreshSpec) {
                 val dup = itemDao.findByNameSpec(name, input.spec.trim())
-                if (dup != null && dup.quantity > 0) {
+                if (dup != null && (dup.quantity > 0 || input.requireFreshSpec)) {
                     throw AppException(
                         ErrCode.DUPLICATE_ITEM,
                         "已存在同名同规格商品",
@@ -159,7 +164,7 @@ class InventoryService(private val db: AppDatabase) {
                     unit = input.unit,
                     quantity = round2(input.qty),
                     categoryId = categoryId,
-                    barcode = input.barcode,
+                    barcode = if (input.requireFreshSpec) null else input.barcode,
                     imageUri = input.imageUri,
                     lowThreshold = round2(input.lowThreshold),
                     expiryEnabled = expEnabled,
