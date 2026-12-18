@@ -34,6 +34,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
+import java.util.concurrent.atomic.AtomicLong
 
 /** 库存页 UI 状态 */
 data class InventoryUiState(
@@ -92,6 +94,9 @@ data class InboundUiState(
     val saving: Boolean = false,
     val lowThreshold: Double = 0.0,
     val dupPayload: Map<String, Any>? = null,
+    val expiryConflictSpec: String? = null,
+    val separateLotFromSpec: String? = null,
+    val expirySplitPending: Boolean = false,
     // ---- 扫码 ----
     val barcode: String? = null,
     val showScanner: Boolean = false,
@@ -245,7 +250,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     // 库存页
     // ==========================================================
 
-    fun refreshInventory() {
+    fun refreshInventory(reportError: () -> Boolean = { true }) {
         viewModelScope.launch {
             try {
                 val r = withContext(Dispatchers.IO) {
@@ -275,7 +280,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 )
             } catch (e: Exception) {
                 _inventory.value = _inventory.value.copy(loading = false)
-                _toast.value = I18n.s("读取失败：${e.message}", "Load failed: ${e.message}")
+                if (reportError()) _toast.value = I18n.s("读取失败：${e.message}", "Load failed: ${e.message}")
             }
         }
     }
@@ -399,10 +404,34 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     // 入库页
     // ==========================================================
 
+    private val inboundGeneration = AtomicLong(0)
+    private val inboundSaveMutex = Mutex()
+    // Main-thread owned jobs; lookup can update hit counts and adopting a suggestion can learn.
+    private val barcodeFormJobs = mutableListOf<Job>()
+
+    private fun matchesInboundForm(generation: Long): Boolean =
+        generation == inboundGeneration.get()
+
+    private fun cancelBarcodeFormJobs(): List<Job> {
+        barcodeFormJobs.removeAll { it.isCompleted }
+        val jobs = barcodeFormJobs.toList()
+        jobs.forEach { it.cancel() }
+        return jobs
+    }
+
+    private fun trackBarcodeFormJob(job: Job) {
+        barcodeFormJobs.removeAll { it.isCompleted }
+        if (!job.isCompleted) barcodeFormJobs.add(job)
+    }
+
     fun openInbound(presetItemId: Long? = null) {
+        val generation = inboundGeneration.incrementAndGet()
+        cancelBarcodeFormJobs()
         viewModelScope.launch {
             val defaults = withContext(Dispatchers.IO) { loadFormDefaults() }
+            if (!matchesInboundForm(generation)) return@launch
             val cats = withContext(Dispatchers.IO) { catSvc.listForPick() }
+            if (!matchesInboundForm(generation)) return@launch
             _inbound.value = InboundUiState(
                 unit = defaults.first,
                 lowThreshold = defaults.second,
@@ -410,10 +439,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             )
             if (presetItemId != null) {
                 val item = withContext(Dispatchers.IO) { inv.getItem(presetItemId) }
+                if (!matchesInboundForm(generation)) return@launch
                 if (item != null) {
                     val path = item.categoryId?.let {
                         withContext(Dispatchers.IO) { cls.pathOf(it) }
                     } ?: ""
+                    if (!matchesInboundForm(generation)) return@launch
                     _inbound.value = _inbound.value.copy(
                         existingItemId = item.id,
                         name = item.name,
@@ -442,6 +473,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** 扫码入口：打开相机 */
     fun openScanner() {
+        if (_inbound.value.separateLotFromSpec != null || _inbound.value.expirySplitPending) return
         _inbound.value = _inbound.value.copy(showScanner = true)
     }
 
@@ -458,9 +490,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      *   3. 都查不到 → 只填条码，其余手填
      */
     fun onBarcodeScanned(code: String) {
+        if (_inbound.value.separateLotFromSpec != null || _inbound.value.expirySplitPending) return
         val trimmed = code.trim()
         if (trimmed.isEmpty()) return
-        viewModelScope.launch {
+        val generation = inboundGeneration.get()
+        trackBarcodeFormJob(viewModelScope.launch {
+            if (!matchesInboundForm(generation)) return@launch
             _inbound.value = _inbound.value.copy(
                 showScanner = false,
                 barcode = trimmed,
@@ -468,7 +503,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 lookingUp = true
             )
 
-            val info = withContext(Dispatchers.IO) { barcodeLookup.lookup(trimmed) }
+            val info = withContext(Dispatchers.IO) {
+                if (!matchesInboundForm(generation)) return@withContext null
+                barcodeLookup.lookup(trimmed)
+            }
+            if (!matchesInboundForm(generation)) return@launch
 
             if (info == null) {
                 _inbound.value = _inbound.value.copy(lookingUp = false)
@@ -486,7 +525,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     withContext(Dispatchers.IO) { cls.pathOf(it) }
                 } ?: info.categoryHint ?: ""
 
+                if (!matchesInboundForm(generation)) return@launch
                 val item = withContext(Dispatchers.IO) { inv.getByBarcode(trimmed) }
+                if (!matchesInboundForm(generation)) return@launch
                 _inbound.value = _inbound.value.copy(
                     lookingUp = false,
                     existingItemId = item?.id,
@@ -518,15 +559,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 lookingUp = false,
                 scanSuggestion = info
             )
-        }
+        })
     }
 
     /** 用户点「采用建议」：把结果写进表单，并记入本地自学习库 */
     fun applyScanSuggestion() {
-        val info = _inbound.value.scanSuggestion ?: return
-        val barcode = _inbound.value.barcode
-        viewModelScope.launch {
+        val form = _inbound.value
+        if (form.separateLotFromSpec != null || form.expirySplitPending) return
+        val info = form.scanSuggestion ?: return
+        val barcode = form.barcode
+        val generation = inboundGeneration.get()
+        trackBarcodeFormJob(viewModelScope.launch {
             val r = withContext(Dispatchers.IO) { cls.classify(info.name) }
+            if (!matchesInboundForm(generation)) return@launch
             val finalCatId = info.categoryId ?: r.categoryId ?: _inbound.value.categoryId
             val finalPath = r.categoryPath ?: info.categoryHint ?: _inbound.value.categoryPath
             val finalName = if (info.brand != null) "${info.brand} ${info.name}" else info.name
@@ -544,6 +589,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             // 采用即记住，下次扫同一商品直接命中本地库
             if (barcode != null) {
                 withContext(Dispatchers.IO) {
+                    if (!matchesInboundForm(generation)) return@withContext
                     barcodeLookup.remember(
                         barcode = barcode,
                         name = finalName,
@@ -554,7 +600,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     )
                 }
             }
-        }
+        })
     }
 
     fun dismissScanSuggestion() {
@@ -570,6 +616,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun inboundNameChanged(v: String) {
         val cur = _inbound.value
         _inbound.value = cur.copy(name = v)
+        if (cur.separateLotFromSpec != null || cur.expirySplitPending) return
 
         if (v.trim().isEmpty()) {
             _inbound.value = _inbound.value.copy(
@@ -593,9 +640,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
 
+        val generation = inboundGeneration.get()
         viewModelScope.launch {
             val sug = withContext(Dispatchers.IO) { inv.suggestByName(v) }
+            if (!matchesInboundForm(generation)) return@launch
             val r = withContext(Dispatchers.IO) { cls.prefill(v, null) }
+            if (!matchesInboundForm(generation)) return@launch
             _inbound.value = _inbound.value.copy(
                 suggests = sug,
                 categoryId = r.categoryId ?: _inbound.value.categoryId,
@@ -698,8 +748,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun inboundUseSuggestion(s: ItemWithCategory) {
+        if (_inbound.value.separateLotFromSpec != null || _inbound.value.expirySplitPending) return
+        val generation = inboundGeneration.get()
         viewModelScope.launch {
             val path = s.categoryId?.let { withContext(Dispatchers.IO) { cls.pathOf(it) } } ?: ""
+            if (!matchesInboundForm(generation)) return@launch
             _inbound.value = _inbound.value.copy(
                 existingItemId = s.id,
                 name = s.name,
@@ -749,53 +802,85 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun inboundSave(allowCreateSpec: Boolean, onSaved: (InboundResult?) -> Unit) {
         val s = _inbound.value
-        if (s.name.trim().isEmpty() || s.qty <= 0 || s.saving) return
+        if (s.name.trim().isEmpty() || s.qty <= 0 || s.saving || s.expirySplitPending) return
+        val separateLot = s.separateLotFromSpec != null
+        if (separateLot && (s.spec.isBlank() || s.spec.trim() == s.separateLotFromSpec)) {
+            _toast.value = I18n.s("请填写不同的批次规格", "Enter a different spec for this lot")
+            return
+        }
+        val generation = inboundGeneration.get()
         _inbound.value = s.copy(saving = true)
 
         viewModelScope.launch {
-            try {
-                val r = withContext(Dispatchers.IO) {
-                    val res = inv.inbound(
-                        InboundInput(
-                            name = s.name, spec = s.spec, unit = s.unit, qty = s.qty,
-                            categoryId = s.categoryId, lowThreshold = s.lowThreshold,
-                            existingItemId = s.existingItemId,
-                            allowCreateSpec = allowCreateSpec,
-                            barcode = s.barcode,
-                            expiryEnabled = s.expiryEnabled,
-                            productionDate = s.productionDate,
-                            shelfLifeDays = s.shelfLifeDays
-                        )
-                    )
-                    if (s.categoryId != null) cls.learn(s.name, s.categoryId)
-                    // 只要带条码保存，就记住「条码 → 商品信息」。
-                    // 这样即使用户纯手填，下次扫同一商品也能自动带出。
-                    val bc = s.barcode
-                    if (!bc.isNullOrBlank()) {
-                        barcodeLookup.remember(
-                            barcode = bc,
-                            name = s.name,
-                            brand = null,
-                            spec = s.spec,
-                            categoryId = s.categoryId,
-                            source = "local"
+            finishInboundSave(
+                saveMutex = inboundSaveMutex,
+                isCurrentForm = { matchesInboundForm(generation) },
+                save = {
+                    barcodeFormJobs.filter { it.isCancelled && !it.isCompleted }
+                        .forEach { it.join() }
+                    withContext(Dispatchers.IO) {
+                        inv.inbound(
+                            InboundInput(
+                                name = s.name, spec = s.spec, unit = s.unit, qty = s.qty,
+                                categoryId = s.categoryId, lowThreshold = s.lowThreshold,
+                                existingItemId = if (separateLot) null else s.existingItemId,
+                                allowCreateSpec = !separateLot && allowCreateSpec,
+                                requireFreshSpec = separateLot,
+                                barcode = if (separateLot) null else s.barcode,
+                                expiryEnabled = s.expiryEnabled,
+                                productionDate = s.productionDate,
+                                shelfLifeDays = s.shelfLifeDays
+                            )
                         )
                     }
-                    res
+                },
+                onCommitted = {
+                    refreshInventory { matchesInboundForm(generation) }
+                    refreshStatsIfCurrentMonth()
+                    // Wait under the save mutex so an older committed mapping cannot
+                    // overwrite the mapping of a newer save that has already finished.
+                    withContext(Dispatchers.IO) {
+                        try {
+                            if (s.categoryId != null) cls.learn(s.name, s.categoryId)
+                            val bc = if (separateLot) null else s.barcode
+                            if (!bc.isNullOrBlank()) {
+                                barcodeLookup.remember(
+                                    barcode = bc,
+                                    name = s.name,
+                                    brand = null,
+                                    spec = s.spec,
+                                    categoryId = s.categoryId,
+                                    source = "local"
+                                )
+                            }
+                        } catch (e: kotlinx.coroutines.CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            android.util.Log.w("InventoryLedger", "Post-save learning failed", e)
+                        }
+                    }
+                },
+                onCurrentSuccess = { result ->
+                    _inbound.value = _inbound.value.copy(saving = false)
+                    onSaved(result)
+                },
+                onCurrentFailure = { e ->
+                    _inbound.value = _inbound.value.copy(saving = false)
+                    when (e.code) {
+                        ErrCode.EXPIRY_BATCH_CONFLICT -> _inbound.value = _inbound.value.copy(
+                            expiryConflictSpec = e.payload["existingSpec"] as? String
+                        )
+                        ErrCode.DUPLICATE_ITEM -> if (separateLot) {
+                            _toast.value = I18n.s("该规格已存在，请填写不同的批次规格",
+                                "That spec already exists; enter a different spec for this lot")
+                        } else {
+                            _inbound.value = _inbound.value.copy(dupPayload = e.payload)
+                        }
+                        else -> _toast.value = e.message
+                    }
+                    onSaved(null)
                 }
-                _inbound.value = _inbound.value.copy(saving = false)
-                refreshInventory()
-                refreshStatsIfCurrentMonth()
-                onSaved(r)
-            } catch (e: AppException) {
-                _inbound.value = _inbound.value.copy(saving = false)
-                if (e.code == ErrCode.DUPLICATE_ITEM) {
-                    _inbound.value = _inbound.value.copy(dupPayload = e.payload)
-                } else {
-                    _toast.value = e.message
-                }
-                onSaved(null)
-            }
+            )
         }
     }
 
@@ -813,9 +898,45 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         inboundSave(false, onSaved)
     }
 
+    fun inboundDismissExpiryConflict() {
+        _inbound.value = _inbound.value.copy(expiryConflictSpec = null)
+    }
+
+    fun inboundCreateSeparateLot() {
+        val s = _inbound.value
+        if (s.expirySplitPending) return
+        val originalSpec = s.expiryConflictSpec ?: return
+        val generation = inboundGeneration.incrementAndGet()
+        _inbound.value = s.copy(expiryConflictSpec = null, expirySplitPending = true)
+        val priorBarcodeJobs = cancelBarcodeFormJobs()
+        viewModelScope.launch {
+            // Wait for a previously started lookup/learning transaction to finish or cancel.
+            // Use the current form, not the snapshot, so interim independent edits survive.
+            priorBarcodeJobs.forEach { it.join() }
+            if (!matchesInboundForm(generation)) return@launch
+            _inbound.value = _inbound.value.copy(
+                expirySplitPending = false,
+                separateLotFromSpec = originalSpec,
+                existingItemId = null,
+                dupPayload = null,
+                nameConflict = null,
+                barcode = null,
+                scanSuggestion = null,
+                suggests = emptyList(),
+                showScanner = false,
+                lookingUp = false,
+                spec = ""
+            )
+        }
+    }
+
     fun inboundDismissDup() { _inbound.value = _inbound.value.copy(dupPayload = null) }
 
-    fun resetInbound() { _inbound.value = InboundUiState() }
+    fun resetInbound() {
+        inboundGeneration.incrementAndGet()
+        cancelBarcodeFormJobs()
+        _inbound.value = InboundUiState()
+    }
 
     // ==========================================================
     // 月度统计
