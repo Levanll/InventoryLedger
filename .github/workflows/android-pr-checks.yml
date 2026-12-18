@@ -41,3 +41,20 @@ jobs:
 
       - name: Compile debug Kotlin and run available unit tests
         run: gradle --no-daemon --stacktrace :app:compileDebugKotlin :app:testDebugUnitTest
+
+      - name: Compile Android instrumentation tests when sources are present
+        run: |
+          set -euo pipefail
+          sources=app/src/androidTest
+          if [[ ! -d "$sources" ]]; then
+            echo "No Android instrumentation source directory; compilation not applicable."
+            exit 0
+          fi
+          source=$(find "$sources" -type f \( -name '*.kt' -o -name '*.java' \) -print -quit)
+          if [[ -z "$source" ]]; then
+            echo "No Kotlin or Java instrumentation sources; compilation not applicable."
+            exit 0
+          fi
+          gradle --no-daemon --stacktrace :app:assembleDebugAndroidTest
+          test -s app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+          echo "Instrumentation APK compiled. No emulator or device tests were run."
