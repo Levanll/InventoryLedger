@@ -1152,7 +1152,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 }
 
                 _download.value = DownloadUiState.Verifying
-                if (!updateDownloader.verifySignature(apk)) {
+                if (!updateDownloader.verifyUpdate(apk)) {
                     updateDownloader.discard()
                     apk.delete()
                     _download.value = DownloadUiState.Failed(

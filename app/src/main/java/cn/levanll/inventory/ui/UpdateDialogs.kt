@@ -222,7 +222,7 @@ fun UpdateVerifyingDialog() {
         },
         text = {
             Text(
-                I18n.s("确认文件完整且签名一致…", "Checking the file is complete and correctly signed…"),
+                I18n.s("确认安装包完整性、应用标识、版本和签名…", "Checking package integrity, app identity, version, and signature…"),
                 fontSize = 13.sp
             )
         },
