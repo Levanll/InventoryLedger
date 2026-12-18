@@ -24,8 +24,11 @@ class InboundExpiryRoomTest {
             "Run only on a fresh disposable API 34 Google Android emulator"
         }
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build().use { db ->
+        val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        try {
             runBlocking { test(db, InventoryService(db)) }
+        } finally {
+            db.close()
         }
     }
 
