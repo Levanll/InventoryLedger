@@ -44,6 +44,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -56,6 +57,8 @@ import cn.levanll.inventory.i18n.UnitNames
 import cn.levanll.inventory.i18n.CategoryNames
 import cn.levanll.inventory.domain.Constants
 import cn.levanll.inventory.domain.InboundResult
+import cn.levanll.inventory.domain.localDateToPickerMillis
+import cn.levanll.inventory.domain.pickerMillisToLocalDate
 import cn.levanll.inventory.domain.startOfDay
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -473,6 +476,7 @@ fun InboundScreen(
                             )
                         }
                         Switch(
+                            modifier = Modifier.testTag("inbound.expiry.switch"),
                             checked = s.expiryEnabled,
                             onCheckedChange = { vm.setExpiryEnabled(it) }
                         )
@@ -488,6 +492,7 @@ fun InboundScreen(
                                     .height(48.dp)
                                     .clip(RoundedCornerShape(12.dp))
                                     .background(MaterialTheme.colorScheme.surface)
+                                    .testTag("inbound.production-date")
                                     .clickable { showDatePicker = true }
                                     .padding(horizontal = 14.dp),
                                 verticalAlignment = Alignment.CenterVertically
@@ -504,7 +509,7 @@ fun InboundScreen(
                                     color = if (s.productionDate == null)
                                         MaterialTheme.colorScheme.onSurfaceVariant
                                     else MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.weight(1f)
+                                    modifier = Modifier.weight(1f).testTag("inbound.production-date.value")
                                 )
                                 Icon(
                                     Icons.Default.DateRange, I18n.s("选择日期", "Select date"),
@@ -804,13 +809,15 @@ fun InboundScreen(
         // ---- 生产日期选择 ----
         if (showDatePicker) {
             val pickerState = rememberDatePickerState(
-                initialSelectedDateMillis = s.productionDate ?: System.currentTimeMillis()
+                initialSelectedDateMillis = localDateToPickerMillis(
+                    s.productionDate ?: System.currentTimeMillis()
+                )
             )
             DatePickerDialog(
                 onDismissRequest = { showDatePicker = false },
                 confirmButton = {
                     TextButton(onClick = {
-                        pickerState.selectedDateMillis?.let { vm.setProductionDate(it) }
+                        pickerState.selectedDateMillis?.let { vm.setProductionDate(pickerMillisToLocalDate(it)) }
                         showDatePicker = false
                     }) { Text(I18n.s("确定", "OK")) }
                 },
@@ -818,7 +825,7 @@ fun InboundScreen(
                     TextButton(onClick = { showDatePicker = false }) { Text(I18n.s("取消", "Cancel")) }
                 }
             ) {
-                DatePicker(state = pickerState)
+                DatePicker(state = pickerState, modifier = Modifier.testTag("inbound.material-date-picker"))
             }
         }
 
