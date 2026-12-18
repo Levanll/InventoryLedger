@@ -44,6 +44,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -475,6 +476,7 @@ fun InboundScreen(
                             )
                         }
                         Switch(
+                            modifier = Modifier.testTag("inbound.expiry.switch"),
                             checked = s.expiryEnabled,
                             onCheckedChange = { vm.setExpiryEnabled(it) }
                         )
@@ -490,6 +492,7 @@ fun InboundScreen(
                                     .height(48.dp)
                                     .clip(RoundedCornerShape(12.dp))
                                     .background(MaterialTheme.colorScheme.surface)
+                                    .testTag("inbound.production-date")
                                     .clickable { showDatePicker = true }
                                     .padding(horizontal = 14.dp),
                                 verticalAlignment = Alignment.CenterVertically
@@ -506,7 +509,7 @@ fun InboundScreen(
                                     color = if (s.productionDate == null)
                                         MaterialTheme.colorScheme.onSurfaceVariant
                                     else MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.weight(1f)
+                                    modifier = Modifier.weight(1f).testTag("inbound.production-date.value")
                                 )
                                 Icon(
                                     Icons.Default.DateRange, I18n.s("选择日期", "Select date"),
@@ -822,7 +825,7 @@ fun InboundScreen(
                     TextButton(onClick = { showDatePicker = false }) { Text(I18n.s("取消", "Cancel")) }
                 }
             ) {
-                DatePicker(state = pickerState)
+                DatePicker(state = pickerState, modifier = Modifier.testTag("inbound.material-date-picker"))
             }
         }
 
