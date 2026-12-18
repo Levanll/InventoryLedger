@@ -218,13 +218,27 @@ fun InventoryScreen(
                 }
             }
 
+            val emptyPresentation = inventoryEmptyPresentation(
+                hasInStock = state.items.isNotEmpty(),
+                hasUsedUp = state.usedUp.isNotEmpty(),
+                keyword = state.keyword,
+                selectedCategory = state.selectedCat
+            )
             when {
                 state.loading -> LoadingSkeleton()
-                // 只有「主列表和已用完都为空」才算真正空库存。
-                // 若只看 items，把最后一个商品归零并选「保留记录」后，
-                // 已用完分区会连同「恢复/删除」入口一起消失，
-                // 界面反而显示「还没有商品」—— 正是本版本要修的那个问题。
-                state.items.isEmpty() && state.usedUp.isEmpty() ->
+                emptyPresentation == InventoryEmptyPresentation.FILTER_HINT -> {
+                    Box(Modifier.fillMaxSize().padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
+                        Text(
+                            I18n.s(
+                                "没有可显示的商品。可调整搜索或分类。",
+                                "No items to display. Try changing the search or category."
+                            ),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                        )
+                    }
+                }
+                emptyPresentation == InventoryEmptyPresentation.FIRST_ITEM ->
                     EmptyState(I18n.s("还没有商品", "No items yet"), I18n.s("立即入库", "Add now")) { onOpenInbound(null) }
                 else -> {
                     val listState = rememberLazyListState()
