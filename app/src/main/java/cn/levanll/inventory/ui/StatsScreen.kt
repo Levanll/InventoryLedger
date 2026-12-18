@@ -315,8 +315,8 @@ private fun OverviewCard(s: StatsUiState, onOpenAll: () -> Unit) {
         ) {
             Text(
                 I18n.s(
-                    "${s.month.label()}全部流水（${s.overview.inCount + s.overview.outCount} 条）",
-                    "All records in ${s.month.label()} (${s.overview.inCount + s.overview.outCount})"
+                    "${s.month.label()}全部流水",
+                    "All records in ${s.month.label()}"
                 ),
                 fontSize = 13.sp,
                 color = MaterialTheme.colorScheme.primary,
