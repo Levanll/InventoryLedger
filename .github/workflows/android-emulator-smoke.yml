@@ -1,0 +1,147 @@
+name: InventoryLedger emulator smoke (manual QA)
+
+# Disposable hosted emulator only: the debug package has the same ID as release.
+# This verifies debug install/startup only, not date behavior, scanning,
+# data migration, signing, or compatibility on any device.
+# workflow_dispatch requires this definition to exist on the default branch.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  QA_SOURCE_SHA: ae4ed8217d2e2827b6b9383f2ff9a5671b2572de
+
+jobs:
+  emulator-smoke:
+    if: github.repository == 'Levanll/InventoryLedger' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Check out the exact reviewed source
+        uses: actions/checkout@v4
+        with:
+          repository: Levanll/InventoryLedger
+          ref: ${{ env.QA_SOURCE_SHA }}
+          persist-credentials: false
+
+      - name: Check source and runner prerequisites
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$QA_SOURCE_SHA"
+          if [[ ! -c /dev/kvm || ! -r /dev/kvm || ! -w /dev/kvm ]]; then
+            echo "::error::KVM is not usable by this runner; no permission changes will be attempted."
+            exit 1
+          fi
+          sdk_root="${ANDROID_SDK_ROOT:-${ANDROID_HOME:?Android SDK is unavailable}}"
+          test -f "$sdk_root/platforms/android-34/android.jar"
+          test -d "$sdk_root/build-tools/34.0.0"
+          command -v sdkmanager
+          command -v avdmanager
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle 8.9
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+          cache-disabled: true
+
+      - name: Assemble pinned debug APK and run JVM unit tests
+        run: |
+          set -euo pipefail
+          timeout 8m gradle --no-daemon --stacktrace :app:assembleDebug :app:testDebugUnitTest
+          apk=app/build/outputs/apk/debug/app-debug.apk
+          test -f "$apk"
+          sdk_root="${ANDROID_SDK_ROOT:-${ANDROID_HOME:?Android SDK is unavailable}}"
+          apk_info=$("$sdk_root/build-tools/34.0.0/aapt" dump badging "$apk")
+          grep -Eq "^package: name='cn\.levanll\.inventory' " <<<"$apk_info"
+          grep -Eq "^launchable-activity: name='cn\.levanll\.inventory\.MainActivity'" <<<"$apk_info"
+          grep -Fxq 'application-debuggable' <<<"$apk_info"
+
+      - name: Prepare official Android 34 emulator image
+        run: |
+          set -euo pipefail
+          sdk_root="${ANDROID_SDK_ROOT:-${ANDROID_HOME:?Android SDK is unavailable}}"
+          timeout 8m sdkmanager --sdk_root="$sdk_root" --install emulator platform-tools 'system-images;android-34;google_apis;x86_64' </dev/null
+          timeout 30s "$sdk_root/emulator/emulator" -accel-check
+
+      - name: Boot isolated AVD and smoke-test installed debug build
+        run: |
+          set -euo pipefail
+          sdk_root="${ANDROID_SDK_ROOT:-${ANDROID_HOME:?Android SDK is unavailable}}"
+          adb="$sdk_root/platform-tools/adb"
+          emulator="$sdk_root/emulator/emulator"
+          scratch=$(mktemp -d "$RUNNER_TEMP/inventoryledger-qa.XXXXXX")
+          export ANDROID_USER_HOME="$scratch/android-user"
+          export ANDROID_AVD_HOME="$scratch/avds"
+          mkdir -p "$ANDROID_USER_HOME" "$ANDROID_AVD_HOME" "$scratch/data"
+          avd="inventoryledger_qa_${GITHUB_RUN_ID}_${GITHUB_RUN_ATTEMPT}"
+          port=$((5554 + 2 * (GITHUB_RUN_ID % 16)))
+          serial="emulator-$port"
+          emulator_pid=""
+          cleanup() {
+            if [[ -n "$emulator_pid" ]] && jobs -pr | grep -Fxq "$emulator_pid"; then
+              kill -TERM "$emulator_pid" 2>/dev/null || true
+              for _ in {1..10}; do
+                kill -0 "$emulator_pid" 2>/dev/null || break
+                sleep 1
+              done
+              if jobs -pr | grep -Fxq "$emulator_pid"; then
+                kill -KILL "$emulator_pid" 2>/dev/null || true
+              fi
+              wait "$emulator_pid" 2>/dev/null || true
+            fi
+          }
+          trap cleanup EXIT
+          trap 'exit 130' INT
+          trap 'exit 143' TERM
+
+          devices=$(timeout 30s "$adb" devices)
+          if awk -v serial="$serial" '$1 == serial { found=1 } END { exit !found }' <<<"$devices"; then
+            echo "::error::Expected disposable emulator serial is already in use."
+            exit 1
+          fi
+          timeout 60s avdmanager create avd --name "$avd" --package 'system-images;android-34;google_apis;x86_64' <<< 'no'
+          "$emulator" -avd "$avd" -port "$port" -datadir "$scratch/data" \
+            -accel on -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader \
+            >"$scratch/emulator.log" 2>&1 &
+          emulator_pid=$!
+
+          booted=false
+          deadline=$((SECONDS + 240))
+          while (( SECONDS < deadline )); do
+            if ! kill -0 "$emulator_pid" 2>/dev/null; then
+              echo "::error::The disposable Android emulator stopped before boot."
+              exit 1
+            fi
+            ready=$(timeout 5s "$adb" -s "$serial" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)
+            if [[ "$ready" == 1 ]] && timeout 5s "$adb" -s "$serial" shell pm path android >/dev/null 2>&1; then
+              booted=true
+              break
+            fi
+            sleep 2
+          done
+          [[ "$booted" == true ]] || { echo "::error::Android boot timed out."; exit 1; }
+
+          # Confirm that only our new AVD receives an APK with the same ID as release.
+          avd_name=$(timeout 10s "$adb" -s "$serial" emu avd name | tr -d '\r')
+          [[ "${avd_name%%$'\n'*}" == "$avd" ]] || {
+            echo "::error::The emulator is not the AVD created by this job."; exit 1;
+          }
+          pkg=cn.levanll.inventory
+          installed=$(timeout 10s "$adb" -s "$serial" shell pm list packages --user 0 "$pkg" | tr -d '\r')
+          if [[ -n "$installed" ]]; then
+            echo "::error::InventoryLedger already exists in the emulator; refusing to replace it."
+            exit 1
+          fi
+          timeout 60s "$adb" -s "$serial" install app/build/outputs/apk/debug/app-debug.apk
+          launch=$(timeout 30s "$adb" -s "$serial" shell am start -W -n "$pkg/cn.levanll.inventory.MainActivity" | tr -d '\r')
+          grep -Fxq 'Status: ok' <<<"$launch"
+          timeout 10s "$adb" -s "$serial" shell pidof "$pkg" | grep -Eq '^[0-9]+([[:space:]]+[0-9]+)*[[:space:]]*$'
+          echo "Pinned debug APK installed; Android reported activity launch success and an app PID."
