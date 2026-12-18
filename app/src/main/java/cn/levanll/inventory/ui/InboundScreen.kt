@@ -153,7 +153,7 @@ fun InboundScreen(
                         .height(52.dp)
                         .clip(RoundedCornerShape(12.dp))
                         .background(MaterialTheme.colorScheme.surface)
-                        .clickable { vm.openScanner() }
+                        .clickable(enabled = s.separateLotFromSpec == null) { vm.openScanner() }
                         .padding(horizontal = 14.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -298,7 +298,7 @@ fun InboundScreen(
                 }
 
                 // 联想面板
-                if (s.suggests.isNotEmpty()) {
+                if (s.separateLotFromSpec == null && s.suggests.isNotEmpty()) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -362,6 +362,11 @@ fun InboundScreen(
                                 .padding(horizontal = 8.dp, vertical = 4.dp)
                         )
                     }
+                }
+
+                if (s.separateLotFromSpec != null) {
+                    Text(I18n.s("新批次不沿用原条码。请输入不同规格或批次名。",
+                        "This lot will not reuse the barcode. Enter a different spec or lot name."))
                 }
 
                 // 规格
@@ -858,6 +863,27 @@ fun InboundScreen(
                 },
                 dismissButton = {
                     TextButton(onClick = { vm.closeCategoryEditor() }) { Text(I18n.s("取消", "Cancel")) }
+                }
+            )
+        }
+
+        if (s.expiryConflictSpec != null) {
+            AlertDialog(
+                onDismissRequest = { vm.inboundDismissExpiryConflict() },
+                title = { Text(I18n.s("保质期不一致", "Expiry dates do not match")) },
+                text = { Text(I18n.s(
+                    "已有库存的到期日或保质期设置不同，不能合并。另建批次会保留本次数量，原条码仍归旧条目。",
+                    "This stock has a different expiry date or tracking setting. Create a separate lot to keep the entered quantity without moving the original barcode."
+                )) },
+                confirmButton = {
+                    TextButton(onClick = { vm.inboundCreateSeparateLot() }) {
+                        Text(I18n.s("另建批次", "Create separate lot"))
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { vm.inboundDismissExpiryConflict() }) {
+                        Text(I18n.s("返回修改", "Go back and edit"))
+                    }
                 }
             )
         }
