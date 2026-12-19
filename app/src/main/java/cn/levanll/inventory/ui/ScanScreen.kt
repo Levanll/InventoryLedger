@@ -196,11 +196,10 @@ private fun CameraScanner(
         val probe = ScanSessionQaProbe.onSession
         if (probe != null) {
             probe(openForProvider, submit)
-            onDispose {
+            return@DisposableEffect onDispose {
                 session.close()
                 executor.shutdown()
             }
-            return@DisposableEffect
         }
         val future = ProcessCameraProvider.getInstance(ctx)
         var provider: ProcessCameraProvider? = null
