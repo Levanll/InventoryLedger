@@ -31,4 +31,16 @@ class ExpiryPresentationTest {
             assertEquals(ExpiryPresentation(expected, days), expiryPresentation(now + day * days, now))
         }
     }
+
+    @Test
+    fun editorDistinguishesPastExpiryWithoutChangingFutureDateEstimates() {
+        assertEquals(EditorExpiryPreview(false, 0), editorExpiryPreview(now, now, now))
+        assertEquals(EditorExpiryPreview(true, 0), editorExpiryPreview(now, now + 1, now))
+        assertEquals(EditorExpiryPreview(true, 0), editorExpiryPreview(now, now + day - 1, now))
+        assertEquals(EditorExpiryPreview(true, 1), editorExpiryPreview(now, now + day, now + day))
+        assertEquals(EditorExpiryPreview(true, 7), editorExpiryPreview(now, now + 7 * day, now + 7 * day))
+        assertEquals(false, editorExpiryPreview(now + 7 * day, now, now).warn)
+        assertEquals(false, editorExpiryPreview(now + 7 * day, now + day / 2, now).warn)
+        assertEquals(true, editorExpiryPreview(now + 6 * day, now, now).warn)
+    }
 }
