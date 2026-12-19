@@ -230,7 +230,6 @@ private fun CameraScanner(
                     }
 
                     if (code != null && found.compareAndSet(false, true)) {
-                        Log.d(TAG, "hit=$code")
                         previewView.post { onScanned(code) }
                     }
                 }
