@@ -56,6 +56,8 @@ import cn.levanll.inventory.i18n.UnitNames
 import cn.levanll.inventory.i18n.CategoryNames
 import cn.levanll.inventory.domain.Constants
 import cn.levanll.inventory.domain.InboundResult
+import cn.levanll.inventory.domain.localDateToPickerMillis
+import cn.levanll.inventory.domain.pickerMillisToLocalDate
 import cn.levanll.inventory.domain.startOfDay
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -804,13 +806,15 @@ fun InboundScreen(
         // ---- 生产日期选择 ----
         if (showDatePicker) {
             val pickerState = rememberDatePickerState(
-                initialSelectedDateMillis = s.productionDate ?: System.currentTimeMillis()
+                initialSelectedDateMillis = localDateToPickerMillis(
+                    s.productionDate ?: System.currentTimeMillis()
+                )
             )
             DatePickerDialog(
                 onDismissRequest = { showDatePicker = false },
                 confirmButton = {
                     TextButton(onClick = {
-                        pickerState.selectedDateMillis?.let { vm.setProductionDate(it) }
+                        pickerState.selectedDateMillis?.let { vm.setProductionDate(pickerMillisToLocalDate(it)) }
                         showDatePicker = false
                     }) { Text(I18n.s("确定", "OK")) }
                 },
