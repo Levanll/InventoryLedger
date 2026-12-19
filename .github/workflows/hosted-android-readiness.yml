@@ -1,0 +1,37 @@
+name: Hosted Android emulator readiness (branch only)
+
+on:
+  push:
+    branches: [qa/hosted-android-readiness-20261219]
+
+permissions: {}
+
+jobs:
+  probe:
+    if: github.repository == 'Levanll/InventoryLedger'
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-22.04]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 3
+    steps:
+      - name: Check existing Android SDK and hardware acceleration without modifying the runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk_root="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
+          if [[ ! -c /dev/kvm ]]; then
+            echo "KVM_NODE=absent" >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          if [[ ! -r /dev/kvm || ! -w /dev/kvm ]]; then
+            echo "KVM_NODE=not-accessible-to-runner" >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          if [[ -z "$sdk_root" || ! -x "$sdk_root/emulator/emulator" ]]; then
+            echo "ANDROID_EMULATOR=not-preinstalled" >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          timeout 30s "$sdk_root/emulator/emulator" -accel-check
+          echo "EMULATOR_ACCEL_CHECK=passed" >> "$GITHUB_STEP_SUMMARY"
