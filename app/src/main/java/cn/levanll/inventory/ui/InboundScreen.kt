@@ -664,7 +664,7 @@ fun InboundScreen(
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Text(
-                                            u, fontSize = 14.sp,
+                                            UnitNames.of(u), fontSize = 14.sp,
                                             color = if (u == s.unit) Color.White
                                             else MaterialTheme.colorScheme.onSurface
                                         )
