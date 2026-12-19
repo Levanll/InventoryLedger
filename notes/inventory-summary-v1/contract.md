@@ -44,3 +44,34 @@ scratch=$(mktemp -d)
 kotlinc notes/inventory-summary-v1/InventorySummaryMapper.kt notes/inventory-summary-v1/MapperCheck.kt -jvm-target 17 -include-runtime -d "$scratch/mapper-test.jar"
 java -jar "$scratch/mapper-test.jar"
 ```
+
+## Synthetic snapshot query prototype
+
+The two SELECTs in `stock-source.sql` and `category-source.sql` show a minimal
+source projection for the mapper. Stock rows are positive and undeleted, so
+the adapter would pass a null deletion marker. The expiry expression matches
+the existing inventory-list SQL and does not use timezone conversions. Category
+IDs and ancestry are internal inputs to path resolution, not JSON fields;
+unreferenced categories do not enter the report. Never serialize either
+projection directly.
+
+Read the two result sets on one database connection in one transaction. A
+commit between independent reads could combine quantity and category names
+from different snapshots. Record the capture time alongside the read rather
+than use the time the file is eventually saved. Validate non-finite quantities
+and expiry values before success; SQLite can promote overflowing integer
+arithmetic to REAL, which must not be coerced to a truncated timestamp. Do not
+perform serialization or file I/O while holding the database transaction.
+
+`snapshot_check.py` is a standard-library-only SQLite experiment. It creates
+only disposable synthetic fixtures, includes a WAL test with two independent
+connections and a commit between the two SELECTs, and accepts no input
+database. For background, see [SQLite's isolation documentation](https://sqlite.org/isolation.html).
+
+```sh
+python3 notes/inventory-summary-v1/snapshot_check.py -v
+```
+
+This does not add a Room DAO or exporter and does not establish Android
+behavior. A future Room adapter needs instrumentation verification of cursor
+types, transaction boundaries, captured data, and unchanged storage.
