@@ -291,7 +291,7 @@ fun InventoryScreen(
                                             subId != null && subId in state.collapsedRoots
 
                                         if (subName.isNotEmpty()) {
-                                            item(key = "h2_${rootName}_$subName") {
+                                            item(key = subgroupHeaderKey(rootName, subName)) {
                                                 GroupHeader(
                                                     title = CategoryNames.of(subName),
                                                     count = rows.size,
