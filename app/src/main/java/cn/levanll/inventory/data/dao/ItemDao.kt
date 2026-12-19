@@ -133,8 +133,11 @@ interface ItemDao {
                i.barcode AS barcode, i.category_id AS categoryId, i.quantity AS quantity,
                i.low_threshold AS lowThreshold, i.image_uri AS imageUri, i.note AS note,
                i.created_at AS createdAt, i.updated_at AS updatedAt,
-               c1.name AS catL1, c2.name AS catL2, c3.name AS catL3,
-               c1.id AS catL1Id, c2.id AS catL2Id,
+               CASE WHEN c1.id IS NOT NULL THEN c1.name WHEN c2.id IS NOT NULL THEN c2.name ELSE c3.name END AS catL1,
+               CASE WHEN c1.id IS NOT NULL THEN c2.name WHEN c2.id IS NOT NULL THEN c3.name END AS catL2,
+               CASE WHEN c1.id IS NOT NULL THEN c3.name END AS catL3,
+               CASE WHEN c1.id IS NOT NULL THEN c1.id WHEN c2.id IS NOT NULL THEN c2.id ELSE c3.id END AS catL1Id,
+               CASE WHEN c1.id IS NOT NULL THEN c2.id WHEN c2.id IS NOT NULL THEN c3.id END AS catL2Id,
                i.expiry_enabled AS expiryEnabled, i.production_date AS productionDate,
                i.shelf_life_days AS shelfLifeDays,
                CASE WHEN i.expiry_enabled = 1 AND i.production_date IS NOT NULL
@@ -155,9 +158,9 @@ interface ItemDao {
                OR i.spec LIKE ('%' || :escapedKeyword || '%') ESCAPE '!')
           AND (:filterCat = 0 OR i.category_id IN (:categoryIds))
         ORDER BY
-          IFNULL(c1.sort, 9999) ASC,
-          IFNULL(c2.sort, 9999) ASC,
-          IFNULL(c3.sort, 9999) ASC,
+          IFNULL(CASE WHEN c1.id IS NOT NULL THEN c1.sort WHEN c2.id IS NOT NULL THEN c2.sort ELSE c3.sort END, 9999) ASC,
+          IFNULL(CASE WHEN c1.id IS NOT NULL THEN c2.sort WHEN c2.id IS NOT NULL THEN c3.sort END, 9999) ASC,
+          IFNULL(CASE WHEN c1.id IS NOT NULL THEN c3.sort END, 9999) ASC,
           i.category_id ASC,
           (CASE WHEN i.expiry_enabled = 1 AND i.production_date IS NOT NULL
                      AND i.shelf_life_days IS NOT NULL THEN 0 ELSE 1 END) ASC,
