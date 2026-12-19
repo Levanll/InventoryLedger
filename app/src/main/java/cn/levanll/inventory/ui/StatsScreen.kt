@@ -574,6 +574,6 @@ private fun DetailRowItem(d: DetailRow) {
 private fun fmtDateTime(ms: Long): String {
     // 日期格式也要跟随语言：中文用「11月9日」，英文用「Nov 9」
     val pattern = if (I18n.lang == Lang.ZH) "M月d日 HH:mm" else "MMM d, HH:mm"
-    val locale = if (I18n.lang == Lang.ZH) Locale.getDefault() else Locale.ENGLISH
+    val locale = if (I18n.lang == Lang.ZH) Locale.SIMPLIFIED_CHINESE else Locale.ENGLISH
     return SimpleDateFormat(pattern, locale).format(Date(ms))
 }
