@@ -9,29 +9,20 @@ permissions: {}
 jobs:
   probe:
     if: github.repository == 'Levanll/InventoryLedger'
-    strategy:
-      fail-fast: false
-      matrix:
-        runner: [ubuntu-24.04, ubuntu-22.04]
-    runs-on: ${{ matrix.runner }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 3
     steps:
-      - name: Check existing Android SDK and hardware acceleration without modifying the runner
+      - name: Check acceleration as the runner user in the existing KVM group
         shell: bash
         run: |
           set -euo pipefail
+          # GitHub documents KVM group access on their disposable hosted runners.
+          # No checkout, no credentials, no changes to device modes, users or groups.
           sdk_root="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
-          if [[ ! -c /dev/kvm ]]; then
-            echo "KVM_NODE=absent" | tee -a "$GITHUB_STEP_SUMMARY"
-            exit 1
-          fi
-          if [[ ! -r /dev/kvm || ! -w /dev/kvm ]]; then
-            echo "KVM_NODE=not-accessible-to-runner" | tee -a "$GITHUB_STEP_SUMMARY"
-            exit 1
-          fi
-          if [[ -z "$sdk_root" || ! -x "$sdk_root/emulator/emulator" ]]; then
-            echo "ANDROID_EMULATOR=not-preinstalled" | tee -a "$GITHUB_STEP_SUMMARY"
-            exit 1
-          fi
-          timeout 30s "$sdk_root/emulator/emulator" -accel-check
-          echo "EMULATOR_ACCEL_CHECK=passed" | tee -a "$GITHUB_STEP_SUMMARY"
+          [[ -c /dev/kvm ]]
+          [[ "$(stat -c '%G' /dev/kvm)" == kvm ]]
+          [[ -n "$sdk_root" && -x "$sdk_root/emulator/emulator" ]]
+          runner_user="$(id -un)"
+          [[ "$(id -u)" != 0 ]]
+          timeout 30s sudo -n -u "$runner_user" -g kvm -- "$sdk_root/emulator/emulator" -accel-check
+          echo KVM_GROUP_ACCEL_CHECK=passed
