@@ -11,9 +11,9 @@ jobs:
     steps:
       - checkout
       - run:
-          name: Check exact source and execute isolated Android fixtures
-          no_output_timeout: 9m
-          command: timeout --kill-after=20s 24m bash .circleci/android-pilot.sh
+          name: Build exact source, then boot and execute isolated Android fixtures
+          no_output_timeout: 16m
+          command: timeout --kill-after=20s 40m bash .circleci/android-pilot.sh
       - store_artifacts:
           path: /tmp/circle-android-pilot
           destination: android-pilot
