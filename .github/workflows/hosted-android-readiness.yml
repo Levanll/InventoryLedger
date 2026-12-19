@@ -22,16 +22,16 @@ jobs:
           set -euo pipefail
           sdk_root="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
           if [[ ! -c /dev/kvm ]]; then
-            echo "KVM_NODE=absent" >> "$GITHUB_STEP_SUMMARY"
+            echo "KVM_NODE=absent" | tee -a "$GITHUB_STEP_SUMMARY"
             exit 1
           fi
           if [[ ! -r /dev/kvm || ! -w /dev/kvm ]]; then
-            echo "KVM_NODE=not-accessible-to-runner" >> "$GITHUB_STEP_SUMMARY"
+            echo "KVM_NODE=not-accessible-to-runner" | tee -a "$GITHUB_STEP_SUMMARY"
             exit 1
           fi
           if [[ -z "$sdk_root" || ! -x "$sdk_root/emulator/emulator" ]]; then
-            echo "ANDROID_EMULATOR=not-preinstalled" >> "$GITHUB_STEP_SUMMARY"
+            echo "ANDROID_EMULATOR=not-preinstalled" | tee -a "$GITHUB_STEP_SUMMARY"
             exit 1
           fi
           timeout 30s "$sdk_root/emulator/emulator" -accel-check
-          echo "EMULATOR_ACCEL_CHECK=passed" >> "$GITHUB_STEP_SUMMARY"
+          echo "EMULATOR_ACCEL_CHECK=passed" | tee -a "$GITHUB_STEP_SUMMARY"
