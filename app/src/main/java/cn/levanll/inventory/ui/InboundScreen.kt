@@ -81,6 +81,7 @@ fun InboundScreen(
     onClose: () -> Unit
 ) {
     val s by vm.inbound.collectAsState()
+    val thresholdValid = s.existingItemId != null || parseLowThresholdDraft(s.lowThresholdText) != null
     val cmState by vm.catManage.collectAsState()
     var showUnitPicker by remember { mutableStateOf(false) }
     var showCatPicker by remember { mutableStateOf(false) }
@@ -122,7 +123,7 @@ fun InboundScreen(
                     color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.weight(1f)
                 )
-                val valid = s.name.trim().isNotEmpty() && s.qty > 0 && !s.saving
+                val valid = s.name.trim().isNotEmpty() && s.qty > 0 && !s.saving && thresholdValid
                 Box(
                     modifier = Modifier
                         .height(48.dp)
@@ -611,10 +612,14 @@ fun InboundScreen(
                         )
                         Spacer(Modifier.width(8.dp))
                         OutlinedTextField(
-                            value = if (s.lowThreshold > 0) fmtQty(s.lowThreshold) else "",
-                            onValueChange = { vm.inboundThresholdChanged(it.toDoubleOrNull() ?: 0.0) },
+                            value = s.lowThresholdText,
+                            onValueChange = vm::inboundThresholdChanged,
                             modifier = Modifier.weight(1f),
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            isError = !thresholdValid,
+                            supportingText = if (!thresholdValid) {
+                                { Text(I18n.s("请输入有效的非负数", "Enter a valid non-negative number")) }
+                            } else null,
                             singleLine = true,
                             shape = RoundedCornerShape(12.dp)
                         )
