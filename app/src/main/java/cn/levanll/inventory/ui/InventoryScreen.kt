@@ -104,8 +104,9 @@ fun InventoryScreen(
                 if (state.inStockKinds > 0) {
                     Text(
                         I18n.s(
-                            "${state.inStockKinds} 种 · ${fmtQty(state.totalQty)} 件",
-                            "${state.inStockKinds} kinds · ${fmtQty(state.totalQty)} pcs"
+                            "${state.inStockKinds} 项有库存",
+                            if (state.inStockKinds == 1) "1 in-stock entry"
+                            else "${state.inStockKinds} in-stock entries"
                         ),
                         fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
