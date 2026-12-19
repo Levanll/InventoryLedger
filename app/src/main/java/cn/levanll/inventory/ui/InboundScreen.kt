@@ -573,21 +573,27 @@ fun InboundScreen(
                             val days = s.shelfLifeDays
                             if (prod != null && days != null && days > 0) {
                                 val expiry = prod + days.toLong() * 86400000L
-                                val left = ((expiry - startOfDay(System.currentTimeMillis())) / 86400000L).toInt()
+                                val now = System.currentTimeMillis()
+                                val preview = editorExpiryPreview(expiry, now, startOfDay(now))
+                                val n = preview.days
+                                val date = fmtDate(expiry)
                                 Text(
-                                    if (left >= 0) {
-                                        I18n.s(
-                                            "预计 ${fmtDate(expiry)} 到期（还剩 $left 天）",
-                                            "Expires ${fmtDate(expiry)} ($left days left)"
+                                    when {
+                                        !preview.expired -> I18n.s(
+                                            "预计 ${date} 到期（还剩 $n 天）",
+                                            "Expires $date ($n ${if (n == 1) "day" else "days"} left)"
                                         )
-                                    } else {
-                                        I18n.s(
-                                            "预计 ${fmtDate(expiry)} 到期（已过期 ${-left} 天）",
-                                            "Expires ${fmtDate(expiry)} (expired ${-left} days)"
+                                        n == 0 -> I18n.s(
+                                            "预计 ${date} 到期（已过期不到 1 天）",
+                                            "Expires $date (expired less than 1 day)"
+                                        )
+                                        else -> I18n.s(
+                                            "预计 ${date} 到期（已过期 $n 天）",
+                                            "Expires $date (expired $n ${if (n == 1) "day" else "days"})"
                                         )
                                     },
                                     fontSize = 12.sp,
-                                    color = if (left < 7) MaterialTheme.colorScheme.error
+                                    color = if (preview.warn) MaterialTheme.colorScheme.error
                                     else MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }

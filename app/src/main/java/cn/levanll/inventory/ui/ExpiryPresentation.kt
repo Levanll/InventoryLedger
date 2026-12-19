@@ -12,3 +12,19 @@ internal fun expiryPresentation(expiryAtMillis: Long?, asOfMillis: Long): Expiry
     val wholeDays = (delta / 86_400_000L).coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()
     return ExpiryPresentation(if (expired) ExpiryStatus.EXPIRED else ExpiryStatus.of(wholeDays), wholeDays)
 }
+
+internal data class EditorExpiryPreview(val expired: Boolean, val days: Int) {
+    val warn: Boolean get() = expired || days < 7
+}
+
+internal fun editorExpiryPreview(
+    expiryAtMillis: Long,
+    asOfMillis: Long,
+    startOfTodayMillis: Long,
+): EditorExpiryPreview {
+    val actual = expiryPresentation(expiryAtMillis, asOfMillis)
+    if (actual.status == ExpiryStatus.EXPIRED) return EditorExpiryPreview(true, actual.wholeDays)
+    // Preserve date-based estimates and warnings for items that have not yet expired.
+    val calendarDays = ((expiryAtMillis - startOfTodayMillis) / 86_400_000L).toInt()
+    return EditorExpiryPreview(false, calendarDays)
+}
