@@ -191,13 +191,24 @@ private fun CameraScanner(
         val executor = Executors.newSingleThreadExecutor()
         val mainExecutor = ContextCompat.getMainExecutor(ctx)
         val session = ScanSession(mainExecutor)
+        val submit: (String) -> Unit = { code -> session.offer(code) { currentOnScanned(it) } }
+        val openForProvider: () -> Boolean = { session.isOpen }
+        val probe = ScanSessionQaProbe.onSession
+        if (probe != null) {
+            probe(openForProvider, submit)
+            onDispose {
+                session.close()
+                executor.shutdown()
+            }
+            return@DisposableEffect
+        }
         val future = ProcessCameraProvider.getInstance(ctx)
         var provider: ProcessCameraProvider? = null
         var boundPreview: Preview? = null
         var boundAnalysis: ImageAnalysis? = null
 
         future.addListener({
-            if (!session.isOpen) return@addListener
+            if (!openForProvider()) return@addListener
             try {
                 val cameraProvider = future.get()
                 provider = cameraProvider
@@ -238,7 +249,7 @@ private fun CameraScanner(
                         proxy.close()
                     }
 
-                    if (code != null) session.offer(code) { currentOnScanned(it) }
+                    if (code != null) submit(code)
                 }
 
                 cameraProvider.bindToLifecycle(
@@ -310,4 +321,9 @@ private fun decodeBitmap(proxy: ImageProxy): String? {
     )
     reader.setHints(hints)
     return reader.decodeWithState(bitmap)?.text
+}
+
+/** Disposable test overlay: use synthetic input and skip opening the camera. */
+internal object ScanSessionQaProbe {
+    var onSession: ((() -> Boolean, (String) -> Unit) -> Unit)? = null
 }
