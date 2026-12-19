@@ -179,6 +179,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val updateDownloader = UpdateDownloader(app)
 
     private val _inventory = MutableStateFlow(InventoryUiState())
+    private val inventoryRefresh = InventoryRefreshGate()
     val inventory: StateFlow<InventoryUiState> = _inventory.asStateFlow()
 
     private val _inbound = MutableStateFlow(InboundUiState())
@@ -248,35 +249,43 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun refreshInventory() {
         viewModelScope.launch {
+            val filter = _inventory.value
+            val request = inventoryRefresh.begin(filter.keyword, filter.selectedCat)
             try {
                 val r = withContext(Dispatchers.IO) {
                     Quad(
-                        inv.search(_inventory.value.keyword, _inventory.value.selectedCat, 0),
+                        inv.search(request.keyword, request.categoryId, 0),
                         db.categoryDao().listRootStats(),
                         inv.listRecentUsed(),
                         inv.countLowStock(),
                         inv.totalQuantity(),
                         inv.countInStock(),
                         inv.countExpiringSoon(),
-                        inv.listUsedUp(_inventory.value.keyword, _inventory.value.selectedCat)
+                        inv.listUsedUp(request.keyword, request.categoryId)
                     )
                 }
-                // 关键：在赋值的那一刻重新读取最新状态，而不是用协程启动前的快照。
-                // 否则会覆盖掉并发写入的 expiredOnLaunch 等字段。
-                _inventory.value = _inventory.value.copy(
-                    items = r.items,
-                    cats = r.cats,
-                    recent = r.recent,
-                    lowCount = r.low,
-                    totalQty = r.total,
-                    inStockKinds = r.kinds,
-                    expiringCount = r.expiring,
-                    usedUp = r.usedUp,
-                    loading = false
-                )
+                inventoryRefresh.publishIfCurrent(request) {
+                    // 关键：在赋值的那一刻重新读取最新状态，而不是用协程启动前的快照。
+                    // 否则会覆盖掉并发写入的 expiredOnLaunch 等字段。
+                    _inventory.value = _inventory.value.copy(
+                        items = r.items,
+                        cats = r.cats,
+                        recent = r.recent,
+                        lowCount = r.low,
+                        totalQty = r.total,
+                        inStockKinds = r.kinds,
+                        expiringCount = r.expiring,
+                        usedUp = r.usedUp,
+                        loading = false
+                    )
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
-                _inventory.value = _inventory.value.copy(loading = false)
-                _toast.value = I18n.s("读取失败：${e.message}", "Load failed: ${e.message}")
+                inventoryRefresh.publishIfCurrent(request) {
+                    _inventory.value = _inventory.value.copy(loading = false)
+                    _toast.value = I18n.s("读取失败：${e.message}", "Load failed: ${e.message}")
+                }
             }
         }
     }
