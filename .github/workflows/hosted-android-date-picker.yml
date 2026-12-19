@@ -16,7 +16,7 @@ jobs:
       - name: Check out exact date-picker fixture
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          ref: d9558f6908f035e8a08729968a09b693090edb6d
+          ref: ${{ github.sha }}
           persist-credentials: false
           path: fixture
       - name: Set up Java 17
@@ -34,7 +34,8 @@ jobs:
         working-directory: fixture
         run: |
           set -euo pipefail
-          [[ "$(git rev-parse HEAD)" == "d9558f6908f035e8a08729968a09b693090edb6d" ]]
+          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
+          [[ "$(git hash-object app/src/androidTest/java/cn/levanll/inventory/InboundDateActivityTest.kt)" == "99513b5c6194646098b6944a773163e1ce40dc8f" ]]
           sdk_root="${ANDROID_SDK_ROOT:-${ANDROID_HOME:?Android SDK is unavailable}}"
           test -f "$sdk_root/platforms/android-34/android.jar"
           test -d "$sdk_root/build-tools/34.0.0"

@@ -1,6 +1,7 @@
 package cn.levanll.inventory
 
 import android.os.Build
+import android.text.format.DateFormat
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.test.core.app.ActivityScenario
@@ -9,6 +10,8 @@ import org.junit.Rule
 import org.junit.Test
 import java.time.LocalDate
 import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import java.util.TimeZone
 
 class InboundDateActivityTest {
@@ -51,19 +54,29 @@ class InboundDateActivityTest {
                 val dateRow = compose.onNodeWithTag("inbound.production-date")
                 val dateValue = compose.onNodeWithTag("inbound.production-date.value", useUnmergedTree = true)
                 val pickerDay = hasAnyAncestor(hasTestTag("inbound.material-date-picker"))
-                val eighth = pickerDay and hasText("8")
-                val ninth = pickerDay and hasText("9")
+                // Material3 exposes the actionable day's full date, not the numeral it draws.
+                val dayFormatter = DateTimeFormatter.ofPattern(
+                    DateFormat.getBestDateTimePattern(Locale.US, "yMMMMEEEEd"), Locale.US
+                )
+                fun calendarDay(day: Int): SemanticsMatcher {
+                    val fullDate = yearMonth.withDayOfMonth(day).format(dayFormatter)
+                    return pickerDay and hasClickAction() and
+                        (hasText(fullDate) or hasText("Today, $fullDate"))
+                }
+                val eighth = calendarDay(8)
+                val ninth = calendarDay(9)
                 val ok = hasText("OK") or hasText("确定")
                 val cancel = hasText("Cancel") or hasText("取消")
 
                 dateRow.performScrollTo().performClick()
-                compose.onNode(eighth).performClick()
+                compose.onNode(eighth).assertIsDisplayed().performClick()
                 compose.onNode(ok).performClick()
                 dateValue.assertTextEquals(expected)
 
                 dateRow.performClick()
                 compose.onNode(eighth and isSelected()).assertExists()
-                compose.onNode(ninth).performClick()
+                compose.onNode(ninth).assertIsDisplayed().performClick()
+                compose.onNode(ninth and isSelected()).assertExists()
                 compose.onNode(cancel).performClick()
                 dateValue.assertTextEquals(expected)
                 dateRow.performClick()
