@@ -1,0 +1,35 @@
+{
+  "format": "cn.levanll.inventory.summary",
+  "version": 1,
+  "capturedAtEpochMillis": 1797643500000,
+  "items": [
+    {
+      "name": "示例奶 ⚗️",
+      "spec": "\"示例\"\\无糖",
+      "unit": "升",
+      "quantity": 1.25,
+      "categoryPath": [
+        "食品",
+        "生鲜",
+        "乳制品"
+      ],
+      "expiryAtEpochMillis": 1797729900000
+    },
+    {
+      "name": "Synthetic\nsample",
+      "spec": "",
+      "unit": "件",
+      "quantity": 2,
+      "categoryPath": [],
+      "expiryAtEpochMillis": null
+    },
+    {
+      "name": "Legacy synthetic example",
+      "spec": "",
+      "unit": "件",
+      "quantity": 1,
+      "categoryPath": [],
+      "expiryAtEpochMillis": -86400000
+    }
+  ]
+}
