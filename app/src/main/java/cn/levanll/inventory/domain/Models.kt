@@ -13,6 +13,7 @@ object RecType {
 /** 统一业务错误码 */
 object ErrCode {
     const val DUPLICATE_ITEM = "DUPLICATE_ITEM"
+    const val EXPIRY_BATCH_CONFLICT = "EXPIRY_BATCH_CONFLICT"
     const val INSUFFICIENT_STOCK = "INSUFFICIENT_STOCK"
     const val ITEM_NOT_FOUND = "ITEM_NOT_FOUND"
     const val ALREADY_REVERTED = "ALREADY_REVERTED"

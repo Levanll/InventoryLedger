@@ -92,6 +92,7 @@ data class InboundUiState(
     val saving: Boolean = false,
     val lowThreshold: Double = 0.0,
     val dupPayload: Map<String, Any>? = null,
+    val expiryBatchConflict: Boolean = false,
     // ---- 扫码 ----
     val barcode: String? = null,
     val showScanner: Boolean = false,
@@ -399,7 +400,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     // 入库页
     // ==========================================================
 
+    // Main-thread form lifecycle: a completed conflict must not annotate a later form.
+    private var inboundFormGeneration = 0L
+
     fun openInbound(presetItemId: Long? = null) {
+        inboundFormGeneration++
         viewModelScope.launch {
             val defaults = withContext(Dispatchers.IO) { loadFormDefaults() }
             val cats = withContext(Dispatchers.IO) { catSvc.listForPick() }
@@ -750,6 +755,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun inboundSave(allowCreateSpec: Boolean, onSaved: (InboundResult?) -> Unit) {
         val s = _inbound.value
         if (s.name.trim().isEmpty() || s.qty <= 0 || s.saving) return
+        val formGeneration = inboundFormGeneration
         _inbound.value = s.copy(saving = true)
 
         viewModelScope.launch {
@@ -788,6 +794,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 refreshStatsIfCurrentMonth()
                 onSaved(r)
             } catch (e: AppException) {
+                if (e.code == ErrCode.EXPIRY_BATCH_CONFLICT) {
+                    if (formGeneration == inboundFormGeneration) {
+                        _inbound.value = _inbound.value.copy(saving = false, expiryBatchConflict = true)
+                        onSaved(null)
+                    }
+                    return@launch
+                }
                 _inbound.value = _inbound.value.copy(saving = false)
                 if (e.code == ErrCode.DUPLICATE_ITEM) {
                     _inbound.value = _inbound.value.copy(dupPayload = e.payload)
@@ -815,7 +828,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun inboundDismissDup() { _inbound.value = _inbound.value.copy(dupPayload = null) }
 
-    fun resetInbound() { _inbound.value = InboundUiState() }
+    fun inboundDismissExpiryBatchConflict() {
+        _inbound.value = _inbound.value.copy(expiryBatchConflict = false)
+    }
+
+    fun resetInbound() {
+        inboundFormGeneration++
+        _inbound.value = InboundUiState()
+    }
 
     // ==========================================================
     // 月度统计
