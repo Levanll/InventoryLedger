@@ -456,15 +456,15 @@ class InventoryService(private val db: AppDatabase) {
 
     /**
      * 把已用完的商品恢复到库存：数量加回指定值，并写一条入库流水。
-     * 复用 inbound 的追加分支语义，保证流水与数量一致。
+     * @return 是否恢复了库存；该条目已重新入库时不重复写流水。
      */
-    suspend fun restoreUsedUp(itemId: Long, qty: Double) {
+    suspend fun restoreUsedUp(itemId: Long, qty: Double): Boolean {
         if (qty <= 0) throw AppException(
             ErrCode.INVALID_ARG,
             "恢复数量必须大于 0",
             en = "Restore quantity must be greater than 0"
         )
-        db.withTransaction {
+        return db.withTransaction {
             val now = System.currentTimeMillis()
             val item = itemDao.getById(itemId)
                 ?: throw AppException(
@@ -477,6 +477,8 @@ class InventoryService(private val db: AppDatabase) {
                 "该商品已被删除，无法恢复",
                 en = "This item was deleted and cannot be restored"
             )
+            // The used-up card may still be visible while an earlier restore is refreshing the list.
+            if (item.quantity > 0.0) return@withTransaction false
             val before = item.quantity
             val after = round2(before + qty)
             itemDao.setQuantity(itemId, after, now)
@@ -492,6 +494,7 @@ class InventoryService(private val db: AppDatabase) {
                     createdAt = now
                 )
             )
+            true
         }
     }
 

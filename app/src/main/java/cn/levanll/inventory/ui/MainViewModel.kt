@@ -301,7 +301,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun restoreUsedUp(itemId: Long, itemName: String, qty: Double = 1.0) {
         viewModelScope.launch {
             try {
-                withContext(Dispatchers.IO) { inv.restoreUsedUp(itemId, qty) }
+                val restored = withContext(Dispatchers.IO) { inv.restoreUsedUp(itemId, qty) }
+                if (!restored) return@launch
                 refreshInventory()
                 refreshStatsIfCurrentMonth()
                 _toast.value = I18n.s("已恢复「$itemName」", "Restored $itemName")
