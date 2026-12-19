@@ -1,5 +1,6 @@
 package cn.levanll.inventory.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -464,6 +465,7 @@ private fun DetailScreen(
     rows: List<DetailRow>,
     onBack: () -> Unit
 ) {
+    BackHandler(onBack = onBack)
     Column(modifier = Modifier.fillMaxSize()) {
         Row(
             modifier = Modifier
