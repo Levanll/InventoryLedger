@@ -36,6 +36,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -302,7 +303,7 @@ private fun OverviewCard(s: StatsUiState, onOpenAll: () -> Unit) {
             if (s.tab == StatsTab.INVENTORY) {
                 StatCell("${fmtQty(s.overview.inQty)}", I18n.s("入库合计", "Total in"), MaterialTheme.colorScheme.primary)
                 StatCell("${fmtQty(s.overview.outQty)}", I18n.s("出库合计", "Total out"), MaterialTheme.colorScheme.error)
-                StatCell("${s.overview.activeItems}", I18n.s("涉及品种", "Item types"), MaterialTheme.colorScheme.onSurface)
+                StatCell("${s.overview.activeItems}", I18n.s("涉及品种", "Item types"), MaterialTheme.colorScheme.onSurface, valueModifier = Modifier.testTag("qa_stock_item_types_count"))
             } else {
                 StatCell("${fmtQty(s.overview.outQty)}", I18n.s("消耗合计", "Total used"), MaterialTheme.colorScheme.error)
                 StatCell(
@@ -313,7 +314,7 @@ private fun OverviewCard(s: StatsUiState, onOpenAll: () -> Unit) {
                     if ((s.momPercent ?: 0.0) > 0) MaterialTheme.colorScheme.error
                     else MaterialTheme.colorScheme.primary
                 )
-                StatCell("${s.overview.usedItems}", I18n.s("消耗品种", "Item types used"), MaterialTheme.colorScheme.onSurface)
+                StatCell("${s.overview.usedItems}", I18n.s("消耗品种", "Item types used"), MaterialTheme.colorScheme.onSurface, valueModifier = Modifier.testTag("qa_usage_item_types_count"))
             }
         }
         HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
@@ -339,9 +340,9 @@ private fun OverviewCard(s: StatsUiState, onOpenAll: () -> Unit) {
 }
 
 @Composable
-private fun StatCell(value: String, label: String, color: Color) {
+private fun StatCell(value: String, label: String, color: Color, valueModifier: Modifier = Modifier) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(value, fontSize = 22.sp, fontWeight = FontWeight.Bold, color = color)
+        Text(value, modifier = valueModifier, fontSize = 22.sp, fontWeight = FontWeight.Bold, color = color)
         Text(label, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
