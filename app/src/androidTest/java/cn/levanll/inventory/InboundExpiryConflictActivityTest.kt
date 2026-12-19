@@ -113,6 +113,7 @@ class InboundExpiryConflictActivityTest {
                 InventoryService(db).inbound(
                     InboundInput(
                         name = name, spec = oldSpec, unit = "件", qty = 7.0, barcode = barcode,
+                        categoryId = null,
                         expiryEnabled = true,
                         productionDate = originalDate.atStartOfDay(zone).toInstant().toEpochMilli(),
                         shelfLifeDays = 90
