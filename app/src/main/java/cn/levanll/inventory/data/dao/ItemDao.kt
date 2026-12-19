@@ -109,12 +109,12 @@ interface ItemDao {
         LEFT JOIN category c3 ON c3.id = i.category_id
         LEFT JOIN category c2 ON c2.id = c3.parent_id
         LEFT JOIN category c1 ON c1.id = c2.parent_id
-        WHERE i.deleted_at IS NULL AND i.quantity > 0 AND i.name LIKE '%' || :kw || '%'
-        ORDER BY (CASE WHEN i.name LIKE :kw || '%' THEN 0 ELSE 1 END), i.updated_at DESC
+        WHERE i.deleted_at IS NULL AND i.quantity > 0 AND i.name LIKE ('%' || :escapedKeyword || '%') ESCAPE '!'
+        ORDER BY (CASE WHEN i.name LIKE (:escapedKeyword || '%') ESCAPE '!' THEN 0 ELSE 1 END), i.updated_at DESC
         LIMIT :limit
         """
     )
-    suspend fun suggestByName(kw: String, now: Long, limit: Int): List<ItemWithCategory>
+    suspend fun suggestByName(escapedKeyword: String, now: Long, limit: Int): List<ItemWithCategory>
 
     /**
      * 库存主列表。
@@ -150,7 +150,9 @@ interface ItemDao {
         LEFT JOIN category c2 ON c2.id = c3.parent_id
         LEFT JOIN category c1 ON c1.id = c2.parent_id
         WHERE i.deleted_at IS NULL AND i.quantity > 0
-          AND (:kw = '' OR i.name LIKE '%' || :kw || '%' OR i.spec LIKE '%' || :kw || '%')
+          AND (:escapedKeyword = ''
+               OR i.name LIKE ('%' || :escapedKeyword || '%') ESCAPE '!'
+               OR i.spec LIKE ('%' || :escapedKeyword || '%') ESCAPE '!')
           AND (:filterCat = 0 OR i.category_id IN (:categoryIds))
         ORDER BY
           IFNULL(c1.sort, 9999) ASC,
@@ -167,7 +169,7 @@ interface ItemDao {
         """
     )
     suspend fun search(
-        kw: String,
+        escapedKeyword: String,
         filterCat: Int,
         categoryIds: List<Long>,
         now: Long,
@@ -314,7 +316,9 @@ interface ItemDao {
         LEFT JOIN category c2 ON c2.id = c3.parent_id
         LEFT JOIN category c1 ON c1.id = c2.parent_id
         WHERE i.deleted_at IS NULL AND i.quantity <= 0
-          AND (:kw = '' OR i.name LIKE '%' || :kw || '%' OR i.spec LIKE '%' || :kw || '%')
+          AND (:escapedKeyword = ''
+               OR i.name LIKE ('%' || :escapedKeyword || '%') ESCAPE '!'
+               OR i.spec LIKE ('%' || :escapedKeyword || '%') ESCAPE '!')
           AND (:filterCat = 0 OR i.category_id IN (:categoryIds))
         ORDER BY
           IFNULL(c1.sort, 9999) ASC,
@@ -325,7 +329,7 @@ interface ItemDao {
         """
     )
     suspend fun listUsedUp(
-        kw: String,
+        escapedKeyword: String,
         filterCat: Int,
         categoryIds: List<Long>,
         now: Long

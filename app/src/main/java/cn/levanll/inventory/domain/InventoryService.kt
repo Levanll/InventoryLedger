@@ -429,12 +429,13 @@ class InventoryService(private val db: AppDatabase) {
      * @param categoryId 选中分类；会展开成整棵子树（含三级）
      */
     suspend fun search(kw: String, categoryId: Long?, offset: Int = 0): List<ItemWithCategory> {
+        val escapedKeyword = escapeStockSearchLiteral(kw)
         val now = System.currentTimeMillis()
         return if (categoryId == null) {
-            itemDao.search(kw, 0, listOf(-1L), now, Constants.PAGE_SIZE, offset)
+            itemDao.search(escapedKeyword, 0, listOf(-1L), now, Constants.PAGE_SIZE, offset)
         } else {
             val ids = catDao.listDescendantIds(categoryId)
-            itemDao.search(kw, 1, ids.ifEmpty { listOf(-1L) }, now, Constants.PAGE_SIZE, offset)
+            itemDao.search(escapedKeyword, 1, ids.ifEmpty { listOf(-1L) }, now, Constants.PAGE_SIZE, offset)
         }
     }
 
@@ -445,12 +446,13 @@ class InventoryService(private val db: AppDatabase) {
      * 与 [search] 共用筛选条件，保证切换筛选时两个分区一致。
      */
     suspend fun listUsedUp(kw: String, categoryId: Long?): List<ItemWithCategory> {
+        val escapedKeyword = escapeStockSearchLiteral(kw)
         val now = System.currentTimeMillis()
         return if (categoryId == null) {
-            itemDao.listUsedUp(kw, 0, listOf(-1L), now)
+            itemDao.listUsedUp(escapedKeyword, 0, listOf(-1L), now)
         } else {
             val ids = catDao.listDescendantIds(categoryId)
-            itemDao.listUsedUp(kw, 1, ids.ifEmpty { listOf(-1L) }, now)
+            itemDao.listUsedUp(escapedKeyword, 1, ids.ifEmpty { listOf(-1L) }, now)
         }
     }
 
@@ -499,7 +501,7 @@ class InventoryService(private val db: AppDatabase) {
     }
 
     suspend fun suggestByName(kw: String): List<ItemWithCategory> =
-        itemDao.suggestByName(kw, System.currentTimeMillis(), Constants.SUGGEST_LIMIT)
+        itemDao.suggestByName(escapeStockSearchLiteral(kw), System.currentTimeMillis(), Constants.SUGGEST_LIMIT)
 
     suspend fun listRecentUsed(): List<ItemWithCategory> =
         itemDao.listRecentUsed(System.currentTimeMillis(), Constants.RECENT_ITEM_LIMIT)
