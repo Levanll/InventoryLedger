@@ -70,7 +70,7 @@ jobs:
             if [[ "$ready" == 1 ]] && timeout 8s "$adb" -s "$serial" shell pm path android >/dev/null 2>&1; then
               details="$(timeout 8s "$adb" -s "$serial" emu avd name | tr -d '\r')"
               api="$(timeout 8s "$adb" -s "$serial" shell getprop ro.build.version.sdk | tr -d '\r')"
-              [[ "${details%%\n'*}" == "$name" && "$api" == 34 ]]
+              [[ "$(printf '%s\n' "$details" | sed -n '1p')" == "$name" && "$api" == 34 ]]
               echo ANDROID_API34_BOOT=passed
               exit 0
             fi
