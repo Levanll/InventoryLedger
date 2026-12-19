@@ -43,6 +43,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
@@ -391,7 +392,7 @@ fun InventoryScreen(
                 modifier = Modifier
                     .size(56.dp)
                     .background(MaterialTheme.colorScheme.primary, CircleShape)
-                    .clickable { onOpenInbound(null) },
+                    .testTag("qa-threshold-add").clickable { onOpenInbound(null) },
                 contentAlignment = Alignment.Center
             ) {
                 Icon(Icons.Default.Add, I18n.s("入库", "Add Stock"), tint = Color.White, modifier = Modifier.size(28.dp))

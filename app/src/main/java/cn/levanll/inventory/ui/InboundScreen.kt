@@ -128,7 +128,7 @@ fun InboundScreen(
                     modifier = Modifier
                         .height(48.dp)
                         .clip(RoundedCornerShape(8.dp))
-                        .clickable(enabled = valid) {
+                        .testTag("qa-threshold-save").clickable(enabled = valid) {
                             vm.inboundSave(false) { if (it != null) onSaved(it) }
                         }
                         .padding(horizontal = 12.dp),
@@ -283,7 +283,7 @@ fun InboundScreen(
                     OutlinedTextField(
                         value = s.name,
                         onValueChange = { vm.inboundNameChanged(it) },
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().testTag("qa-threshold-name"),
                         placeholder = { Text(I18n.s("例如：牛奶", "e.g. Milk"), fontSize = 15.sp) },
                         singleLine = true,
                         shape = RoundedCornerShape(12.dp),
@@ -614,7 +614,7 @@ fun InboundScreen(
                         OutlinedTextField(
                             value = s.lowThresholdText,
                             onValueChange = vm::inboundThresholdChanged,
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.weight(1f).testTag("qa-threshold-value"),
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                             isError = !thresholdValid,
                             supportingText = if (!thresholdValid) {
