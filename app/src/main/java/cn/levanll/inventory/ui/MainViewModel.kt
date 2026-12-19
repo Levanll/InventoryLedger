@@ -90,7 +90,7 @@ data class InboundUiState(
     val allCats: List<CategoryPick> = emptyList(),
     val existingItemId: Long? = null,
     val saving: Boolean = false,
-    val lowThreshold: Double = 0.0,
+    val lowThresholdText: String = "",
     val dupPayload: Map<String, Any>? = null,
     val expiryBatchConflict: Boolean = false,
     // ---- 扫码 ----
@@ -420,7 +420,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val cats = withContext(Dispatchers.IO) { catSvc.listForPick() }
             _inbound.value = InboundUiState(
                 unit = defaults.first,
-                lowThreshold = defaults.second,
+                lowThresholdText = formatLowThresholdDefault(defaults.second),
                 allCats = cats
             )
             if (presetItemId != null) {
@@ -700,7 +700,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun inboundQtyChanged(q: Double) { _inbound.value = _inbound.value.copy(qty = q) }
-    fun inboundThresholdChanged(v: Double) { _inbound.value = _inbound.value.copy(lowThreshold = v) }
+    fun inboundThresholdChanged(text: String) { _inbound.value = _inbound.value.copy(lowThresholdText = text) }
 
     fun inboundPickCategory(id: Long) {
         viewModelScope.launch {
@@ -765,6 +765,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun inboundSave(allowCreateSpec: Boolean, onSaved: (InboundResult?) -> Unit) {
         val s = _inbound.value
         if (s.name.trim().isEmpty() || s.qty <= 0 || s.saving) return
+        val threshold = if (s.existingItemId != null) 0.0
+            else parseLowThresholdDraft(s.lowThresholdText) ?: return
         val formGeneration = inboundFormGeneration
         _inbound.value = s.copy(saving = true)
 
@@ -774,7 +776,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     val res = inv.inbound(
                         InboundInput(
                             name = s.name, spec = s.spec, unit = s.unit, qty = s.qty,
-                            categoryId = s.categoryId, lowThreshold = s.lowThreshold,
+                            categoryId = s.categoryId, lowThreshold = threshold,
                             existingItemId = s.existingItemId,
                             allowCreateSpec = allowCreateSpec,
                             barcode = s.barcode,
