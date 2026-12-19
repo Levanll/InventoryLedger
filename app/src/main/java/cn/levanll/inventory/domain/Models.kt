@@ -150,7 +150,8 @@ data class MonthOverview(
     val outQty: Double = 0.0,
     val inCount: Int = 0,
     val outCount: Int = 0,
-    val activeItems: Int = 0
+    val activeItems: Int = 0,
+    val usedItems: Int = 0
 )
 
 /**

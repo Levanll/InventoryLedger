@@ -313,7 +313,7 @@ private fun OverviewCard(s: StatsUiState, onOpenAll: () -> Unit) {
                     if ((s.momPercent ?: 0.0) > 0) MaterialTheme.colorScheme.error
                     else MaterialTheme.colorScheme.primary
                 )
-                StatCell("${s.overview.activeItems}", I18n.s("涉及品种", "Item types"), MaterialTheme.colorScheme.onSurface)
+                StatCell("${s.overview.usedItems}", I18n.s("消耗品种", "Item types used"), MaterialTheme.colorScheme.onSurface)
             }
         }
         HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)

@@ -31,7 +31,8 @@ class StatsService(private val db: AppDatabase) {
             outQty = round2(s.outQty),
             inCount = s.inCount,
             outCount = s.outCount,
-            activeItems = s.activeItems
+            activeItems = s.activeItems,
+            usedItems = s.usedItems
         )
     }
 
