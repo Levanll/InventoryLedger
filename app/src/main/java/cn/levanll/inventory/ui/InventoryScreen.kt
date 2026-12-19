@@ -43,6 +43,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -560,7 +564,12 @@ private fun ItemRowWithStepper(
             Spacer(Modifier.width(4.dp))
         }
 
-        StepCircle("−", enabled = item.quantity - step >= 0) { onMinus() }
+        StepCircle(
+            "−",
+            accessibleLabel = stockStepAccessibilityLabel(item.name, item.spec, adding = false, lang = I18n.lang),
+            enabled = item.quantity - step >= 0,
+            onClick = onMinus
+        )
 
         Text(
             fmtQty(item.quantity),
@@ -572,7 +581,12 @@ private fun ItemRowWithStepper(
             textAlign = androidx.compose.ui.text.style.TextAlign.Center
         )
 
-        StepCircle("＋", enabled = true) { onPlus() }
+        StepCircle(
+            "＋",
+            accessibleLabel = stockStepAccessibilityLabel(item.name, item.spec, adding = true, lang = I18n.lang),
+            enabled = true,
+            onClick = onPlus
+        )
 
         Text(
             UnitNames.of(item.unit),
@@ -689,16 +703,18 @@ private fun ExpiryBadge(expiry: ExpiryPresentation) {
 }
 
 @Composable
-private fun StepCircle(label: String, enabled: Boolean, onClick: () -> Unit) {
+private fun StepCircle(label: String, accessibleLabel: String, enabled: Boolean, onClick: () -> Unit) {
     Box(
         modifier = Modifier
             .size(38.dp)
             .background(MaterialTheme.colorScheme.surfaceVariant, CircleShape)
-            .clickable(enabled = enabled) { onClick() },
+            .semantics { contentDescription = accessibleLabel }
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
         Text(
             label,
+            modifier = Modifier.clearAndSetSemantics {},
             fontSize = 19.sp,
             color = if (enabled) MaterialTheme.colorScheme.primary
             else MaterialTheme.colorScheme.onSurfaceVariant
