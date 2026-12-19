@@ -35,8 +35,8 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
-          [[ "$(git cat-file -p HEAD | sed -n 's/^parent //p')" == "058dc7a31524246dbd08d038bd39c9f5ee386e59" ]]
-          [[ "$(git hash-object app/src/androidTest/java/cn/levanll/inventory/InboundExpiryConflictActivityTest.kt)" == "5baf0d6985f4a72c2bf1cc2b9d71a4cfc29cdcd2" ]]
+          [[ "$(git cat-file -p HEAD | sed -n 's/^parent //p')" == "b9ab86808ba48475340a3ad66e8d8b06460c595c" ]]
+          [[ "$(git hash-object app/src/androidTest/java/cn/levanll/inventory/InboundExpiryConflictActivityTest.kt)" == "718dddf8328f580a99ec57088d9ac86813c2c87c" ]]
           sdk_root="${ANDROID_SDK_ROOT:-${ANDROID_HOME:?Android SDK is unavailable}}"
           test -f "$sdk_root/platforms/android-34/android.jar"
           test -d "$sdk_root/build-tools/34.0.0"
