@@ -925,10 +925,12 @@ private fun UsedUpRow(
     onRestore: () -> Unit,
     onDelete: () -> Unit
 ) {
+    val spec = item.spec.trim()
+    val target = if (spec.isEmpty()) item.name else "${item.name} ($spec)"
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(72.dp)
+            .heightIn(min = 72.dp)
             .clip(RoundedCornerShape(12.dp))
             .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.55f))
             .padding(start = 14.dp, end = 10.dp),
@@ -945,6 +947,15 @@ private fun UsedUpRow(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
+            if (spec.isNotEmpty()) {
+                Text(
+                    spec,
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
             CategoryPathLine(item)
         }
 
@@ -959,7 +970,9 @@ private fun UsedUpRow(
         TextButton(
             onClick = onRestore,
             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-            modifier = Modifier.height(32.dp)
+            modifier = Modifier.height(32.dp).semantics {
+                contentDescription = I18n.s("恢复库存：$target", "Restore stock: $target")
+            }
         ) {
             Text(
                 I18n.s("恢复", "Restore"),
@@ -970,7 +983,9 @@ private fun UsedUpRow(
         TextButton(
             onClick = onDelete,
             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-            modifier = Modifier.height(32.dp)
+            modifier = Modifier.height(32.dp).semantics {
+                contentDescription = I18n.s("删除已用完商品：$target", "Delete used-up item: $target")
+            }
         ) {
             Text(
                 I18n.s("删除", "Delete"),
