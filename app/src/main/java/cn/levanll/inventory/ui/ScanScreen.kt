@@ -38,6 +38,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -55,7 +56,6 @@ import com.google.zxing.MultiFormatReader
 import com.google.zxing.RGBLuminanceSource
 import com.google.zxing.common.HybridBinarizer
 import java.util.concurrent.Executors
-import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 
 /**
@@ -176,24 +176,31 @@ private fun CameraScanner(
 ) {
     val ctx = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
-    val previewView = remember {
+    val previewView = remember(ctx) {
         PreviewView(ctx).apply {
             scaleType = PreviewView.ScaleType.FILL_CENTER
             implementationMode = PreviewView.ImplementationMode.COMPATIBLE
         }
     }
 
-    val found = remember { AtomicBoolean(false) }
-    val lastDecodeAt = remember { AtomicLong(0L) }
-    val executor = remember { Executors.newSingleThreadExecutor() }
+    val currentOnScanned by rememberUpdatedState(onScanned)
+    val currentOnError by rememberUpdatedState(onError)
 
-    DisposableEffect(Unit) {
+    DisposableEffect(ctx, lifecycleOwner, previewView) {
+        val lastDecodeAt = AtomicLong(0L)
+        val executor = Executors.newSingleThreadExecutor()
+        val mainExecutor = ContextCompat.getMainExecutor(ctx)
+        val session = ScanSession(mainExecutor)
         val future = ProcessCameraProvider.getInstance(ctx)
         var provider: ProcessCameraProvider? = null
+        var boundPreview: Preview? = null
+        var boundAnalysis: ImageAnalysis? = null
 
         future.addListener({
+            if (!session.isOpen) return@addListener
             try {
-                provider = future.get()
+                val cameraProvider = future.get()
+                provider = cameraProvider
 
                 val preview = Preview.Builder().build().also {
                     it.setSurfaceProvider(previewView.surfaceProvider)
@@ -207,8 +214,10 @@ private fun CameraScanner(
                     .setOutputImageRotationEnabled(true)
                     .build()
 
+                boundPreview = preview
+                boundAnalysis = analysis
                 analysis.setAnalyzer(executor) { proxy ->
-                    if (found.get()) {
+                    if (!session.acceptsFrames) {
                         proxy.close()
                         return@setAnalyzer
                     }
@@ -220,22 +229,19 @@ private fun CameraScanner(
                     }
                     lastDecodeAt.set(now)
 
-                    var code: String? = null
-                    try {
-                        code = decodeBitmap(proxy)
+                    val code = try {
+                        decodeBitmap(proxy)
                     } catch (e: Exception) {
                         Log.d(TAG, "decode failed: ${e.message}")
+                        null
                     } finally {
                         proxy.close()
                     }
 
-                    if (code != null && found.compareAndSet(false, true)) {
-                        previewView.post { onScanned(code) }
-                    }
+                    if (code != null) session.offer(code) { currentOnScanned(it) }
                 }
 
-                provider?.unbindAll()
-                provider?.bindToLifecycle(
+                cameraProvider.bindToLifecycle(
                     lifecycleOwner,
                     CameraSelector.DEFAULT_BACK_CAMERA,
                     preview,
@@ -243,16 +249,27 @@ private fun CameraScanner(
                 )
             } catch (e: Exception) {
                 Log.e(TAG, "camera start failed", e)
-                onError(I18n.s("相机启动失败：${e.message}", "Camera failed: ${e.message}"))
+                currentOnError(I18n.s("相机启动失败：${e.message}", "Camera failed: ${e.message}"))
             }
-        }, ContextCompat.getMainExecutor(ctx))
+        }, mainExecutor)
 
         onDispose {
+            // Provider initialization and result delivery run on the main thread,
+            // so neither can resume this session after it leaves composition.
+            session.close()
             try {
-                provider?.unbindAll()
-            } catch (_: Exception) {
+                val preview = boundPreview
+                val analysis = boundAnalysis
+                runCatching { analysis?.clearAnalyzer() }
+                    .onFailure { Log.w(TAG, "camera analyzer cleanup failed", it) }
+                if (preview != null && analysis != null) {
+                    provider?.unbind(preview, analysis)
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "camera cleanup failed", e)
+            } finally {
+                executor.shutdown()
             }
-            executor.shutdown()
         }
     }
 
