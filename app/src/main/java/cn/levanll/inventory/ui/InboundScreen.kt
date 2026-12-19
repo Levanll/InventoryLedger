@@ -601,8 +601,8 @@ fun InboundScreen(
                     }
                 }
 
-                // 低库存阈值
-                Column {
+                // 追加到指定商品时保留其原阈值；只有新件流程使用表单阈值。
+                if (s.existingItemId == null) Column {
                     SectionLabel(I18n.s("低库存提醒（可选）", "Low stock alert (optional)"))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
