@@ -54,7 +54,8 @@ data class MonthSummary(
     val outQty: Double,
     val inCount: Int,
     val outCount: Int,
-    val activeItems: Int
+    val activeItems: Int,
+    val usedItems: Int
 )
 
 @Dao
@@ -116,7 +117,8 @@ interface RecordDao {
           IFNULL(SUM(CASE WHEN type = 'OUT' THEN -delta ELSE 0 END), 0) AS outQty,
           CAST(SUM(CASE WHEN type = 'IN' THEN 1 ELSE 0 END) AS INTEGER) AS inCount,
           CAST(SUM(CASE WHEN type = 'OUT' THEN 1 ELSE 0 END) AS INTEGER) AS outCount,
-          COUNT(DISTINCT item_id) AS activeItems
+          COUNT(DISTINCT item_id) AS activeItems,
+          COUNT(DISTINCT CASE WHEN type = 'OUT' THEN item_id END) AS usedItems
         FROM stock_record
         WHERE created_at >= :from AND created_at < :to
         """
