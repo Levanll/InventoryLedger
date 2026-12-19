@@ -869,6 +869,22 @@ fun InboundScreen(
             )
         }
 
+        if (s.expiryBatchConflict) {
+            AlertDialog(
+                onDismissRequest = { vm.inboundDismissExpiryBatchConflict() },
+                title = { Text(I18n.s("不能合并保质期不同的批次", "Expiry details do not match")) },
+                text = { Text(I18n.s(
+                    "已有库存与本次入库的到期日或保质期设置不一致，或旧记录缺少保质期资料。本次未保存，已有库存未变。可返回修改；如需另建批次，请先记下本次内容，再退出并从库存页手动入库，填写不同规格，不要扫描原条码。",
+                    "The expiry date or tracking setting differs, or the existing expiry details are incomplete. Nothing was saved or changed. Return to edit, or note these details and start a new manual stock entry with a different spec. Do not scan the original barcode."
+                )) },
+                confirmButton = {
+                    TextButton(onClick = { vm.inboundDismissExpiryBatchConflict() }) {
+                        Text(I18n.s("返回当前表单", "Back to this form"))
+                    }
+                }
+            )
+        }
+
         // ---- 同名同规格冲突 ----
         val dup = s.dupPayload
         if (dup != null) {
