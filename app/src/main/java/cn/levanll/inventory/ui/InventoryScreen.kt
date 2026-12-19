@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -165,7 +167,8 @@ fun InventoryScreen(
                 LazyRow(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(40.dp),
+                        .height(40.dp)
+                        .selectableGroup(),
                     contentPadding = PaddingValues(horizontal = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
@@ -729,7 +732,7 @@ private fun Chip(label: String, active: Boolean, onClick: () -> Unit) {
             .height(32.dp)
             .clip(RoundedCornerShape(16.dp))
             .background(if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface)
-            .clickable { onClick() }
+            .selectable(selected = active, role = Role.RadioButton, onClick = onClick)
             .padding(horizontal = 12.dp),
         contentAlignment = Alignment.Center
     ) {
