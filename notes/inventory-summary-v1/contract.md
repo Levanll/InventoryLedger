@@ -32,3 +32,15 @@ python3 -m venv /tmp/inventory-summary-verify
 ```
 
 The script resolves the schema and examples beside itself, so it can also be called with an absolute path from another directory. It does not read any app data or change the Android build or CI.
+
+## Internal mapping prototype
+
+`InventorySummaryMapper.kt` is an experimental pure Kotlin projection outside the application build. It accepts already-captured source rows with an already-computed effective expiry, skips deleted and nonpositive stock, and validates included items and their category ancestry before returning a report model. It does not read Room, define expiry arithmetic, encode JSON, save files, or change application behavior. A future adapter still needs a consistent read of item and category rows and Android verification.
+
+Run the standalone synthetic test with Kotlin/JVM 1.9.24 and Java 17+ from the repository root:
+
+```sh
+scratch=$(mktemp -d)
+kotlinc notes/inventory-summary-v1/InventorySummaryMapper.kt notes/inventory-summary-v1/MapperCheck.kt -jvm-target 17 -include-runtime -d "$scratch/mapper-test.jar"
+java -jar "$scratch/mapper-test.jar"
+```
