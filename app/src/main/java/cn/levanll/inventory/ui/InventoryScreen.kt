@@ -76,6 +76,10 @@ fun InventoryScreen(
     onOpenInbound: (Long?) -> Unit
 ) {
     val state by vm.inventory.collectAsState()
+    // Both surfaces describe the same moment for this inventory snapshot.
+    val expiryAsOfMillis = remember(state.items, state.expiredOnLaunch) {
+        System.currentTimeMillis()
+    }
     var dismissLow by remember { mutableStateOf(false) }
     var dismissExpiring by remember { mutableStateOf(false) }
     var pendingDelete by remember { mutableStateOf<ItemWithCategory?>(null) }
@@ -100,8 +104,9 @@ fun InventoryScreen(
                 if (state.inStockKinds > 0) {
                     Text(
                         I18n.s(
-                            "${state.inStockKinds} 种 · ${fmtQty(state.totalQty)} 件",
-                            "${state.inStockKinds} kinds · ${fmtQty(state.totalQty)} pcs"
+                            "${state.inStockKinds} 项有库存",
+                            if (state.inStockKinds == 1) "1 in-stock entry"
+                            else "${state.inStockKinds} in-stock entries"
                         ),
                         fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -214,13 +219,27 @@ fun InventoryScreen(
                 }
             }
 
+            val emptyPresentation = inventoryEmptyPresentation(
+                hasInStock = state.items.isNotEmpty(),
+                hasUsedUp = state.usedUp.isNotEmpty(),
+                keyword = state.keyword,
+                selectedCategory = state.selectedCat
+            )
             when {
                 state.loading -> LoadingSkeleton()
-                // 只有「主列表和已用完都为空」才算真正空库存。
-                // 若只看 items，把最后一个商品归零并选「保留记录」后，
-                // 已用完分区会连同「恢复/删除」入口一起消失，
-                // 界面反而显示「还没有商品」—— 正是本版本要修的那个问题。
-                state.items.isEmpty() && state.usedUp.isEmpty() ->
+                emptyPresentation == InventoryEmptyPresentation.FILTER_HINT -> {
+                    Box(Modifier.fillMaxSize().padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
+                        Text(
+                            I18n.s(
+                                "没有可显示的商品。可调整搜索或分类。",
+                                "No items to display. Try changing the search or category."
+                            ),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                        )
+                    }
+                }
+                emptyPresentation == InventoryEmptyPresentation.FIRST_ITEM ->
                     EmptyState(I18n.s("还没有商品", "No items yet"), I18n.s("立即入库", "Add now")) { onOpenInbound(null) }
                 else -> {
                     val listState = rememberLazyListState()
@@ -290,6 +309,7 @@ fun InventoryScreen(
                                                 ) {
                                                     ItemRowWithStepper(
                                                         item = item,
+                                                        expiryAsOfMillis = expiryAsOfMillis,
                                                         onOpen = { onOpenInbound(item.id) },
                                                         onMinus = {
                                                             val step = Constants.stepOfUnit(item.unit)
@@ -440,7 +460,7 @@ fun InventoryScreen(
                                 }
                             }
                             Text(
-                                I18n.s("已过期 ${-(it.daysLeft ?: 0)} 天", "Expired ${-(it.daysLeft ?: 0)}d"),
+                                expiryPresentation(it.expiryAt, expiryAsOfMillis).label(),
                                 fontSize = 12.sp,
                                 color = MaterialTheme.colorScheme.error,
                                 fontWeight = FontWeight.Medium
@@ -483,13 +503,14 @@ private fun HintBar(text: String, tint: Color, onDismiss: () -> Unit) {
 @Composable
 private fun ItemRowWithStepper(
     item: ItemWithCategory,
+    expiryAsOfMillis: Long,
     onOpen: () -> Unit,
     onMinus: () -> Unit,
     onPlus: () -> Unit
 ) {
     val isLow = item.lowThreshold > 0 && item.quantity <= item.lowThreshold
     val step = Constants.stepOfUnit(item.unit)
-    val status = ExpiryStatus.of(item.daysLeft)
+    val expiry = expiryPresentation(item.expiryAt, expiryAsOfMillis)
 
     Row(
         modifier = Modifier
@@ -515,9 +536,9 @@ private fun ItemRowWithStepper(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false)
                 )
-                if (status != ExpiryStatus.NONE) {
+                if (expiry.status != ExpiryStatus.NONE) {
                     Spacer(Modifier.width(8.dp))
-                    ExpiryBadge(status, item.daysLeft)
+                    ExpiryBadge(expiry)
                 }
             }
 
@@ -632,24 +653,26 @@ private fun CategoryPathLine(item: ItemWithCategory) {
 }
 
 /** 保质期徽标：文字而非图标，因为「还剩 3 天」比任何图标都直接 */
+private fun ExpiryPresentation.label(): String = when (status) {
+    ExpiryStatus.NONE -> ""
+    ExpiryStatus.EXPIRED -> if (wholeDays == 0) {
+        I18n.s("已过期不到 1 天", "Expired <1d")
+    } else {
+        I18n.s("已过期 ${wholeDays} 天", "Expired ${wholeDays}d")
+    }
+    else -> I18n.s("剩 ${wholeDays} 天", "${wholeDays}d left")
+}
+
 @Composable
-private fun ExpiryBadge(status: ExpiryStatus, daysLeft: Int?) {
-    val (text, fg, bg) = when (status) {
-        ExpiryStatus.EXPIRED ->
-            Triple(I18n.s("已过期 ${-(daysLeft ?: 0)} 天", "Expired ${-(daysLeft ?: 0)}d"), Color(0xFFD32F2F), Color(0x1FD32F2F))
-        ExpiryStatus.URGENT ->
-            Triple(I18n.s("剩 ${daysLeft} 天", "${daysLeft}d left"), Color(0xFFD32F2F), Color(0x1FD32F2F))
-        ExpiryStatus.SOON ->
-            Triple(I18n.s("剩 ${daysLeft} 天", "${daysLeft}d left"), Color(0xFFE8940A), Color(0x1FE8940A))
-        ExpiryStatus.NEAR ->
-            Triple(I18n.s("剩 ${daysLeft} 天", "${daysLeft}d left"), Color(0xFF8A9A2B), Color(0x1F8A9A2B))
-        ExpiryStatus.NORMAL ->
-            Triple(
-                I18n.s("剩 ${daysLeft} 天", "${daysLeft}d left"),
-                MaterialTheme.colorScheme.onSurfaceVariant,
-                MaterialTheme.colorScheme.surfaceVariant
-            )
-        ExpiryStatus.NONE -> Triple("", Color.Transparent, Color.Transparent)
+private fun ExpiryBadge(expiry: ExpiryPresentation) {
+    val text = expiry.label()
+    val (fg, bg) = when (expiry.status) {
+        ExpiryStatus.EXPIRED, ExpiryStatus.URGENT -> Color(0xFFD32F2F) to Color(0x1FD32F2F)
+        ExpiryStatus.SOON -> Color(0xFFE8940A) to Color(0x1FE8940A)
+        ExpiryStatus.NEAR -> Color(0xFF8A9A2B) to Color(0x1F8A9A2B)
+        ExpiryStatus.NORMAL -> MaterialTheme.colorScheme.onSurfaceVariant to
+            MaterialTheme.colorScheme.surfaceVariant
+        ExpiryStatus.NONE -> Color.Transparent to Color.Transparent
     }
     if (text.isEmpty()) return
 

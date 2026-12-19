@@ -2,6 +2,8 @@ package cn.levanll.inventory.domain
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageInfo
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
@@ -134,24 +136,24 @@ class UpdateDownloader(private val context: Context) {
         }
     }
 
-    /**
-     * 校验 APK 签名与本应用一致。
-     *
-     * 系统安装器本来就会校验签名，不符会拒绝安装。这里提前查一次，
-     * 是为了在下载完成时就能告诉用户「文件损坏」，
-     * 而不是让用户走到安装器才看到看不懂的系统报错。
-     */
-    fun verifySignature(apk: File): Boolean {
+    /** 校验安装包的应用身份、升级方向和既有签名约束。 */
+    fun verifyUpdate(apk: File): Boolean {
         return try {
             val pm = context.packageManager
+            val expectedPackage = context.packageName
 
             @Suppress("DEPRECATION")
-            val self = pm.getPackageInfo(context.packageName, android.content.pm.PackageManager.GET_SIGNATURES)
-                .signatures ?: return false
+            val selfInfo = pm.getPackageInfo(expectedPackage, PackageManager.GET_SIGNATURES)
+            @Suppress("DEPRECATION")
+            val archiveInfo = pm.getPackageArchiveInfo(apk.absolutePath, PackageManager.GET_SIGNATURES)
+                ?: return false
+            if (!isExpectedNewerUpdate(expectedPackage, selfInfo.updateIdentity(),
+                    archiveInfo.updateIdentity())) return false
 
             @Suppress("DEPRECATION")
-            val archive = pm.getPackageArchiveInfo(apk.absolutePath, android.content.pm.PackageManager.GET_SIGNATURES)
-                ?.signatures ?: return false
+            val self = selfInfo.signatures ?: return false
+            @Suppress("DEPRECATION")
+            val archive = archiveInfo.signatures ?: return false
 
             self.isNotEmpty() && archive.isNotEmpty() &&
                 self.first().toCharsString() == archive.first().toCharsString()
@@ -160,6 +162,13 @@ class UpdateDownloader(private val context: Context) {
             false
         }
     }
+
+    @Suppress("DEPRECATION")
+    private fun PackageInfo.updateIdentity() = UpdatePackageIdentity(
+        packageName = packageName,
+        versionCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) longVersionCode
+            else versionCode.toLong()
+    )
 
     /** Android 8+ 是否已允许本应用安装 APK */
     fun canInstall(): Boolean =

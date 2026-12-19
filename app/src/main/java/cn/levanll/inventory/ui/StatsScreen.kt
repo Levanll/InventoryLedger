@@ -92,6 +92,7 @@ fun StatsScreen(vm: MainViewModel) {
         return
     }
 
+    val currentMonth = YearMonth.now()
     Column(modifier = Modifier.fillMaxSize()) {
         // 标题
         Row(
@@ -182,7 +183,7 @@ fun StatsScreen(vm: MainViewModel) {
                     .weight(1f)
                     .clickable { showMonthPicker = true }
             )
-            val canNext = s.month.next() <= YearMonth.now()
+            val canNext = s.month.next() <= currentMonth
             Icon(
                 Icons.Default.KeyboardArrowRight, I18n.s("下月", "Next month"),
                 tint = if (canNext) MaterialTheme.colorScheme.onSurface
@@ -219,14 +220,24 @@ fun StatsScreen(vm: MainViewModel) {
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         Text(
-                            if (s.tab == StatsTab.INVENTORY) I18n.s("本月还没有出入库记录", "No stock movements this month")
-                            else I18n.s("本月还没有消耗记录", "No usage this month"),
+                            if (s.tab == StatsTab.INVENTORY) {
+                                I18n.s("所选月份暂无库存变动", "No stock movements for the selected month")
+                            } else {
+                                I18n.s("所选月份暂无出库记录", "No stock removals for the selected month")
+                            },
                             fontSize = 14.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Spacer(Modifier.height(6.dp))
                         Text(
-                            I18n.s("在库存页用 ＋/− 调整数量，或入库后就会出现在这里", "Adjust quantities with +/- on the Inventory tab"),
+                            when {
+                                s.month != currentMonth ->
+                                    I18n.s("可在上方切换月份。", "Choose another month above.")
+                                s.tab == StatsTab.CONSUMPTION ->
+                                    I18n.s("在库存页点「−」可记录出库。", "Use − on the Inventory tab to record stock removal.")
+                                else ->
+                                    I18n.s("可入库，或在库存页调整数量。", "Add stock or adjust quantities on the Inventory tab.")
+                            },
                             fontSize = 12.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -315,8 +326,8 @@ private fun OverviewCard(s: StatsUiState, onOpenAll: () -> Unit) {
         ) {
             Text(
                 I18n.s(
-                    "${s.month.label()}全部流水（${s.overview.inCount + s.overview.outCount} 条）",
-                    "All records in ${s.month.label()} (${s.overview.inCount + s.overview.outCount})"
+                    "${s.month.label()}全部流水",
+                    "All records in ${s.month.label()}"
                 ),
                 fontSize = 13.sp,
                 color = MaterialTheme.colorScheme.primary,
@@ -574,6 +585,6 @@ private fun DetailRowItem(d: DetailRow) {
 private fun fmtDateTime(ms: Long): String {
     // 日期格式也要跟随语言：中文用「11月9日」，英文用「Nov 9」
     val pattern = if (I18n.lang == Lang.ZH) "M月d日 HH:mm" else "MMM d, HH:mm"
-    val locale = if (I18n.lang == Lang.ZH) Locale.getDefault() else Locale.ENGLISH
+    val locale = if (I18n.lang == Lang.ZH) Locale.SIMPLIFIED_CHINESE else Locale.ENGLISH
     return SimpleDateFormat(pattern, locale).format(Date(ms))
 }

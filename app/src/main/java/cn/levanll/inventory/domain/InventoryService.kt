@@ -79,17 +79,15 @@ class InventoryService(private val db: AppDatabase) {
                     en = "Stock cannot exceed ${Constants.QTY_MAX.toInt()}"
                 )
                 }
-                // 追加时若用户填了新保质期信息则覆盖，否则保留原值
-                val newProd = if (expEnabled) prodDate else item.productionDate
-                val newShelf = if (expEnabled) shelfDays else item.shelfLifeDays
-                val newEnabled = if (expEnabled) true else item.expiryEnabled
+                // Check the current row inside the transaction, before writing the item or its record.
+                val expiry = expiryForAppend(item, BatchExpiry(expEnabled, prodDate, shelfDays))
 
                 itemDao.update(
                     item.copy(
                         quantity = after,
-                        expiryEnabled = newEnabled && newProd != null && newShelf != null,
-                        productionDate = newProd,
-                        shelfLifeDays = newShelf,
+                        expiryEnabled = expiry.enabled,
+                        productionDate = expiry.productionDate,
+                        shelfLifeDays = expiry.shelfLifeDays,
                         categoryId = input.categoryId ?: item.categoryId,
                         updatedAt = now
                     )

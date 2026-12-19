@@ -221,6 +221,20 @@ fun SettingsScreen(
                 modifier = Modifier.padding(horizontal = 4.dp)
             )
 
+            Spacer(Modifier.height(10.dp))
+
+            Text(
+                I18n.s(
+                    "库存数据保存在此设备上。应用内不提供备份、导出或恢复功能。" +
+                        "清除应用数据、卸载或更换手机时，请不要假定数据会保留。",
+                    "Inventory data is stored on this device. The app does not offer backup, export, or restore. " +
+                        "Do not assume your data will be kept if you clear app data, uninstall the app, or switch phones."
+                ),
+                fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp)
+            )
+
             Spacer(Modifier.height(32.dp))
         }
     }

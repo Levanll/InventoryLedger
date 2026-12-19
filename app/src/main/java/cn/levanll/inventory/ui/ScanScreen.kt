@@ -56,7 +56,6 @@ import com.google.zxing.MultiFormatReader
 import com.google.zxing.RGBLuminanceSource
 import com.google.zxing.common.HybridBinarizer
 import java.util.concurrent.Executors
-import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 
 /**
@@ -188,18 +187,17 @@ private fun CameraScanner(
     val currentOnError by rememberUpdatedState(onError)
 
     DisposableEffect(ctx, lifecycleOwner, previewView) {
-        val active = AtomicBoolean(true)
-        val found = AtomicBoolean(false)
         val lastDecodeAt = AtomicLong(0L)
         val executor = Executors.newSingleThreadExecutor()
         val mainExecutor = ContextCompat.getMainExecutor(ctx)
+        val session = ScanSession(mainExecutor)
         val future = ProcessCameraProvider.getInstance(ctx)
         var provider: ProcessCameraProvider? = null
         var boundPreview: Preview? = null
         var boundAnalysis: ImageAnalysis? = null
 
         future.addListener({
-            if (!active.get()) return@addListener
+            if (!session.isOpen) return@addListener
             try {
                 val cameraProvider = future.get()
                 provider = cameraProvider
@@ -219,7 +217,7 @@ private fun CameraScanner(
                 boundPreview = preview
                 boundAnalysis = analysis
                 analysis.setAnalyzer(executor) { proxy ->
-                    if (!active.get() || found.get()) {
+                    if (!session.acceptsFrames) {
                         proxy.close()
                         return@setAnalyzer
                     }
@@ -240,12 +238,7 @@ private fun CameraScanner(
                         proxy.close()
                     }
 
-                    if (code != null && found.compareAndSet(false, true)) {
-                        Log.d(TAG, "hit=$code")
-                        mainExecutor.execute {
-                            if (active.get()) currentOnScanned(code)
-                        }
-                    }
+                    if (code != null) session.offer(code) { currentOnScanned(it) }
                 }
 
                 cameraProvider.bindToLifecycle(
@@ -263,11 +256,12 @@ private fun CameraScanner(
         onDispose {
             // Provider initialization and result delivery run on the main thread,
             // so neither can resume this session after it leaves composition.
-            active.set(false)
+            session.close()
             try {
                 val preview = boundPreview
                 val analysis = boundAnalysis
-                analysis?.clearAnalyzer()
+                runCatching { analysis?.clearAnalyzer() }
+                    .onFailure { Log.w(TAG, "camera analyzer cleanup failed", it) }
                 if (preview != null && analysis != null) {
                     provider?.unbind(preview, analysis)
                 }
