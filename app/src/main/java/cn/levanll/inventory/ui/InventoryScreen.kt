@@ -50,6 +50,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.testTag
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -784,7 +787,12 @@ private fun StepCircle(
         Text(
             label,
             modifier = (if (compactAmount) Modifier.padding(horizontal = 4.dp) else Modifier)
-                .clearAndSetSemantics {},
+                .clearAndSetSemantics {
+                    if (compactAmount) {
+                        testTag = "qa_partial_amount"
+                        text = AnnotatedString(label)
+                    }
+                },
             fontSize = if (compactAmount) 12.sp else 19.sp,
             maxLines = 1,
             color = if (enabled) MaterialTheme.colorScheme.primary
