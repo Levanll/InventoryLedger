@@ -911,6 +911,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     else stats.monthlyConsumption(ym)
                 }
                 val mom = withContext(Dispatchers.IO) { stats.outboundRecordCountMoM(ym) }
+                if (QaStatsFailureOnce.failMonth == ym) {
+                    QaStatsFailureOnce.failMonth = null
+                    QaStatsFailureOnce.hits++
+                    error("QA selected month read failure")
+                }
                 if (generation != statsOverviewGeneration) return@launch
                 _stats.value = _stats.value.copy(
                     month = ym,
@@ -1290,4 +1295,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             _download.value = DownloadUiState.NeedInstallPermission
         }
     }
+}
+
+// QA-only, main-thread fixture control.
+object QaStatsFailureOnce {
+    var failMonth: YearMonth? = null
+    var hits: Int = 0
 }
