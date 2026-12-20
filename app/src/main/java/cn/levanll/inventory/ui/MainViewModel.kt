@@ -557,8 +557,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 lookingUp = true
             )
 
-            val info = withContext(Dispatchers.IO) { barcodeLookup.lookup(trimmed) }
-            if (!ownsLookup()) return@launch
+            val qa = InboundBarcodeOwnershipQa.take(trimmed)
+            val info = withContext(Dispatchers.IO) { qa.provider() }
+            if (!ownsLookup()) {
+                qa.finished.complete("stale-provider")
+                return@launch
+            }
 
             if (info == null) {
                 _inbound.value = _inbound.value.copy(lookingUp = false)
@@ -566,6 +570,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     "未查到该条码的商品信息，请手动填写",
                     "No product found for this barcode, please fill in manually"
                 )
+                qa.finished.complete("current-no-hit")
                 return@launch
             }
 
@@ -573,12 +578,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 info.source == BarcodeLookupService.Source.ITEM
             ) {
                 val path = info.categoryId?.let {
-                    withContext(Dispatchers.IO) { cls.pathOf(it) }
+                    withContext(Dispatchers.IO) { qa.category(it) }
                 } ?: info.categoryHint ?: ""
-                if (!ownsLookup()) return@launch
+                if (!ownsLookup()) {
+                    qa.finished.complete("stale-category")
+                    return@launch
+                }
 
-                val item = withContext(Dispatchers.IO) { inv.getByBarcode(trimmed) }
-                if (!ownsLookup()) return@launch
+                val item = withContext(Dispatchers.IO) { qa.item(trimmed) }
+                if (!ownsLookup()) {
+                    qa.finished.complete("stale-item")
+                    return@launch
+                }
                 _inbound.value = _inbound.value.copy(
                     lookingUp = false,
                     existingItemId = item?.id,
@@ -602,6 +613,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 } else {
                     I18n.s("已从本地记录识别「${info.name}」", "Recognized ${info.name} from local records")
                 }
+                qa.finished.complete("current-local")
                 return@launch
             }
 
@@ -610,6 +622,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 lookingUp = false,
                 scanSuggestion = info
             )
+            qa.finished.complete("current-network")
         }
     }
 
