@@ -314,7 +314,7 @@ internal fun InboundScreen(
                     OutlinedTextField(
                         value = s.name,
                         onValueChange = { vm.inboundNameChanged(it) },
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().testTag("qa.expiry.name"),
                         placeholder = { Text(I18n.s("例如：牛奶", "e.g. Milk"), fontSize = 15.sp) },
                         singleLine = true,
                         shape = RoundedCornerShape(12.dp),
@@ -584,7 +584,7 @@ internal fun InboundScreen(
                                 OutlinedTextField(
                                     value = s.shelfLifeDays?.toString() ?: "",
                                     onValueChange = { v -> vm.setShelfLifeDays(v.toIntOrNull()) },
-                                    modifier = Modifier.weight(1f),
+                                    modifier = Modifier.weight(1f).testTag("qa.expiry.shelf-life"),
                                     placeholder = { Text(I18n.s("天数", "days"), fontSize = 14.sp) },
                                     isError = shelfLifeInvalid,
                                     supportingText = if (shelfLifeInvalid) {
