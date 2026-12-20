@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -94,7 +95,7 @@ fun ScanScreen(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
         hasPermission = granted
-        if (!granted) lastError = I18n.s("未获得相机权限，无法扫码", "Camera permission denied, cannot scan")
+        lastError = null
     }
 
     LaunchedEffect(Unit) {
@@ -106,12 +107,21 @@ fun ScanScreen(
             CameraScanner(onScanned = onScanned, onError = { lastError = it })
         } else {
             Column(
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
                 verticalArrangement = Arrangement.Center,
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Text(I18n.s("需要相机权限才能扫码", "Camera permission is required to scan"), color = Color.White, fontSize = 15.sp)
+                Text(
+                    I18n.s("扫码需要相机权限，也可继续手动入库。", "Scanning needs camera permission. You can still add items manually."),
+                    color = Color.White,
+                    fontSize = 15.sp,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                )
                 Spacer(Modifier.height(12.dp))
+                Button(onClick = onClose) {
+                    Text(I18n.s("不扫码，继续录入", "Continue without scanning"))
+                }
+                Spacer(Modifier.height(8.dp))
                 Text(
                     I18n.s("重新授权", "Grant again"),
                     color = MaterialTheme.colorScheme.primary,
@@ -151,8 +161,8 @@ fun ScanScreen(
             Text(I18n.s("扫条码", "Scan barcode"), color = Color.White, fontSize = 17.sp, modifier = Modifier.weight(1f))
         }
 
-        // 底部提示
-        Column(
+        // 底部提示仅用于相机预览，未授权时不要覆盖手动录入入口。
+        if (hasPermission) Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .align(Alignment.BottomCenter)
