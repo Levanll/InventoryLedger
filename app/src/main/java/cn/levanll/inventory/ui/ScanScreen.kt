@@ -44,6 +44,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.unit.dp
@@ -71,6 +72,11 @@ import java.util.concurrent.atomic.AtomicLong
  * 代价是每帧多一次位图分配，用「解码节流」抵消：最高约 12 次/秒，
  * 人手持扫码的识别速度远低于此，对体验无影响。
  */
+object QaScanFallback {
+    var inject = false
+    const val ERROR = "QA camera startup failed"
+}
+
 private const val TAG = "ScanScreen"
 
 /** 解码节流间隔：80ms ≈ 12 次/秒 */
@@ -85,7 +91,7 @@ fun ScanScreen(
 
     var hasPermission by remember {
         mutableStateOf(
-            ContextCompat.checkSelfPermission(ctx, Manifest.permission.CAMERA) ==
+            QaScanFallback.inject || ContextCompat.checkSelfPermission(ctx, Manifest.permission.CAMERA) ==
                 PackageManager.PERMISSION_GRANTED
         )
     }
@@ -104,7 +110,10 @@ fun ScanScreen(
 
     Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
         if (hasPermission) {
-            CameraScanner(onScanned = onScanned, onError = { lastError = it })
+            val reportError: (String) -> Unit = { lastError = it }
+            if (QaScanFallback.inject) {
+                LaunchedEffect(Unit) { reportError(QaScanFallback.ERROR) }
+            } else CameraScanner(onScanned = onScanned, onError = reportError)
         }
         val cameraError = lastError
         if (!hasPermission || cameraError != null) {
@@ -143,7 +152,7 @@ fun ScanScreen(
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Box(
                     modifier = Modifier
-                        .size(280.dp)
+                        .size(280.dp).testTag("qa_scan_frame")
                         .border(2.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(16.dp))
                 )
             }
