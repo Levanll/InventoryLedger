@@ -165,7 +165,7 @@ fun InventoryScreen(
             Spacer(Modifier.height(8.dp))
 
             // 一级分类 chips
-            if (state.cats.size >= 2) {
+            if (state.cats.size >= 2 || state.selectedCat != null) {
                 LazyRow(
                     modifier = Modifier
                         .fillMaxWidth()
