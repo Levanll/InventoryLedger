@@ -1,9 +1,13 @@
 package cn.levanll.inventory
 
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.pm.ApplicationInfo
+import android.graphics.Rect
 import android.os.Build
 import android.util.Log
 import android.view.KeyEvent
+import android.view.accessibility.AccessibilityWindowInfo
+import android.view.inputmethod.InputMethodManager
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
@@ -109,16 +113,45 @@ class InboundExactQuantityActivityTest {
                 field.assertTextContains(label, substring = false)
                 assertEquals(initial, field.fetchSemanticsNode().config[SemanticsProperties.EditableText].text)
             }
+            val automation = instrument.uiAutomation
+            automation.serviceInfo = automation.serviceInfo.apply {
+                flags = flags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
+            }
+            var keyboardObservation = "not sampled"
             fun keyboardVisible(): Boolean {
-                var visible = false
-                scenario.onActivity {
+                data class WindowState(val attached: Boolean, val focused: Boolean, val active: Boolean,
+                    val dialogVisible: Boolean, val dialogBottom: Int, val activityVisible: Boolean,
+                    val activityBottom: Int)
+                var state = WindowState(false, false, false, false, 0, false, 0)
+                val viewport = Rect()
+                scenario.onActivity { activity ->
+                    viewport.set(activity.windowManager.currentWindowMetrics.bounds)
                     val view = InboundExactQuantityQa.dialogView
                     val ime = WindowInsetsCompat.Type.ime()
-                    val insets = view?.let(ViewCompat::getRootWindowInsets)
-                    visible = view?.isAttachedToWindow == true &&
-                        insets != null && insets.isVisible(ime) && insets.getInsets(ime).bottom > 0
+                    val dialogInsets = view?.let(ViewCompat::getRootWindowInsets)
+                    val activityInsets = ViewCompat.getRootWindowInsets(activity.window.decorView)
+                    val manager = view?.context?.getSystemService(InputMethodManager::class.java)
+                    state = WindowState(
+                        view?.isAttachedToWindow == true, view?.hasWindowFocus() == true,
+                        view != null && manager?.isActive(view) == true,
+                        dialogInsets?.isVisible(ime) == true, dialogInsets?.getInsets(ime)?.bottom ?: 0,
+                        activityInsets?.isVisible(ime) == true, activityInsets?.getInsets(ime)?.bottom ?: 0
+                    )
                 }
-                return visible
+                // An interactive platform IME window with a nonempty screen rectangle is
+                // independent of an AlertDialog's insets dispatch and never requests the IME.
+                val imeWindow = automation.windows.any {
+                    if (it.type != AccessibilityWindowInfo.TYPE_INPUT_METHOD) false else {
+                        val frame = Rect()
+                        it.getBoundsInScreen(frame)
+                        !frame.isEmpty && Rect.intersects(frame, viewport)
+                    }
+                }
+                keyboardObservation = "$state imeWindow=$imeWindow"
+                return state.attached && state.focused &&
+                    ((state.dialogVisible && state.dialogBottom > 0) ||
+                        (state.activityVisible && state.activityBottom > 0) ||
+                        (imeWindow && state.active))
             }
             fun assertDialogClosed() {
                 compose.waitUntil(8_000) { compose.onAllNodes(fieldMatcher).fetchSemanticsNodes().isEmpty() }
@@ -131,7 +164,12 @@ class InboundExactQuantityActivityTest {
             open(0)
             openDialog("Quantity (g)", "1")
             field.performTouchInput { click() }.assertIsFocused()
-            compose.waitUntil(12_000) { keyboardVisible() }
+            try {
+                compose.waitUntil(12_000) { keyboardVisible() }
+            } finally {
+                Log.i("InvExactIme", keyboardObservation)
+            }
+            field.assertIsFocused()
             marker("EXACT_QUANTITY_LABELED_DECIMAL_FIELD_IME")
             field.performTextReplacement("125")
             apply.assertIsEnabled().performClick()
