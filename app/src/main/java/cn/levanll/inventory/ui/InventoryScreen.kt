@@ -405,14 +405,15 @@ fun InventoryScreen(
     // 归零删除确认
     val target = pendingDelete
     if (target != null) {
+        val name = deleteTargetLabel(target)
         AlertDialog(
             onDismissRequest = { pendingDelete = null },
-            title = { Text(I18n.s("删除「${target.name}」？", "Delete ${target.name}?"), fontSize = 16.sp, fontWeight = FontWeight.Medium) },
+            title = { Text(I18n.s("删除「$name」？", "Delete $name?"), fontSize = 16.sp, fontWeight = FontWeight.Medium) },
             text = {
                 Text(
                     I18n.s(
-                        "数量已为 0，已从库存列表移除。\n是否同时删除该商品？\n\n",
-                        "Quantity is 0, so it is hidden from the inventory list.\nDelete this item as well?\n\n"
+                        "数量已为 0。保留的商品归入「已用完」。\n是否删除该商品？\n\n",
+                        "Quantity is 0. If kept, this item goes to Used up.\nDelete this item?\n\n"
                     ) +
                         I18n.s("删除后仍可在「统计 → 月度明细」的历史记录中查到它。", "It still appears in Stats -> Monthly details."),
                     fontSize = 13.sp
@@ -439,10 +440,7 @@ fun InventoryScreen(
     pendingUsedUpDelete?.let { target ->
         val live = state.usedUp.firstOrNull { it.id == target.id }
         val available = sameUsedUpDeleteTarget(target, live)
-        val spec = target.spec.trim()
-        val name = if (spec.isEmpty()) target.name else I18n.s(
-            "${target.name}（$spec）", "${target.name} ($spec)"
-        )
+        val name = deleteTargetLabel(target)
         AlertDialog(
             onDismissRequest = { pendingUsedUpDelete = null },
             title = { Text(I18n.s("删除「$name」？", "Delete $name?")) },
@@ -523,6 +521,13 @@ fun InventoryScreen(
             }
         )
     }
+}
+
+private fun deleteTargetLabel(item: ItemWithCategory): String {
+    val spec = item.spec.trim()
+    return if (spec.isEmpty()) item.name else I18n.s(
+        "${item.name}（$spec）", "${item.name} ($spec)"
+    )
 }
 
 private fun sameUsedUpDeleteTarget(target: ItemWithCategory, live: ItemWithCategory?): Boolean =
