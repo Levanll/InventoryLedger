@@ -450,6 +450,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     // Main-thread lifecycle: a completed save must not mutate a later form.
     private var inboundFormGeneration = 0L
+    private var inboundNameLookupGeneration = 0L
+    private var inboundManualCategoryGeneration = 0L
 
     fun openInbound(presetItemId: Long? = null) {
         val generation = ++inboundFormGeneration
@@ -511,7 +513,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun openScanner() {
         val s = _inbound.value
         if (s.initializing || s.openError != null) return
-        _inbound.value = s.copy(showScanner = true)
+        inboundNameLookupGeneration++
+        _inbound.value = s.copy(showScanner = true, suggests = emptyList())
     }
 
     fun closeScanner() {
@@ -529,10 +532,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun onBarcodeScanned(code: String) {
         val trimmed = code.trim()
         if (trimmed.isEmpty()) return
+        inboundNameLookupGeneration++
         viewModelScope.launch {
             _inbound.value = _inbound.value.copy(
                 showScanner = false,
                 barcode = trimmed,
+                suggests = emptyList(),
                 scanSuggestion = null,
                 lookingUp = true
             )
@@ -594,14 +599,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun applyScanSuggestion() {
         val info = _inbound.value.scanSuggestion ?: return
         val barcode = _inbound.value.barcode
+        inboundNameLookupGeneration++
+        _inbound.value = _inbound.value.copy(suggests = emptyList())
         viewModelScope.launch {
             val r = withContext(Dispatchers.IO) { cls.classify(info.name) }
             val finalCatId = info.categoryId ?: r.categoryId ?: _inbound.value.categoryId
             val finalPath = r.categoryPath ?: info.categoryHint ?: _inbound.value.categoryPath
             val finalName = if (info.brand != null) "${info.brand} ${info.name}" else info.name
 
+            inboundNameLookupGeneration++
             _inbound.value = _inbound.value.copy(
                 name = finalName,
+                suggests = emptyList(),
                 spec = info.spec ?: _inbound.value.spec,
                 categoryId = finalCatId,
                 categoryPath = finalPath,
@@ -638,7 +647,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      */
     fun inboundNameChanged(v: String) {
         val cur = _inbound.value
-        _inbound.value = cur.copy(name = v)
+        val formGeneration = inboundFormGeneration
+        val lookupGeneration = ++inboundNameLookupGeneration
+        val categoryGeneration = inboundManualCategoryGeneration
+        _inbound.value = cur.copy(name = v, suggests = emptyList())
 
         if (v.trim().isEmpty()) {
             _inbound.value = _inbound.value.copy(
@@ -665,11 +677,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             val sug = withContext(Dispatchers.IO) { inv.suggestByName(v) }
             val r = withContext(Dispatchers.IO) { cls.prefill(v, null) }
-            _inbound.value = _inbound.value.copy(
+            val current = _inbound.value
+            if (formGeneration != inboundFormGeneration ||
+                lookupGeneration != inboundNameLookupGeneration || current.name != v ||
+                current.existingItemId != cur.existingItemId || current.barcode != cur.barcode ||
+                cur.saving || cur.showScanner || cur.lookingUp ||
+                current.saving || current.showScanner || current.lookingUp
+            ) return@launch
+            val useAutoCategory = categoryGeneration == inboundManualCategoryGeneration
+            _inbound.value = current.copy(
                 suggests = sug,
-                categoryId = r.categoryId ?: _inbound.value.categoryId,
-                categoryPath = r.categoryPath ?: _inbound.value.categoryPath,
-                needConfirm = r.needConfirm
+                categoryId = if (useAutoCategory) r.categoryId ?: current.categoryId else current.categoryId,
+                categoryPath = if (useAutoCategory) r.categoryPath ?: current.categoryPath else current.categoryPath,
+                needConfirm = if (useAutoCategory) r.needConfirm else current.needConfirm
             )
         }
     }
@@ -757,6 +777,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun inboundThresholdChanged(text: String) { _inbound.value = _inbound.value.copy(lowThresholdText = text) }
 
     fun inboundPickCategory(id: Long) {
+        inboundManualCategoryGeneration++
         viewModelScope.launch {
             val path = withContext(Dispatchers.IO) { cls.pathOf(id) } ?: ""
             _inbound.value = _inbound.value.copy(
@@ -767,9 +788,22 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun inboundUseSuggestion(s: ItemWithCategory) {
+        val before = _inbound.value
+        if (before.saving || before.showScanner || before.lookingUp || s !in before.suggests) return
+        val formGeneration = inboundFormGeneration
+        val lookupGeneration = ++inboundNameLookupGeneration
+        val categoryGeneration = inboundManualCategoryGeneration
+        _inbound.value = before.copy(suggests = emptyList())
         viewModelScope.launch {
             val path = s.categoryId?.let { withContext(Dispatchers.IO) { cls.pathOf(it) } } ?: ""
-            _inbound.value = _inbound.value.copy(
+            val current = _inbound.value
+            if (formGeneration != inboundFormGeneration ||
+                lookupGeneration != inboundNameLookupGeneration || current.name != before.name ||
+                current.existingItemId != before.existingItemId || current.barcode != before.barcode ||
+                categoryGeneration != inboundManualCategoryGeneration ||
+                current.saving || current.showScanner || current.lookingUp
+            ) return@launch
+            _inbound.value = current.copy(
                 existingItemId = s.id,
                 name = s.name,
                 spec = s.spec,
@@ -824,6 +858,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             else parseLowThresholdDraft(s.lowThresholdText) ?: return
         val formGeneration = inboundFormGeneration
         val submittedName = s.name.trim()
+        // A confirmed Save owns this snapshot; earlier name work must not target the form later.
+        inboundNameLookupGeneration++
         _inbound.value = s.copy(saving = true)
 
         viewModelScope.launch {
