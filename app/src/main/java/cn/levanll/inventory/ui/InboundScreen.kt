@@ -45,6 +45,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -374,7 +375,7 @@ fun InboundScreen(
                     OutlinedTextField(
                         value = s.spec,
                         onValueChange = { vm.inboundSpecChanged(it) },
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().testTag("qa_recent_append_spec"),
                         enabled = s.existingItemId == null,
                         placeholder = { Text(I18n.s("例如：全脂 250ml", "e.g. Whole 250ml"), fontSize = 15.sp) },
                         singleLine = true,
