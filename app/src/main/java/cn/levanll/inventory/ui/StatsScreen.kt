@@ -65,7 +65,7 @@ import java.util.Locale
  *
  * 两个视角，共用月份选择器：
  *   1. 月度库存量：这个月进、出、净变化、月末结存
- *   2. 月度消耗：这个月用掉了多少，按消耗量倒序
+ *   2. 月度出库：按记录的出库量倒序（非净消耗）
  *
  * 都支持下钻到单商品流水。
  */
@@ -159,7 +159,7 @@ fun StatsScreen(vm: MainViewModel) {
             StatsTabItem(I18n.s("月度库存量", "Monthly stock"), s.tab == StatsTab.INVENTORY, Modifier.weight(1f)) {
                 vm.setStatsTab(StatsTab.INVENTORY)
             }
-            StatsTabItem(I18n.s("月度消耗", "Monthly usage"), s.tab == StatsTab.CONSUMPTION, Modifier.weight(1f)) {
+            StatsTabItem(I18n.s("月度出库", "Monthly outbound"), s.tab == StatsTab.CONSUMPTION, Modifier.weight(1f)) {
                 vm.setStatsTab(StatsTab.CONSUMPTION)
             }
         }
@@ -341,6 +341,16 @@ private fun OverviewCard(s: StatsUiState, onOpenAll: () -> Unit) {
                 StatCell("${s.overview.usedItems}", I18n.s("出库品种", "Outbound item types"), MaterialTheme.colorScheme.onSurface)
             }
         }
+        if (s.tab == StatsTab.CONSUMPTION) {
+            Text(
+                I18n.s(
+                    "出库统计包含已撤销的出库和撤销产生的出库，不等于净消耗。",
+                    "Includes reversed outbound entries and removals created by Undo. Not net usage."
+                ),
+                fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
         HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
         Row(
             modifier = Modifier
@@ -410,7 +420,7 @@ private fun MonthRow(r: MonthItemRow, tab: StatsTab, onClick: () -> Unit) {
                 )
             } else {
                 Text(
-                    I18n.s("${r.recordCount} 次出库", "${r.recordCount} withdrawals"),
+                    I18n.s("出库笔数：${r.recordCount}", "Outbound records: ${r.recordCount}"),
                     fontSize = 12.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -419,7 +429,7 @@ private fun MonthRow(r: MonthItemRow, tab: StatsTab, onClick: () -> Unit) {
         Column(horizontalAlignment = Alignment.End) {
             Text(
                 if (tab == StatsTab.INVENTORY) I18n.s("结存 ${fmtQty(r.endQty)}", "Balance ${fmtQty(r.endQty)}")
-                else I18n.s("消耗 ${fmtQty(r.outQty)}", "Used ${fmtQty(r.outQty)}"),
+                else I18n.s("出库 ${fmtQty(r.outQty)}", "Outbound ${fmtQty(r.outQty)}"),
                 fontSize = 14.sp,
                 fontWeight = FontWeight.Medium,
                 color = if (tab == StatsTab.CONSUMPTION) MaterialTheme.colorScheme.error
