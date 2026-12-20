@@ -853,6 +853,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     // 月度统计
     // ==========================================================
 
+    private var statsDetailGeneration = 0L
+
     fun refreshStats() {
         viewModelScope.launch {
             val s = _stats.value
@@ -869,6 +871,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun loadMonth(ym: YearMonth, tab: StatsTab, months: List<YearMonth>? = null) {
+        statsDetailGeneration++
         viewModelScope.launch {
             _stats.value = _stats.value.copy(month = ym, tab = tab, loading = true)
             try {
@@ -922,9 +925,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun openItemDetail(itemId: Long, itemName: String) {
         val s = _stats.value
+        if (s.loading) return
+        val generation = ++statsDetailGeneration
         viewModelScope.launch {
             val rows = withContext(Dispatchers.IO) { stats.detailOfItem(itemId, s.month) }
-            _stats.value = s.copy(
+            val current = _stats.value
+            if (!canOpenStatsDetail(generation, s, current)) return@launch
+            _stats.value = current.copy(
                 detailItemId = itemId,
                 detailItemName = itemName,
                 detailRows = rows,
@@ -935,9 +942,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun openMonthDetails() {
         val s = _stats.value
+        if (s.loading) return
+        val generation = ++statsDetailGeneration
         viewModelScope.launch {
             val rows = withContext(Dispatchers.IO) { stats.detailOfMonth(s.month) }
-            _stats.value = s.copy(
+            val current = _stats.value
+            if (!canOpenStatsDetail(generation, s, current)) return@launch
+            _stats.value = current.copy(
                 detailItemId = null,
                 detailItemName = I18n.s(
                     "${s.month.label()}全部流水",
@@ -949,7 +960,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    private fun canOpenStatsDetail(generation: Long, requested: StatsUiState, current: StatsUiState): Boolean =
+        generation == statsDetailGeneration && !current.loading &&
+            requested.month == current.month && requested.tab == current.tab
+
     fun closeDetail() {
+        statsDetailGeneration++
         _stats.value = _stats.value.copy(
             detailItemId = null, detailItemName = "", detailRows = emptyList(), showAllDetails = false
         )
