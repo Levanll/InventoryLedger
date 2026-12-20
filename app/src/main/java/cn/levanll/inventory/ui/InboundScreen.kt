@@ -153,7 +153,7 @@ internal fun InboundScreen(
                     color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.weight(1f)
                 )
-                val valid = s.name.trim().isNotEmpty() && s.qty > 0 && !s.saving &&
+                val valid = s.name.trim().isNotEmpty() && s.qty > 0 && !s.saving && !s.selectingSuggestion &&
                     thresholdValid && !productionDateMissing && !shelfLifeInvalid
                 Box(
                     modifier = Modifier
@@ -166,7 +166,11 @@ internal fun InboundScreen(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        if (s.saving) I18n.s("保存中…", "Saving…") else I18n.s("保存", "Save"),
+                        when {
+                            s.saving -> I18n.s("保存中…", "Saving…")
+                            s.selectingSuggestion -> I18n.s("正在选择…", "Selecting item…")
+                            else -> I18n.s("保存", "Save")
+                        },
                         fontSize = 15.sp,
                         color = if (valid) MaterialTheme.colorScheme.primary
                         else MaterialTheme.colorScheme.onSurfaceVariant
