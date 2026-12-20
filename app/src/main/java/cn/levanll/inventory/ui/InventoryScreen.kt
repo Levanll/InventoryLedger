@@ -215,7 +215,7 @@ fun InventoryScreen(
                     Text(I18n.s("最近：", "Recent: "), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     state.recent.forEach { r ->
                         Text(
-                            r.name,
+                            inventoryItemLabel(r),
                             fontSize = 12.sp,
                             color = MaterialTheme.colorScheme.primary,
                             maxLines = 1,
@@ -405,7 +405,7 @@ fun InventoryScreen(
     // 归零删除确认
     val target = pendingDelete
     if (target != null) {
-        val name = deleteTargetLabel(target)
+        val name = inventoryItemLabel(target)
         AlertDialog(
             onDismissRequest = { pendingDelete = null },
             title = { Text(I18n.s("删除「$name」？", "Delete $name?"), fontSize = 16.sp, fontWeight = FontWeight.Medium) },
@@ -440,7 +440,7 @@ fun InventoryScreen(
     pendingUsedUpDelete?.let { target ->
         val live = state.usedUp.firstOrNull { it.id == target.id }
         val available = sameUsedUpDeleteTarget(target, live)
-        val name = deleteTargetLabel(target)
+        val name = inventoryItemLabel(target)
         AlertDialog(
             onDismissRequest = { pendingUsedUpDelete = null },
             title = { Text(I18n.s("删除「$name」？", "Delete $name?")) },
@@ -523,7 +523,7 @@ fun InventoryScreen(
     }
 }
 
-private fun deleteTargetLabel(item: ItemWithCategory): String {
+private fun inventoryItemLabel(item: ItemWithCategory): String {
     val spec = item.spec.trim()
     return if (spec.isEmpty()) item.name else I18n.s(
         "${item.name}（$spec）", "${item.name} ($spec)"
