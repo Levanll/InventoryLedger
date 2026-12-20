@@ -159,6 +159,7 @@ internal fun InboundScreen(
                     modifier = Modifier
                         .height(48.dp)
                         .clip(RoundedCornerShape(8.dp))
+                        .testTag("qa.selection-save.header")
                         .clickable(enabled = valid) {
                             vm.inboundSave(false, onSaved)
                         }
@@ -318,7 +319,7 @@ internal fun InboundScreen(
                     OutlinedTextField(
                         value = s.name,
                         onValueChange = { vm.inboundNameChanged(it) },
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().testTag("qa.selection-save.name"),
                         placeholder = { Text(I18n.s("例如：牛奶", "e.g. Milk"), fontSize = 15.sp) },
                         singleLine = true,
                         shape = RoundedCornerShape(12.dp),
@@ -349,6 +350,7 @@ internal fun InboundScreen(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(56.dp)
+                                    .testTag("qa.selection-save.${item.id}")
                                     .clickable { vm.inboundUseSuggestion(item) }
                                     .padding(horizontal = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically

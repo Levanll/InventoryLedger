@@ -681,13 +681,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             val sug = withContext(Dispatchers.IO) { inv.suggestByName(v) }
             val r = withContext(Dispatchers.IO) { cls.prefill(v, null) }
+            val qa = InboundSelectionSaveQa.beforePublish("lookup", v, sug.map { it.id }, r.categoryPath)
             val current = _inbound.value
             if (formGeneration != inboundFormGeneration ||
                 lookupGeneration != inboundNameLookupGeneration || current.name != v ||
                 current.existingItemId != cur.existingItemId || current.barcode != cur.barcode ||
                 cur.saving || cur.showScanner || cur.lookingUp ||
                 current.saving || current.showScanner || current.lookingUp
-            ) return@launch
+            ) {
+                qa?.finished?.complete(false)
+                return@launch
+            }
             val useAutoCategory = categoryGeneration == inboundManualCategoryGeneration
             _inbound.value = current.copy(
                 suggests = sug,
@@ -695,6 +699,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 categoryPath = if (useAutoCategory) r.categoryPath ?: current.categoryPath else current.categoryPath,
                 needConfirm = if (useAutoCategory) r.needConfirm else current.needConfirm
             )
+            qa?.finished?.complete(true)
         }
     }
 
@@ -809,9 +814,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             categoryGeneration == inboundManualCategoryGeneration
 
         viewModelScope.launch {
+            var qa: InboundSelectionSaveQa.Gate? = null
+            var qaApplied = false
             try {
                 val path = try {
-                    s.categoryId?.let { withContext(Dispatchers.IO) { cls.pathOf(it) } } ?: ""
+                    (s.categoryId?.let { withContext(Dispatchers.IO) { cls.pathOf(it) } } ?: "").also {
+                        qa = InboundSelectionSaveQa.beforePublish("choice", s.id.toString(), listOf(s.id), it)
+                    }
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e
                 } catch (_: Exception) {
@@ -844,10 +853,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     shelfLifeDays = s.shelfLifeDays,
                     selectingSuggestion = false
                 )
+                qaApplied = true
             } finally {
                 if (ownsSelection() && _inbound.value.selectingSuggestion) {
                     _inbound.value = _inbound.value.copy(selectingSuggestion = false)
                 }
+                qa?.finished?.complete(qaApplied)
             }
         }
     }
