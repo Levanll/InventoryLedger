@@ -853,6 +853,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     // 月度统计
     // ==========================================================
 
+    private var statsOverviewGeneration = 0L
     private var statsDetailGeneration = 0L
 
     fun refreshStats() {
@@ -872,7 +873,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun loadMonth(ym: YearMonth, tab: StatsTab, months: List<YearMonth>? = null) {
         statsDetailGeneration++
+        val generation = ++statsOverviewGeneration
         viewModelScope.launch {
+            if (generation != statsOverviewGeneration) return@launch
             _stats.value = _stats.value.copy(month = ym, tab = tab, loading = true)
             try {
                 val avail = months ?: withContext(Dispatchers.IO) { stats.availableMonths() }
@@ -883,6 +886,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     else stats.monthlyConsumption(ym)
                 }
                 val mom = withContext(Dispatchers.IO) { stats.outboundRecordCountMoM(ym) }
+                if (generation != statsOverviewGeneration) return@launch
                 _stats.value = _stats.value.copy(
                     month = ym,
                     tab = tab,
@@ -895,7 +899,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     detailRows = emptyList(),
                     showAllDetails = false
                 )
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
+                if (generation != statsOverviewGeneration) return@launch
                 _stats.value = _stats.value.copy(loading = false)
                 _toast.value = I18n.s("读取失败：${e.message}", "Load failed: ${e.message}")
             }
