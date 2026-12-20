@@ -6,6 +6,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -325,9 +326,8 @@ fun InventoryScreen(
                                                         item = item,
                                                         expiryAsOfMillis = expiryAsOfMillis,
                                                         onOpen = { onOpenInbound(item.id) },
-                                                        onMinus = {
-                                                            val step = Constants.stepOfUnit(item.unit)
-                                                            vm.adjustQty(item.id, -step) { zero -> pendingDelete = zero }
+                                                        onMinus = { amount ->
+                                                            vm.adjustQty(item.id, -amount) { zero -> pendingDelete = zero }
                                                         },
                                                         onPlus = {
                                                             val step = Constants.stepOfUnit(item.unit)
@@ -566,11 +566,12 @@ private fun ItemRowWithStepper(
     item: ItemWithCategory,
     expiryAsOfMillis: Long,
     onOpen: () -> Unit,
-    onMinus: () -> Unit,
+    onMinus: (Double) -> Unit,
     onPlus: () -> Unit
 ) {
     val isLow = item.lowThreshold > 0 && item.quantity <= item.lowThreshold
-    val step = Constants.stepOfUnit(item.unit)
+    val removal = planQuickStockRemoval(item.quantity, Constants.stepOfUnit(item.unit))
+    val partialAmount = removal?.takeIf { it.isPartialStep }?.amount?.let(::fmtQty)
     val expiry = expiryPresentation(item.expiryAt, expiryAsOfMillis)
 
     Row(
@@ -622,10 +623,14 @@ private fun ItemRowWithStepper(
         }
 
         StepCircle(
-            "−",
-            accessibleLabel = stockStepAccessibilityLabel(item.name, item.spec, adding = false, lang = I18n.lang),
-            enabled = item.quantity - step >= 0,
-            onClick = onMinus
+            partialAmount?.let { "−$it" } ?: "−",
+            accessibleLabel = stockStepAccessibilityLabel(
+                item.name, item.spec, adding = false, lang = I18n.lang,
+                removalAmount = partialAmount?.let { "$it ${UnitNames.of(item.unit)}" }
+            ),
+            enabled = removal != null,
+            onClick = { removal?.let { onMinus(it.amount) } },
+            compactAmount = partialAmount != null
         )
 
         Text(
@@ -760,10 +765,17 @@ private fun ExpiryBadge(expiry: ExpiryPresentation) {
 }
 
 @Composable
-private fun StepCircle(label: String, accessibleLabel: String, enabled: Boolean, onClick: () -> Unit) {
+private fun StepCircle(
+    label: String,
+    accessibleLabel: String,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    compactAmount: Boolean = false
+) {
+    val size = if (compactAmount) Modifier.defaultMinSize(minWidth = 38.dp, minHeight = 38.dp)
+        else Modifier.size(38.dp)
     Box(
-        modifier = Modifier
-            .size(38.dp)
+        modifier = size
             .background(MaterialTheme.colorScheme.surfaceVariant, CircleShape)
             .semantics { contentDescription = accessibleLabel }
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
@@ -771,8 +783,10 @@ private fun StepCircle(label: String, accessibleLabel: String, enabled: Boolean,
     ) {
         Text(
             label,
-            modifier = Modifier.clearAndSetSemantics {},
-            fontSize = 19.sp,
+            modifier = (if (compactAmount) Modifier.padding(horizontal = 4.dp) else Modifier)
+                .clearAndSetSemantics {},
+            fontSize = if (compactAmount) 12.sp else 19.sp,
+            maxLines = 1,
             color = if (enabled) MaterialTheme.colorScheme.primary
             else MaterialTheme.colorScheme.onSurfaceVariant
         )
