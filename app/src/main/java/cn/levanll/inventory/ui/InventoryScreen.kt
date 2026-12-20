@@ -91,6 +91,7 @@ fun InventoryScreen(
     var dismissLow by remember { mutableStateOf(false) }
     var dismissExpiring by remember { mutableStateOf(false) }
     var pendingDelete by remember { mutableStateOf<ItemWithCategory?>(null) }
+    var pendingUsedUpDelete by remember { mutableStateOf<ItemWithCategory?>(null) }
 
     Box(modifier = Modifier.fillMaxSize()) {
         Column(modifier = Modifier.fillMaxSize()) {
@@ -358,9 +359,7 @@ fun InventoryScreen(
                                                 onRestore = {
                                                     vm.restoreUsedUp(item.id, item.name)
                                                 },
-                                                onDelete = {
-                                                    vm.deleteZeroItem(item.id, item.name)
-                                                }
+                                                onDelete = { pendingUsedUpDelete = item }
                                             )
                                         }
                                     }
@@ -437,6 +436,45 @@ fun InventoryScreen(
         )
     }
 
+    pendingUsedUpDelete?.let { target ->
+        val live = state.usedUp.firstOrNull { it.id == target.id }
+        val available = sameUsedUpDeleteTarget(target, live)
+        val spec = target.spec.trim()
+        val name = if (spec.isEmpty()) target.name else I18n.s(
+            "${target.name}（$spec）", "${target.name} ($spec)"
+        )
+        AlertDialog(
+            onDismissRequest = { pendingUsedUpDelete = null },
+            title = { Text(I18n.s("删除「$name」？", "Delete $name?")) },
+            text = {
+                Text(
+                    if (available) I18n.s(
+                        "要从「已用完」列表删除此商品吗？现有库存流水会保留。",
+                        "Delete this item from the Used up list? Existing stock records are kept."
+                    ) else I18n.s(
+                        "此商品已变更或不再可见。请关闭此对话框并重新查看列表。",
+                        "This item changed or is no longer visible. Close this dialog and check the list again."
+                    )
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = available,
+                    onClick = {
+                        val latest = vm.inventory.value.usedUp.firstOrNull { it.id == target.id }
+                        if (sameUsedUpDeleteTarget(target, latest)) {
+                            pendingUsedUpDelete = null
+                            vm.deleteZeroItem(target.id, target.name)
+                        }
+                    }
+                ) { Text(I18n.s("删除", "Delete")) }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingUsedUpDelete = null }) { Text(I18n.s("取消", "Cancel")) }
+            }
+        )
+    }
+
     // 进入应用时的已过期提醒
     val expired = state.expiredOnLaunch
     if (expired.isNotEmpty()) {
@@ -486,6 +524,11 @@ fun InventoryScreen(
         )
     }
 }
+
+private fun sameUsedUpDeleteTarget(target: ItemWithCategory, live: ItemWithCategory?): Boolean =
+    live != null && live.id == target.id && live.name == target.name && live.spec == target.spec &&
+        live.categoryId == target.categoryId && live.quantity == target.quantity &&
+        live.quantity <= 0.0 && live.updatedAt == target.updatedAt
 
 @Composable
 private fun HintBar(text: String, tint: Color, onDismiss: () -> Unit) {
