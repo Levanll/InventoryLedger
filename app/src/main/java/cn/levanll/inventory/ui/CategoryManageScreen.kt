@@ -28,6 +28,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -207,12 +210,15 @@ private fun CatRow(
 
         // 只在三级上限内允许建子类
         if (c.depth < 3) {
+            val path = CategoryNames.ofPath(c.pathName)
+            val addLabel = I18n.s("在「$path」下添加子分类", "Add subcategory under $path")
             Text(
                 "＋",
                 fontSize = 15.sp,
                 color = MaterialTheme.colorScheme.primary,
                 modifier = Modifier
-                    .clickable { onCreateChild() }
+                    .clickable(role = Role.Button, onClick = onCreateChild)
+                    .semantics { contentDescription = addLabel }
                     .padding(horizontal = 8.dp)
             )
         }
