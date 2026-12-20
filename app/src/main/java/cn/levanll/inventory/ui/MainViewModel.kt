@@ -35,6 +35,16 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+internal sealed interface InboundSaveCompletion {
+    data class Saved(
+        val result: InboundResult,
+        val submittedName: String,
+        val ownsForm: Boolean
+    ) : InboundSaveCompletion
+
+    data class DetachedFailure(val message: String) : InboundSaveCompletion
+}
+
 data class InventoryFilterScope(val keyword: String, val categoryId: Long?)
 
 /** 库存页 UI 状态 */
@@ -438,7 +448,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     // 入库页
     // ==========================================================
 
-    // Main-thread form lifecycle: a completed conflict must not annotate a later form.
+    // Main-thread lifecycle: a completed save must not mutate a later form.
     private var inboundFormGeneration = 0L
 
     fun openInbound(presetItemId: Long? = null) {
@@ -806,18 +816,37 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _inbound.value = _inbound.value.copy(shelfLifeDays = days)
     }
 
-    fun inboundSave(allowCreateSpec: Boolean, onSaved: (InboundResult?) -> Unit) {
+    internal fun inboundSave(allowCreateSpec: Boolean, onSaved: (InboundSaveCompletion) -> Unit) {
         val s = _inbound.value
         if (s.initializing || s.openError != null) return
         if (s.name.trim().isEmpty() || s.qty <= 0 || s.saving) return
         val threshold = if (s.existingItemId != null) 0.0
             else parseLowThresholdDraft(s.lowThresholdText) ?: return
         val formGeneration = inboundFormGeneration
+        val submittedName = s.name.trim()
         _inbound.value = s.copy(saving = true)
 
         viewModelScope.launch {
-            try {
-                val r = withContext(Dispatchers.IO) {
+            fun reportDetachedFailure(code: String?) {
+                val message = when (code) {
+                    ErrCode.DUPLICATE_ITEM -> I18n.s(
+                        "未入库「$submittedName」：已有同名同规格商品。",
+                        "$submittedName was not added: an item with the same name and spec already exists."
+                    )
+                    ErrCode.EXPIRY_BATCH_CONFLICT -> I18n.s(
+                        "未入库「$submittedName」：已有库存与本次保质期设置不一致。",
+                        "$submittedName was not added: the expiry settings conflict with existing stock."
+                    )
+                    else -> I18n.s(
+                        "无法确认「$submittedName」是否已入库，请查看库存。",
+                        "Could not confirm whether $submittedName was added. Check inventory."
+                    )
+                }
+                onSaved(InboundSaveCompletion.DetachedFailure(message))
+            }
+
+            val result = try {
+                withContext(Dispatchers.IO) {
                     val res = inv.inbound(
                         InboundInput(
                             name = s.name, spec = s.spec, unit = s.unit, qty = s.qty,
@@ -846,30 +875,46 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     }
                     res
                 }
-                _inbound.value = _inbound.value.copy(saving = false)
-                refreshInventory()
-                refreshStatsIfCurrentMonth()
-                onSaved(r)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: AppException) {
-                if (e.code == ErrCode.EXPIRY_BATCH_CONFLICT) {
-                    if (formGeneration == inboundFormGeneration) {
-                        _inbound.value = _inbound.value.copy(saving = false, expiryBatchConflict = true)
-                        onSaved(null)
+                if (formGeneration == inboundFormGeneration) {
+                    when (e.code) {
+                        ErrCode.EXPIRY_BATCH_CONFLICT -> {
+                            _inbound.value = _inbound.value.copy(expiryBatchConflict = true)
+                        }
+                        ErrCode.DUPLICATE_ITEM -> {
+                            _inbound.value = _inbound.value.copy(dupPayload = e.payload)
+                        }
+                        else -> _toast.value = e.message
                     }
-                    return@launch
-                }
-                _inbound.value = _inbound.value.copy(saving = false)
-                if (e.code == ErrCode.DUPLICATE_ITEM) {
-                    _inbound.value = _inbound.value.copy(dupPayload = e.payload)
                 } else {
-                    _toast.value = e.message
+                    reportDetachedFailure(e.code)
                 }
-                onSaved(null)
+                return@launch
+            } catch (_: Exception) {
+                if (formGeneration == inboundFormGeneration) {
+                    _toast.value = I18n.s(
+                        "无法确认是否已入库，请先查看库存再重试。",
+                        "Could not confirm stock was added. Check inventory before retrying."
+                    )
+                } else {
+                    reportDetachedFailure(null)
+                }
+                return@launch
+            } finally {
+                if (formGeneration == inboundFormGeneration) {
+                    _inbound.value = _inbound.value.copy(saving = false)
+                }
             }
+
+            refreshInventory()
+            refreshStatsIfCurrentMonth()
+            onSaved(InboundSaveCompletion.Saved(result, submittedName, formGeneration == inboundFormGeneration))
         }
     }
 
-    fun inboundChooseAppend(onSaved: (InboundResult?) -> Unit) {
+    internal fun inboundChooseAppend(onSaved: (InboundSaveCompletion) -> Unit) {
         val payload = _inbound.value.dupPayload
         val id = (payload?.get("existingId") as? Long)
             ?: (payload?.get("existingId") as? Number)?.toLong()
