@@ -50,7 +50,8 @@ class StatsService(private val db: AppDatabase) {
                 adjustQty = round2(it.adjustQty),
                 netDelta = round2(it.netDelta),
                 endQty = round2(it.endQty),
-                recordCount = it.recordCount
+                recordCount = it.recordCount,
+                itemSpec = it.itemSpec
             )
         }
     }
@@ -69,7 +70,8 @@ class StatsService(private val db: AppDatabase) {
                 adjustQty = round2(it.adjustQty),
                 netDelta = round2(it.netDelta),
                 endQty = round2(it.endQty),
-                recordCount = it.recordCount
+                recordCount = it.recordCount,
+                itemSpec = it.itemSpec
             )
         }
     }

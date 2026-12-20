@@ -129,7 +129,8 @@ data class MonthItemRow(
     val adjustQty: Double,
     val netDelta: Double,
     val endQty: Double,
-    val recordCount: Int
+    val recordCount: Int,
+    val itemSpec: String = ""
 )
 
 data class DetailRow(
