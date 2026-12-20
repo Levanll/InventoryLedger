@@ -124,7 +124,8 @@ data class StatsUiState(
     val detailItemId: Long? = null,
     val detailItemName: String = "",
     val detailRows: List<DetailRow> = emptyList(),
-    val showAllDetails: Boolean = false
+    val showAllDetails: Boolean = false,
+    val overviewLoadFailed: Boolean = false
 )
 
 /** 分类管理页状态（三级分类增删改） */
@@ -897,7 +898,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val generation = ++statsOverviewGeneration
         viewModelScope.launch {
             if (generation != statsOverviewGeneration) return@launch
-            _stats.value = _stats.value.copy(month = ym, tab = tab, loading = true)
+            _stats.value = _stats.value.copy(
+                month = ym, tab = tab, loading = true, overviewLoadFailed = false,
+                detailItemId = null, detailItemName = "", detailRows = emptyList(), showAllDetails = false
+            )
             try {
                 val avail = months ?: withContext(Dispatchers.IO) { stats.availableMonths() }
                     .let { (listOf(YearMonth.now()) + it).distinct().sortedDescending() }
@@ -916,6 +920,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     rows = rows,
                     outboundRecordMoMPercent = mom,
                     loading = false,
+                    overviewLoadFailed = false,
                     detailItemId = null,
                     detailRows = emptyList(),
                     showAllDetails = false
@@ -924,8 +929,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 throw e
             } catch (e: Exception) {
                 if (generation != statsOverviewGeneration) return@launch
-                _stats.value = _stats.value.copy(loading = false)
-                _toast.value = I18n.s("读取失败：${e.message}", "Load failed: ${e.message}")
+                _stats.value = _stats.value.copy(loading = false, overviewLoadFailed = true)
             }
         }
     }
@@ -938,6 +942,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun setMonth(ym: YearMonth) {
         val s = _stats.value
         loadMonth(ym, s.tab, s.availableMonths)
+    }
+
+    fun retryStatsOverview() {
+        val s = _stats.value
+        if (s.loading || !s.overviewLoadFailed) return
+        loadMonth(s.month, s.tab)
     }
 
     fun prevMonth() {
@@ -953,7 +963,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun openItemDetail(itemId: Long, itemName: String) {
         val s = _stats.value
-        if (s.loading) return
+        if (s.loading || s.overviewLoadFailed) return
         val generation = ++statsDetailGeneration
         viewModelScope.launch {
             val rows = withContext(Dispatchers.IO) { stats.detailOfItem(itemId, s.month) }
@@ -970,7 +980,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun openMonthDetails() {
         val s = _stats.value
-        if (s.loading) return
+        if (s.loading || s.overviewLoadFailed) return
         val generation = ++statsDetailGeneration
         viewModelScope.launch {
             val rows = withContext(Dispatchers.IO) { stats.detailOfMonth(s.month) }
@@ -989,7 +999,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun canOpenStatsDetail(generation: Long, requested: StatsUiState, current: StatsUiState): Boolean =
-        generation == statsDetailGeneration && !current.loading &&
+        generation == statsDetailGeneration && !current.loading && !current.overviewLoadFailed &&
             requested.month == current.month && requested.tab == current.tab
 
     fun closeDetail() {
