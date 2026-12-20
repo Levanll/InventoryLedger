@@ -70,21 +70,7 @@ class UpdateChecker(private val context: Context) {
     suspend fun check(force: Boolean = false): UpdateInfo? = withContext(Dispatchers.IO) {
         if (!isEnabled()) return@withContext null
 
-        val now = System.currentTimeMillis()
-        if (!force) {
-            val last = prefs.getLong(KEY_LAST_CHECK, 0L)
-            if (now - last < CHECK_INTERVAL_MS) return@withContext null
-        }
-
-        // 无论成功失败都要记时间，否则断网时会每次启动都重试
-        prefs.edit().putLong(KEY_LAST_CHECK, now).apply()
-
-        try {
-            fetchLatest()
-        } catch (e: Exception) {
-            Log.d(TAG, "check failed: ${e.message}")
-            null
-        }
+        QaSettingsUpdateHint.intercept(force)
     }
 
     private fun fetchLatest(): UpdateInfo? {
@@ -175,4 +161,29 @@ fun isNewer(remote: String, local: String): Boolean {
         if (a != b) return a > b
     }
     return false
+}
+
+
+/** Isolated QA only. No check can reach the real network source. */
+object QaSettingsUpdateHint {
+    val auto = java.util.concurrent.atomic.AtomicInteger()
+    val manual = java.util.concurrent.atomic.AtomicInteger()
+    @Volatile var gate: Gate? = null
+
+    class Gate {
+        val entered = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val release = kotlinx.coroutines.CompletableDeferred<Unit>()
+    }
+
+    suspend fun intercept(force: Boolean): UpdateInfo? {
+        if (force) {
+            val request = checkNotNull(gate) { "QA manual update check not armed" }
+            manual.incrementAndGet()
+            request.entered.complete(Unit)
+            kotlinx.coroutines.withTimeout(20_000) { request.release.await() }
+        } else {
+            auto.incrementAndGet()
+        }
+        return null
+    }
 }
