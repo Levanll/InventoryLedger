@@ -17,6 +17,7 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           ref: ${{ github.sha }}
+          fetch-depth: 3
           persist-credentials: false
           path: fixture
       - name: Set up Java 17
@@ -35,12 +36,15 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
-          [[ "$(git cat-file -p HEAD | sed -n 's/^parent //p')" == "0b7baaeab0cb8abec91cbf70617c98376b8d1f78" ]]
+          [[ "$(git cat-file -p HEAD | sed -n 's/^parent //p')" == "98b2b6096821bdcf291e3b018f20027f3226910e" ]]
+          [[ "$(git rev-parse HEAD~2)" == "0b7baaeab0cb8abec91cbf70617c98376b8d1f78" ]]
           [[ "$(git hash-object app/src/androidTest/java/cn/levanll/inventory/InboundSaveOwnershipActivityTest.kt)" == "00b96d54a8ccc6d8e85c895625eec52d7cf8d1bc" ]]
           [[ "$(git hash-object app/src/main/java/cn/levanll/inventory/ui/MainViewModel.kt)" == "9953208adddba1b1c0f73e1e141a833dd6179e60" ]]
           [[ "$(git hash-object app/src/main/java/cn/levanll/inventory/ui/InboundScreen.kt)" == "56872a870efbb867d335b59f95612368faed937a" ]]
           [[ "$(git hash-object app/src/main/java/cn/levanll/inventory/ui/InboundSaveQaGate.kt)" == "1da640bfe4f04c114a10c8550477e479a9ee9998" ]]
-          [[ "$(git rev-parse HEAD^^{tree})" == "35f67c50aa4dc85f7e452437dee369241163a0ed" ]]
+          [[ "$(git rev-parse 'HEAD~2^{tree}')" == "35f67c50aa4dc85f7e452437dee369241163a0ed" ]]
+          [[ "$(git diff --name-only HEAD^ HEAD)" == ".github/workflows/hosted-inbound-save-ownership.yml" ]]
+          [[ "$(git diff --name-only HEAD~2 HEAD | LC_ALL=C sort | paste -sd ' ')" == ".github/workflows/hosted-inbound-save-ownership.yml app/src/androidTest/java/cn/levanll/inventory/InboundSaveOwnershipActivityTest.kt app/src/main/java/cn/levanll/inventory/ui/InboundSaveQaGate.kt app/src/main/java/cn/levanll/inventory/ui/InboundScreen.kt app/src/main/java/cn/levanll/inventory/ui/MainViewModel.kt" ]]
           [[ "$(git hash-object app/src/main/java/cn/levanll/inventory/ui/MainScreen.kt)" == "ce8ba0d5b07ea43754e03c4d4fb6a7c4b628e2a0" ]]
           sdk_root="${ANDROID_SDK_ROOT:-${ANDROID_HOME:?Android SDK is unavailable}}"
           test -f "$sdk_root/platforms/android-34/android.jar"
