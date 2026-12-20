@@ -150,9 +150,10 @@ fun CategoryManageScreen(vm: MainViewModel, onClose: () -> Unit) {
     // 删除确认
     val del = pendingDelete
     if (del != null) {
+        val targetPath = CategoryNames.ofPath(del.pathName)
         AlertDialog(
             onDismissRequest = { pendingDelete = null },
-            title = { Text(I18n.s("删除「${del.name}」？", "Delete ${del.name}?"), fontSize = 16.sp, fontWeight = FontWeight.Medium) },
+            title = { Text(I18n.s("删除「$targetPath」？", "Delete $targetPath?"), fontSize = 16.sp, fontWeight = FontWeight.Medium) },
             text = {
                 Text(
                     I18n.s("如果该分类下还有商品或子分类，删除会被拒绝，需先迁移。", "Deletion is refused while items or children remain. Migrate first."),
