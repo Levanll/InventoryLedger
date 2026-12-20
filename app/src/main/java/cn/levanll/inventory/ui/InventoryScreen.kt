@@ -70,6 +70,8 @@ import cn.levanll.inventory.data.dao.ItemWithCategory
 import cn.levanll.inventory.domain.Constants
 import cn.levanll.inventory.domain.ExpiryStatus
 
+private const val USED_UP_ADD_QUANTITY = 1.0
+
 /**
  * 库存总览
  *
@@ -357,7 +359,7 @@ fun InventoryScreen(
                                             UsedUpRow(
                                                 item = item,
                                                 onRestore = {
-                                                    vm.restoreUsedUp(item.id, item.name)
+                                                    vm.restoreUsedUp(item.id, item.name, USED_UP_ADD_QUANTITY)
                                                 },
                                                 onDelete = { pendingUsedUpDelete = item }
                                             )
@@ -979,6 +981,7 @@ private fun UsedUpRow(
 ) {
     val spec = item.spec.trim()
     val target = if (spec.isEmpty()) item.name else "${item.name} ($spec)"
+    val addAmount = "${fmtQty(USED_UP_ADD_QUANTITY)} ${UnitNames.of(item.unit)}"
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -1023,11 +1026,14 @@ private fun UsedUpRow(
             onClick = onRestore,
             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
             modifier = Modifier.height(32.dp).semantics {
-                contentDescription = I18n.s("恢复库存：$target", "Restore stock: $target")
+                contentDescription = I18n.s("入库 $addAmount：$target", "Add $addAmount: $target")
             }
         ) {
             Text(
-                I18n.s("恢复", "Restore"),
+                I18n.s("入库 $addAmount", "Add $addAmount"),
+                modifier = Modifier.widthIn(max = 112.dp),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
                 fontSize = 12.sp,
                 color = MaterialTheme.colorScheme.primary
             )
