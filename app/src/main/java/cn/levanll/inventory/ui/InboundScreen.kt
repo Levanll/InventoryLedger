@@ -302,7 +302,7 @@ internal fun InboundScreen(
                     OutlinedTextField(
                         value = s.name,
                         onValueChange = { vm.inboundNameChanged(it) },
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().testTag("qa.inbound.name"),
                         placeholder = { Text(I18n.s("例如：牛奶", "e.g. Milk"), fontSize = 15.sp) },
                         singleLine = true,
                         shape = RoundedCornerShape(12.dp),
@@ -393,7 +393,7 @@ internal fun InboundScreen(
                     OutlinedTextField(
                         value = s.spec,
                         onValueChange = { vm.inboundSpecChanged(it) },
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().testTag("qa.inbound.spec"),
                         enabled = s.existingItemId == null,
                         placeholder = { Text(I18n.s("例如：全脂 250ml", "e.g. Whole 250ml"), fontSize = 15.sp) },
                         singleLine = true,

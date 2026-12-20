@@ -874,10 +874,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         )
                     }
                     res
-                }
+                }.also { InboundSaveQaGate.intercept(submittedName, it, null) }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: AppException) {
+                InboundSaveQaGate.intercept(submittedName, null, e)
                 if (formGeneration == inboundFormGeneration) {
                     when (e.code) {
                         ErrCode.EXPIRY_BATCH_CONFLICT -> {
@@ -891,6 +892,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 } else {
                     reportDetachedFailure(e.code)
                 }
+                InboundSaveQaGate.afterPublication(submittedName)
                 return@launch
             } catch (_: Exception) {
                 if (formGeneration == inboundFormGeneration) {
@@ -911,6 +913,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             refreshInventory()
             refreshStatsIfCurrentMonth()
             onSaved(InboundSaveCompletion.Saved(result, submittedName, formGeneration == inboundFormGeneration))
+            InboundSaveQaGate.afterPublication(submittedName)
         }
     }
 
