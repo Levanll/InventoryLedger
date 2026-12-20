@@ -270,7 +270,7 @@ fun StatsScreen(vm: MainViewModel) {
                     s.rows,
                     key = { "${it.itemId}_${s.month.year}_${s.month.month}_${s.tab}" }
                 ) { r ->
-                    MonthRow(r, s.tab) { vm.openItemDetail(r.itemId, r.itemName) }
+                    MonthRow(r, s.tab) { vm.openItemDetail(r.itemId, monthItemTitle(r)) }
                 }
             }
         }
@@ -371,6 +371,11 @@ private fun StatCell(value: String, label: String, color: Color) {
     }
 }
 
+private fun monthItemTitle(row: MonthItemRow): String {
+    val spec = row.itemSpec.trim()
+    return if (spec.isEmpty()) row.itemName else I18n.s("${row.itemName}（$spec）", "${row.itemName} ($spec)")
+}
+
 @Composable
 private fun MonthRow(r: MonthItemRow, tab: StatsTab, onClick: () -> Unit) {
     Row(
@@ -388,7 +393,7 @@ private fun MonthRow(r: MonthItemRow, tab: StatsTab, onClick: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             Text(
-                r.itemName,
+                monthItemTitle(r),
                 fontSize = 15.sp,
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,

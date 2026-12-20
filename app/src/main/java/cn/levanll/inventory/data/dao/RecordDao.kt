@@ -31,7 +31,8 @@ data class MonthlyAgg(
     val adjustQty: Double,
     val netDelta: Double,
     val endQty: Double,
-    val recordCount: Int
+    val recordCount: Int,
+    val itemSpec: String = ""
 )
 
 /** 月度单条明细 */
@@ -135,6 +136,7 @@ interface RecordDao {
           r.item_id AS itemId,
           IFNULL(i.name, '（已删除）') AS itemName,
           IFNULL(i.unit, '') AS unit,
+          IFNULL(i.spec, '') AS itemSpec,
           IFNULL(SUM(CASE WHEN r.type = 'IN' THEN r.delta ELSE 0 END), 0) AS inQty,
           IFNULL(SUM(CASE WHEN r.type = 'OUT' THEN -r.delta ELSE 0 END), 0) AS outQty,
           IFNULL(SUM(CASE WHEN r.type = 'ADJUST' THEN r.delta ELSE 0 END), 0) AS adjustQty,
@@ -158,6 +160,7 @@ interface RecordDao {
           r.item_id AS itemId,
           IFNULL(i.name, '（已删除）') AS itemName,
           IFNULL(i.unit, '') AS unit,
+          IFNULL(i.spec, '') AS itemSpec,
           IFNULL(SUM(CASE WHEN r.type = 'IN' THEN r.delta ELSE 0 END), 0) AS inQty,
           IFNULL(SUM(CASE WHEN r.type = 'OUT' THEN -r.delta ELSE 0 END), 0) AS outQty,
           IFNULL(SUM(CASE WHEN r.type = 'ADJUST' THEN r.delta ELSE 0 END), 0) AS adjustQty,
