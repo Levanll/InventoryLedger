@@ -64,6 +64,14 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+private val inboundQuantityPattern = Regex("[0-9]{1,6}(?:[.,][0-9]{1,2})?")
+
+internal fun parseInboundQuantity(raw: String): Double? {
+    val text = raw.trim()
+    if (!inboundQuantityPattern.matches(text)) return null
+    return text.replace(',', '.').toDoubleOrNull()?.takeIf { it in 1.0..Constants.QTY_MAX }
+}
+
 /**
  * 入库页
  *
@@ -105,6 +113,7 @@ internal fun InboundScreen(
     var showUnitPicker by remember { mutableStateOf(false) }
     var showCatPicker by remember { mutableStateOf(false) }
     var showDatePicker by remember { mutableStateOf(false) }
+    var exactQuantityDraft by remember { mutableStateOf<String?>(null) }
 
     // 扫码全屏覆盖
     if (s.showScanner) {
@@ -421,7 +430,15 @@ internal fun InboundScreen(
 
                 // 数量
                 Column {
-                    SectionLabel(I18n.s("数量", "Quantity"), required = true)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.weight(1f)) {
+                            SectionLabel(I18n.s("数量", "Quantity"), required = true)
+                        }
+                        TextButton(
+                            enabled = !s.saving,
+                            onClick = { exactQuantityDraft = fmtQty(s.qty) }
+                        ) { Text(I18n.s("输入精确数量", "Enter exact quantity")) }
+                    }
                     QtyStepper(
                         qty = s.qty,
                         unit = s.unit,
@@ -652,6 +669,44 @@ internal fun InboundScreen(
 
                 Spacer(Modifier.height(48.dp))
             }
+        }
+
+        exactQuantityDraft?.let { draft ->
+            val quantity = parseInboundQuantity(draft)
+            val unit = UnitNames.of(s.unit)
+            AlertDialog(
+                onDismissRequest = { exactQuantityDraft = null },
+                title = { Text(I18n.s("输入精确数量", "Enter exact quantity")) },
+                text = {
+                    OutlinedTextField(
+                        value = draft,
+                        onValueChange = { exactQuantityDraft = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text(I18n.s("数量（$unit）", "Quantity ($unit)")) },
+                        supportingText = {
+                            Text(I18n.s(
+                                "1–999999，最多两位小数。不使用千位分隔符。",
+                                "1–999999, up to two decimal places. No thousands separators."
+                            ))
+                        },
+                        isError = quantity == null,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true
+                    )
+                },
+                confirmButton = {
+                    TextButton(
+                        enabled = quantity != null && !s.saving,
+                        onClick = {
+                            if (quantity != null) vm.inboundQtyChanged(quantity)
+                            exactQuantityDraft = null
+                        }
+                    ) { Text(I18n.s("应用", "Apply")) }
+                },
+                dismissButton = {
+                    TextButton(onClick = { exactQuantityDraft = null }) { Text(I18n.s("取消", "Cancel")) }
+                }
+            )
         }
 
         // ---- 单位选择器 ----
