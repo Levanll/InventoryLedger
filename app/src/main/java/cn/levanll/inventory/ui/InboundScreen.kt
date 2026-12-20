@@ -57,7 +57,6 @@ import cn.levanll.inventory.i18n.I18n
 import cn.levanll.inventory.i18n.UnitNames
 import cn.levanll.inventory.i18n.CategoryNames
 import cn.levanll.inventory.domain.Constants
-import cn.levanll.inventory.domain.InboundResult
 import cn.levanll.inventory.domain.localDateToPickerMillis
 import cn.levanll.inventory.domain.pickerMillisToLocalDate
 import cn.levanll.inventory.domain.startOfDay
@@ -76,9 +75,9 @@ import java.util.Locale
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun InboundScreen(
+internal fun InboundScreen(
     vm: MainViewModel,
-    onSaved: (InboundResult) -> Unit,
+    onSaved: (InboundSaveCompletion) -> Unit,
     onClose: () -> Unit
 ) {
     val s by vm.inbound.collectAsState()
@@ -149,7 +148,7 @@ fun InboundScreen(
                         .height(48.dp)
                         .clip(RoundedCornerShape(8.dp))
                         .clickable(enabled = valid) {
-                            vm.inboundSave(false) { if (it != null) onSaved(it) }
+                            vm.inboundSave(false, onSaved)
                         }
                         .padding(horizontal = 12.dp),
                     contentAlignment = Alignment.Center
@@ -935,13 +934,13 @@ fun InboundScreen(
                     },
                 confirmButton = {
                     TextButton(onClick = {
-                        vm.inboundChooseAppend { if (it != null) onSaved(it) }
+                        vm.inboundChooseAppend(onSaved)
                     }) { Text(I18n.s("追加数量", "Add quantity")) }
                 },
                 dismissButton = {
                     TextButton(onClick = {
                         vm.inboundDismissDup()
-                        vm.inboundSave(true) { if (it != null) onSaved(it) }
+                        vm.inboundSave(true, onSaved)
                     }) { Text(I18n.s("另建规格", "Create separate spec")) }
                 }
             )

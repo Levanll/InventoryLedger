@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -32,7 +33,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import cn.levanll.inventory.i18n.I18n
-import cn.levanll.inventory.domain.InboundResult
 import kotlinx.coroutines.launch
 
 /**
@@ -65,7 +65,7 @@ fun MainScreen(vm: MainViewModel) {
     }
 
     Scaffold(
-        snackbarHost = { SnackbarHost(snackbar) },
+        snackbarHost = { if (!showInbound) SnackbarHost(snackbar) },
         bottomBar = {
             if (!showInbound) {
                 BottomTabBar(currentTab) { currentTab = it }
@@ -107,21 +107,40 @@ fun MainScreen(vm: MainViewModel) {
         ) {
             InboundScreen(
                 vm = vm,
-                onSaved = { r: InboundResult ->
-                    showInbound = false
-                    vm.resetInbound()
-                    scope.launch {
-                        val res = snackbar.showSnackbar(
-                            message = I18n.s(
-                                "已入库，数量 ${fmtQty(r.quantityAfter)}",
-                                "Added, now ${fmtQty(r.quantityAfter)}"
-                            ),
-                            actionLabel = I18n.s("撤销", "Undo"),
-                            withDismissAction = true,
-                            duration = androidx.compose.material3.SnackbarDuration.Short
-                        )
-                        if (res == SnackbarResult.ActionPerformed) {
-                            vm.revertRecord(r.recordId)
+                onSaved = { completion ->
+                    when (completion) {
+                        is InboundSaveCompletion.Saved -> {
+                            val r = completion.result
+                            if (completion.ownsForm) {
+                                showInbound = false
+                                vm.resetInbound()
+                            }
+                            scope.launch {
+                                val res = snackbar.showSnackbar(
+                                    message = if (completion.ownsForm) I18n.s(
+                                        "已入库，数量 ${fmtQty(r.quantityAfter)}",
+                                        "Added, now ${fmtQty(r.quantityAfter)}"
+                                    ) else I18n.s(
+                                        "已入库「${completion.submittedName}」，数量 ${fmtQty(r.quantityAfter)}",
+                                        "Added ${completion.submittedName}, now ${fmtQty(r.quantityAfter)}"
+                                    ),
+                                    actionLabel = I18n.s("撤销", "Undo"),
+                                    withDismissAction = true,
+                                    duration = androidx.compose.material3.SnackbarDuration.Short
+                                )
+                                if (res == SnackbarResult.ActionPerformed) {
+                                    vm.revertRecord(r.recordId)
+                                }
+                            }
+                        }
+                        is InboundSaveCompletion.DetachedFailure -> {
+                            scope.launch {
+                                snackbar.showSnackbar(
+                                    completion.message,
+                                    withDismissAction = true,
+                                    duration = androidx.compose.material3.SnackbarDuration.Short
+                                )
+                            }
                         }
                     }
                 },
@@ -129,6 +148,10 @@ fun MainScreen(vm: MainViewModel) {
                     showInbound = false
                     vm.resetInbound()
                 }
+            )
+            SnackbarHost(
+                snackbar,
+                modifier = Modifier.align(Alignment.BottomCenter).imePadding()
             )
         }
     }
