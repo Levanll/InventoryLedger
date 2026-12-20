@@ -136,12 +136,21 @@ fun SettingsScreen(
                         .padding(horizontal = 14.dp, vertical = 14.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        I18n.s("版本", "Version"),
-                        fontSize = 15.sp,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.weight(1f)
-                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            I18n.s("版本", "Version"),
+                            fontSize = 15.sp,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        if (st.updateCheckEnabled == true) {
+                            Text(
+                                if (st.checking) I18n.s("正在检查更新…", "Checking for updates…")
+                                else I18n.s("点按检查更新", "Tap to check for updates"),
+                                fontSize = 12.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
 
                     if (st.checking) {
                         CircularProgressIndicator(
