@@ -204,7 +204,12 @@ interface ItemDao {
         LEFT JOIN category c2 ON c2.id = c3.parent_id
         LEFT JOIN category c1 ON c1.id = c2.parent_id
         WHERE i.deleted_at IS NULL AND i.quantity > 0 AND i.id IN (
-            SELECT item_id FROM stock_record WHERE type IN ('IN','OUT')
+            SELECT item_id FROM stock_record
+            WHERE type IN ('IN','OUT')
+              AND item_id IN (
+                  SELECT eligible.id FROM item eligible
+                  WHERE eligible.deleted_at IS NULL AND eligible.quantity > 0
+              )
             GROUP BY item_id ORDER BY MAX(created_at) DESC LIMIT :limit
         )
         ORDER BY i.updated_at DESC
