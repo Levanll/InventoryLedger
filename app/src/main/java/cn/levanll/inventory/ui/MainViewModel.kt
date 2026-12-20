@@ -421,6 +421,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val generation = ++inboundFormGeneration
         _inbound.value = InboundUiState(initializing = true)
         viewModelScope.launch {
+            var gate: QaInboundInitialize.Gate? = null
             try {
                 val defaults = withContext(Dispatchers.IO) { loadFormDefaults() }
                 val cats = withContext(Dispatchers.IO) { catSvc.listForPick() }
@@ -431,7 +432,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     allCats = cats
                 )
                 val ready = if (presetItemId == null) base else {
-                    val item = withContext(Dispatchers.IO) { inv.getItem(presetItemId) }
+                    val actualItem = withContext(Dispatchers.IO) { inv.getItem(presetItemId) }
+                    gate = QaInboundInitialize.hold(presetItemId)
+                    if (gate?.outcome == QaInboundInitialize.Outcome.FAIL) error("QA synthetic read failure")
+                    val item = if (gate?.outcome == QaInboundInitialize.Outcome.MISSING) null else actualItem
                     if (generation != inboundFormGeneration) return@launch
                     if (item == null) {
                         _inbound.value = InboundUiState(openError = InboundOpenError.PRESET_UNAVAILABLE)
@@ -463,6 +467,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 if (generation == inboundFormGeneration) {
                     _inbound.value = InboundUiState(openError = InboundOpenError.READ_FAILED)
                 }
+            } finally {
+                gate?.finished?.complete(Unit)
             }
         }
     }
@@ -1280,4 +1286,23 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             _download.value = DownloadUiState.NeedInstallPermission
         }
     }
+}
+
+internal object QaInboundInitialize {
+    enum class Outcome { READY, MISSING, FAIL }
+    class Gate(val itemId: Long, val outcome: Outcome) {
+        val entered = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val release = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val resumed = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val finished = kotlinx.coroutines.CompletableDeferred<Unit>()
+    }
+    var pending: Gate? = null
+
+    suspend fun hold(id: Long): Gate? =
+        pending?.takeIf { it.itemId == id }?.also {
+            pending = null
+            it.entered.complete(Unit)
+            it.release.await()
+            it.resumed.complete(Unit)
+        }
 }
