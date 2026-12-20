@@ -69,6 +69,11 @@ class UpdateChecker(private val context: Context) {
      */
     suspend fun check(force: Boolean = false): UpdateInfo? = withContext(Dispatchers.IO) {
         if (!isEnabled()) return@withContext null
+        if (QaUpdateCheck.active) {
+            if (!force) return@withContext null
+            QaUpdateCheck.manualCalls.incrementAndGet()
+            return@withContext QaUpdateCheck.manualResult
+        }
 
         val now = System.currentTimeMillis()
         if (!force) {
@@ -175,4 +180,12 @@ fun isNewer(remote: String, local: String): Boolean {
         if (a != b) return a > b
     }
     return false
+}
+
+
+/** This in-memory synthetic source exists only on the isolated QA branch. */
+object QaUpdateCheck {
+    @Volatile var active = false
+    @Volatile var manualResult: UpdateInfo? = null
+    val manualCalls = java.util.concurrent.atomic.AtomicInteger()
 }
