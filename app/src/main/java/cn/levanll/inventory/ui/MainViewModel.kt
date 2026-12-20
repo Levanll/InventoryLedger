@@ -103,8 +103,12 @@ data class InboundUiState(
     val productionDate: Long? = null,
     val shelfLifeDays: Int? = null,
     // ---- 条码改名冲突 ----
-    val nameConflict: BarcodeConflictState? = null
+    val nameConflict: BarcodeConflictState? = null,
+    val initializing: Boolean = false,
+    val openError: InboundOpenError? = null
 )
+
+enum class InboundOpenError { PRESET_UNAVAILABLE, READ_FAILED }
 
 /** 月度统计页状态 */
 enum class StatsTab { INVENTORY, CONSUMPTION }
@@ -415,23 +419,28 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun openInbound(presetItemId: Long? = null) {
         val generation = ++inboundFormGeneration
+        _inbound.value = InboundUiState(initializing = true)
         viewModelScope.launch {
-            val defaults = withContext(Dispatchers.IO) { loadFormDefaults() }
-            val cats = withContext(Dispatchers.IO) { catSvc.listForPick() }
-            if (generation != inboundFormGeneration) return@launch
-            _inbound.value = InboundUiState(
-                unit = defaults.first,
-                lowThresholdText = formatLowThresholdDefault(defaults.second),
-                allCats = cats
-            )
-            if (presetItemId != null) {
-                val item = withContext(Dispatchers.IO) { inv.getItem(presetItemId) }
-                if (item != null) {
+            try {
+                val defaults = withContext(Dispatchers.IO) { loadFormDefaults() }
+                val cats = withContext(Dispatchers.IO) { catSvc.listForPick() }
+                if (generation != inboundFormGeneration) return@launch
+                val base = InboundUiState(
+                    unit = defaults.first,
+                    lowThresholdText = formatLowThresholdDefault(defaults.second),
+                    allCats = cats
+                )
+                val ready = if (presetItemId == null) base else {
+                    val item = withContext(Dispatchers.IO) { inv.getItem(presetItemId) }
+                    if (generation != inboundFormGeneration) return@launch
+                    if (item == null) {
+                        _inbound.value = InboundUiState(openError = InboundOpenError.PRESET_UNAVAILABLE)
+                        return@launch
+                    }
                     val path = item.categoryId?.let {
                         withContext(Dispatchers.IO) { cls.pathOf(it) }
                     } ?: ""
-                    if (generation != inboundFormGeneration) return@launch
-                    _inbound.value = _inbound.value.copy(
+                    base.copy(
                         existingItemId = item.id,
                         name = item.name,
                         spec = item.spec,
@@ -447,6 +456,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         shelfLifeDays = item.shelfLifeDays
                     )
                 }
+                if (generation == inboundFormGeneration) _inbound.value = ready
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                if (generation == inboundFormGeneration) {
+                    _inbound.value = InboundUiState(openError = InboundOpenError.READ_FAILED)
+                }
             }
         }
     }
@@ -459,7 +475,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** 扫码入口：打开相机 */
     fun openScanner() {
-        _inbound.value = _inbound.value.copy(showScanner = true)
+        val s = _inbound.value
+        if (s.initializing || s.openError != null) return
+        _inbound.value = s.copy(showScanner = true)
     }
 
     fun closeScanner() {
@@ -766,6 +784,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun inboundSave(allowCreateSpec: Boolean, onSaved: (InboundResult?) -> Unit) {
         val s = _inbound.value
+        if (s.initializing || s.openError != null) return
         if (s.name.trim().isEmpty() || s.qty <= 0 || s.saving) return
         val threshold = if (s.existingItemId != null) 0.0
             else parseLowThresholdDraft(s.lowThresholdText) ?: return
