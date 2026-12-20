@@ -109,6 +109,8 @@ internal fun InboundScreen(
         return
     }
     val thresholdValid = s.existingItemId != null || parseLowThresholdDraft(s.lowThresholdText) != null
+    val productionDateMissing = s.expiryEnabled && s.productionDate == null
+    val shelfLifeInvalid = s.expiryEnabled && (s.shelfLifeDays ?: 0) <= 0
     val cmState by vm.catManage.collectAsState()
     var showUnitPicker by remember { mutableStateOf(false) }
     var showCatPicker by remember { mutableStateOf(false) }
@@ -151,7 +153,8 @@ internal fun InboundScreen(
                     color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.weight(1f)
                 )
-                val valid = s.name.trim().isNotEmpty() && s.qty > 0 && !s.saving && thresholdValid
+                val valid = s.name.trim().isNotEmpty() && s.qty > 0 && !s.saving &&
+                    thresholdValid && !productionDateMissing && !shelfLifeInvalid
                 Box(
                     modifier = Modifier
                         .height(48.dp)
@@ -555,6 +558,14 @@ internal fun InboundScreen(
                                 )
                             }
 
+                            if (productionDateMissing) {
+                                Text(
+                                    I18n.s("请选择生产日期", "Choose a production date"),
+                                    fontSize = 12.sp,
+                                    color = MaterialTheme.colorScheme.error
+                                )
+                            }
+
                             // 保质期天数
                             Row(
                                 modifier = Modifier
@@ -575,6 +586,10 @@ internal fun InboundScreen(
                                     onValueChange = { v -> vm.setShelfLifeDays(v.toIntOrNull()) },
                                     modifier = Modifier.weight(1f),
                                     placeholder = { Text(I18n.s("天数", "days"), fontSize = 14.sp) },
+                                    isError = shelfLifeInvalid,
+                                    supportingText = if (shelfLifeInvalid) {
+                                        { Text(I18n.s("请输入正整数天数", "Enter a positive whole number of days")) }
+                                    } else null,
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                     singleLine = true,
                                     shape = RoundedCornerShape(10.dp)
