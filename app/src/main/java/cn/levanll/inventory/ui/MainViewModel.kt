@@ -106,6 +106,7 @@ data class InboundUiState(
     val allCats: List<CategoryPick> = emptyList(),
     val existingItemId: Long? = null,
     val saving: Boolean = false,
+    val selectingSuggestion: Boolean = false,
     val lowThresholdText: String = "",
     val dupPayload: Map<String, Any>? = null,
     val expiryBatchConflict: Boolean = false,
@@ -514,7 +515,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val s = _inbound.value
         if (s.initializing || s.openError != null) return
         inboundNameLookupGeneration++
-        _inbound.value = s.copy(showScanner = true, suggests = emptyList())
+        _inbound.value = s.copy(showScanner = true, suggests = emptyList(), selectingSuggestion = false)
     }
 
     fun closeScanner() {
@@ -538,6 +539,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 showScanner = false,
                 barcode = trimmed,
                 suggests = emptyList(),
+                selectingSuggestion = false,
                 scanSuggestion = null,
                 lookingUp = true
             )
@@ -600,7 +602,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val info = _inbound.value.scanSuggestion ?: return
         val barcode = _inbound.value.barcode
         inboundNameLookupGeneration++
-        _inbound.value = _inbound.value.copy(suggests = emptyList())
+        _inbound.value = _inbound.value.copy(suggests = emptyList(), selectingSuggestion = false)
         viewModelScope.launch {
             val r = withContext(Dispatchers.IO) { cls.classify(info.name) }
             val finalCatId = info.categoryId ?: r.categoryId ?: _inbound.value.categoryId
@@ -611,6 +613,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             _inbound.value = _inbound.value.copy(
                 name = finalName,
                 suggests = emptyList(),
+                selectingSuggestion = false,
                 spec = info.spec ?: _inbound.value.spec,
                 categoryId = finalCatId,
                 categoryPath = finalPath,
@@ -647,10 +650,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      */
     fun inboundNameChanged(v: String) {
         val cur = _inbound.value
+        if (cur.selectingSuggestion && cur.name == v) return
         val formGeneration = inboundFormGeneration
         val lookupGeneration = ++inboundNameLookupGeneration
         val categoryGeneration = inboundManualCategoryGeneration
-        _inbound.value = cur.copy(name = v, suggests = emptyList())
+        _inbound.value = cur.copy(name = v, suggests = emptyList(), selectingSuggestion = false)
 
         if (v.trim().isEmpty()) {
             _inbound.value = _inbound.value.copy(
@@ -758,7 +762,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** 退出追加模式，转为新建（保留条码，但不再累加到原商品） */
     fun exitAppendMode() {
-        _inbound.value = _inbound.value.copy(existingItemId = null, spec = "", qty = 1.0)
+        val current = _inbound.value
+        if (current.selectingSuggestion) inboundNameLookupGeneration++
+        _inbound.value = current.copy(existingItemId = null, spec = "", qty = 1.0, selectingSuggestion = false)
         _toast.value = I18n.s("已切换为新建商品", "Switched to creating a new item")
     }
 
@@ -778,6 +784,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun inboundPickCategory(id: Long) {
         inboundManualCategoryGeneration++
+        _inbound.value = _inbound.value.copy(selectingSuggestion = false)
         viewModelScope.launch {
             val path = withContext(Dispatchers.IO) { cls.pathOf(id) } ?: ""
             _inbound.value = _inbound.value.copy(
@@ -789,35 +796,59 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun inboundUseSuggestion(s: ItemWithCategory) {
         val before = _inbound.value
-        if (before.saving || before.showScanner || before.lookingUp || s !in before.suggests) return
+        if (before.saving || before.selectingSuggestion || before.showScanner ||
+            before.lookingUp || s !in before.suggests
+        ) return
         val formGeneration = inboundFormGeneration
         val lookupGeneration = ++inboundNameLookupGeneration
         val categoryGeneration = inboundManualCategoryGeneration
-        _inbound.value = before.copy(suggests = emptyList())
+        _inbound.value = before.copy(suggests = emptyList(), selectingSuggestion = true)
+
+        fun ownsSelection() = formGeneration == inboundFormGeneration &&
+            lookupGeneration == inboundNameLookupGeneration &&
+            categoryGeneration == inboundManualCategoryGeneration
+
         viewModelScope.launch {
-            val path = s.categoryId?.let { withContext(Dispatchers.IO) { cls.pathOf(it) } } ?: ""
-            val current = _inbound.value
-            if (formGeneration != inboundFormGeneration ||
-                lookupGeneration != inboundNameLookupGeneration || current.name != before.name ||
-                current.existingItemId != before.existingItemId || current.barcode != before.barcode ||
-                categoryGeneration != inboundManualCategoryGeneration ||
-                current.saving || current.showScanner || current.lookingUp
-            ) return@launch
-            _inbound.value = current.copy(
-                existingItemId = s.id,
-                name = s.name,
-                spec = s.spec,
-                unit = s.unit,
-                qty = 1.0,
-                categoryId = s.categoryId,
-                categoryPath = path,
-                needConfirm = false,
-                suggests = emptyList(),
-                barcode = s.barcode,
-                expiryEnabled = s.expiryEnabled,
-                productionDate = s.productionDate,
-                shelfLifeDays = s.shelfLifeDays
-            )
+            try {
+                val path = try {
+                    s.categoryId?.let { withContext(Dispatchers.IO) { cls.pathOf(it) } } ?: ""
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    if (ownsSelection() && _inbound.value.selectingSuggestion) {
+                        _toast.value = I18n.s(
+                            "无法选择此商品，请编辑名称后重新选择。",
+                            "Could not select this item. Edit the name and try choosing it again."
+                        )
+                    }
+                    return@launch
+                }
+                val current = _inbound.value
+                if (!ownsSelection() || current.name != before.name ||
+                    current.existingItemId != before.existingItemId || current.barcode != before.barcode ||
+                    current.saving || current.showScanner || current.lookingUp
+                ) return@launch
+                _inbound.value = current.copy(
+                    existingItemId = s.id,
+                    name = s.name,
+                    spec = s.spec,
+                    unit = s.unit,
+                    qty = 1.0,
+                    categoryId = s.categoryId,
+                    categoryPath = path,
+                    needConfirm = false,
+                    suggests = emptyList(),
+                    barcode = s.barcode,
+                    expiryEnabled = s.expiryEnabled,
+                    productionDate = s.productionDate,
+                    shelfLifeDays = s.shelfLifeDays,
+                    selectingSuggestion = false
+                )
+            } finally {
+                if (ownsSelection() && _inbound.value.selectingSuggestion) {
+                    _inbound.value = _inbound.value.copy(selectingSuggestion = false)
+                }
+            }
         }
     }
 
@@ -853,7 +884,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     internal fun inboundSave(allowCreateSpec: Boolean, onSaved: (InboundSaveCompletion) -> Unit) {
         val s = _inbound.value
         if (s.initializing || s.openError != null) return
-        if (s.name.trim().isEmpty() || s.qty <= 0 || s.saving) return
+        if (s.name.trim().isEmpty() || s.qty <= 0 || s.saving || s.selectingSuggestion) return
         val threshold = if (s.existingItemId != null) 0.0
             else parseLowThresholdDraft(s.lowThresholdText) ?: return
         val formGeneration = inboundFormGeneration
@@ -951,6 +982,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     internal fun inboundChooseAppend(onSaved: (InboundSaveCompletion) -> Unit) {
+        if (_inbound.value.selectingSuggestion) return
         val payload = _inbound.value.dupPayload
         val id = (payload?.get("existingId") as? Long)
             ?: (payload?.get("existingId") as? Number)?.toLong()
