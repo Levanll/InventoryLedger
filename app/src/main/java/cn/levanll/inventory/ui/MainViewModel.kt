@@ -109,6 +109,25 @@ data class InboundUiState(
 /** 月度统计页状态 */
 enum class StatsTab { INVENTORY, CONSUMPTION }
 
+internal object QaStatsDetailGate {
+    class Ticket {
+        val started = java.util.concurrent.CountDownLatch(1)
+        val release = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val finished = java.util.concurrent.CountDownLatch(1)
+    }
+
+    private val tickets = java.util.concurrent.ConcurrentLinkedQueue<Ticket>()
+    fun enqueue() = Ticket().also { tickets.add(it) }
+    fun claim(): Ticket? = tickets.poll()
+
+    suspend fun waitForRead(ticket: Ticket?) {
+        if (ticket != null) {
+            ticket.started.countDown()
+            ticket.release.await()
+        }
+    }
+}
+
 data class StatsUiState(
     val tab: StatsTab = StatsTab.INVENTORY,
     val month: YearMonth = YearMonth.now(),
@@ -927,16 +946,24 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val s = _stats.value
         if (s.loading) return
         val generation = ++statsDetailGeneration
+        val qaTicket = QaStatsDetailGate.claim()
         viewModelScope.launch {
-            val rows = withContext(Dispatchers.IO) { stats.detailOfItem(itemId, s.month) }
-            val current = _stats.value
-            if (!canOpenStatsDetail(generation, s, current)) return@launch
-            _stats.value = current.copy(
-                detailItemId = itemId,
-                detailItemName = itemName,
-                detailRows = rows,
-                showAllDetails = false
-            )
+            try {
+                val rows = withContext(Dispatchers.IO) {
+                    QaStatsDetailGate.waitForRead(qaTicket)
+                    stats.detailOfItem(itemId, s.month)
+                }
+                val current = _stats.value
+                if (!canOpenStatsDetail(generation, s, current)) return@launch
+                _stats.value = current.copy(
+                    detailItemId = itemId,
+                    detailItemName = itemName,
+                    detailRows = rows,
+                    showAllDetails = false
+                )
+            } finally {
+                qaTicket?.finished?.countDown()
+            }
         }
     }
 
@@ -944,19 +971,27 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val s = _stats.value
         if (s.loading) return
         val generation = ++statsDetailGeneration
+        val qaTicket = QaStatsDetailGate.claim()
         viewModelScope.launch {
-            val rows = withContext(Dispatchers.IO) { stats.detailOfMonth(s.month) }
-            val current = _stats.value
-            if (!canOpenStatsDetail(generation, s, current)) return@launch
-            _stats.value = current.copy(
-                detailItemId = null,
-                detailItemName = I18n.s(
-                    "${s.month.label()}全部流水",
-                    "All records in ${s.month.label()}"
-                ),
-                detailRows = rows,
-                showAllDetails = true
-            )
+            try {
+                val rows = withContext(Dispatchers.IO) {
+                    QaStatsDetailGate.waitForRead(qaTicket)
+                    stats.detailOfMonth(s.month)
+                }
+                val current = _stats.value
+                if (!canOpenStatsDetail(generation, s, current)) return@launch
+                _stats.value = current.copy(
+                    detailItemId = null,
+                    detailItemName = I18n.s(
+                        "${s.month.label()}全部流水",
+                        "All records in ${s.month.label()}"
+                    ),
+                    detailRows = rows,
+                    showAllDetails = true
+                )
+            } finally {
+                qaTicket?.finished?.countDown()
+            }
         }
     }
 
