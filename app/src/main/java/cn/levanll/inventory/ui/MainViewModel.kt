@@ -35,6 +35,17 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+internal object QaInventoryScopeHold {
+    class Gate(val categoryId: Long, val fail: Boolean) {
+        val entered = kotlinx.coroutines.CompletableDeferred<Long>()
+        val release = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val resumed = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val finished = kotlinx.coroutines.CompletableDeferred<Unit>()
+    }
+
+    val pending = java.util.concurrent.atomic.AtomicReference<Gate?>()
+}
+
 data class InventoryFilterScope(val keyword: String, val categoryId: Long?)
 
 /** 库存页 UI 状态 */
@@ -265,6 +276,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             _inventory.value = filter.copy(loading = true, filterLoadFailed = false)
         }
         viewModelScope.launch {
+            var held: QaInventoryScopeHold.Gate? = null
             try {
                 val r = withContext(Dispatchers.IO) {
                     Quad(
@@ -277,6 +289,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         inv.countExpiringSoon(),
                         inv.listUsedUp(request.keyword, request.categoryId)
                     )
+                }
+                val gate = QaInventoryScopeHold.pending.get()
+                if (gate != null && request.categoryId == gate.categoryId &&
+                    QaInventoryScopeHold.pending.compareAndSet(gate, null)) {
+                    held = gate
+                    gate.entered.complete(gate.categoryId)
+                    gate.release.await()
+                    gate.resumed.complete(Unit)
+                    if (gate.fail) throw IllegalStateException("QA synthetic filter read failure")
                 }
                 inventoryRefresh.publishIfCurrent(request) {
                     // 关键：在赋值的那一刻重新读取最新状态，而不是用协程启动前的快照。
@@ -306,6 +327,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         _inventory.value = current.copy(loading = false, filterLoadFailed = true)
                     }
                 }
+            } finally {
+                held?.finished?.complete(Unit)
             }
         }
     }

@@ -39,6 +39,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.platform.testTag
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -285,6 +286,7 @@ fun InventoryScreen(
                             state = listState,
                             modifier = Modifier
                                 .fillMaxSize()
+                                .testTag("qa_inventory_scope_rows")
                                 .padding(start = 16.dp, end = 16.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                             // 底部留白 = FAB 底边距 88 + FAB 高度 56 + 呼吸 8 = 152。
