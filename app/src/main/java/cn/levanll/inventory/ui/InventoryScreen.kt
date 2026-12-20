@@ -241,7 +241,21 @@ fun InventoryScreen(
                 selectedCategory = state.selectedCat
             )
             when {
-                state.loading -> LoadingSkeleton()
+                state.filterLoadFailed -> {
+                    Box(Modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.Center) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(
+                                I18n.s("无法读取当前筛选的库存。", "Could not load inventory for the current filter."),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center
+                            )
+                            TextButton(onClick = vm::refreshInventory) {
+                                Text(I18n.s("重试", "Retry"))
+                            }
+                        }
+                    }
+                }
+                state.loading || !state.ownsVisibleRows -> LoadingSkeleton()
                 emptyPresentation == InventoryEmptyPresentation.FILTER_HINT -> {
                     Box(Modifier.fillMaxSize().padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
                         Text(
@@ -441,7 +455,7 @@ fun InventoryScreen(
 
     pendingUsedUpDelete?.let { target ->
         val live = state.usedUp.firstOrNull { it.id == target.id }
-        val available = sameUsedUpDeleteTarget(target, live)
+        val available = state.ownsVisibleRows && sameUsedUpDeleteTarget(target, live)
         val name = inventoryItemLabel(target)
         AlertDialog(
             onDismissRequest = { pendingUsedUpDelete = null },
@@ -461,8 +475,9 @@ fun InventoryScreen(
                 TextButton(
                     enabled = available,
                     onClick = {
-                        val latest = vm.inventory.value.usedUp.firstOrNull { it.id == target.id }
-                        if (sameUsedUpDeleteTarget(target, latest)) {
+                        val current = vm.inventory.value
+                        val latest = current.usedUp.firstOrNull { it.id == target.id }
+                        if (current.ownsVisibleRows && sameUsedUpDeleteTarget(target, latest)) {
                             pendingUsedUpDelete = null
                             vm.deleteZeroItem(target.id, target.name)
                         }
