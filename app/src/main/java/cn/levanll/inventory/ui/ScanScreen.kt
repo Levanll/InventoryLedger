@@ -5,6 +5,7 @@ import cn.levanll.inventory.i18n.I18n
 import android.Manifest
 import android.content.pm.PackageManager
 import android.util.Log
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.CameraSelector
@@ -81,6 +82,7 @@ fun ScanScreen(
     onScanned: (String) -> Unit,
     onClose: () -> Unit
 ) {
+    BackHandler(onBack = onClose)
     val ctx = LocalContext.current
 
     var hasPermission by remember {
