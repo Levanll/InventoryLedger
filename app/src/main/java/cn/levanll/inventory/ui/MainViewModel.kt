@@ -35,6 +35,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+data class InventoryFilterScope(val keyword: String, val categoryId: Long?)
+
 /** 库存页 UI 状态 */
 data class InventoryUiState(
     val items: List<ItemWithCategory> = emptyList(),
@@ -66,8 +68,12 @@ data class InventoryUiState(
      */
     val usedUp: List<ItemWithCategory> = emptyList(),
     /** 「已用完」分区是否展开，默认折叠，不打扰主列表 */
-    val usedUpExpanded: Boolean = false
-)
+    val usedUpExpanded: Boolean = false,
+    val visibleRowsScope: InventoryFilterScope? = null,
+    val filterLoadFailed: Boolean = false
+) {
+    val ownsVisibleRows: Boolean get() = visibleRowsScope == InventoryFilterScope(keyword, selectedCat)
+}
 
 /** 条码改名冲突：让用户决定这个条码从此关联谁 */
 data class BarcodeConflictState(
@@ -253,9 +259,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     // ==========================================================
 
     fun refreshInventory() {
+        val filter = _inventory.value
+        val request = inventoryRefresh.begin(filter.keyword, filter.selectedCat)
+        if (!filter.ownsVisibleRows && (!filter.loading || filter.filterLoadFailed)) {
+            _inventory.value = filter.copy(loading = true, filterLoadFailed = false)
+        }
         viewModelScope.launch {
-            val filter = _inventory.value
-            val request = inventoryRefresh.begin(filter.keyword, filter.selectedCat)
             try {
                 val r = withContext(Dispatchers.IO) {
                     Quad(
@@ -281,15 +290,21 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         inStockKinds = r.kinds,
                         expiringCount = r.expiring,
                         usedUp = r.usedUp,
-                        loading = false
+                        visibleRowsScope = InventoryFilterScope(request.keyword, request.categoryId),
+                        loading = false,
+                        filterLoadFailed = false
                     )
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
                 inventoryRefresh.publishIfCurrent(request) {
-                    _inventory.value = _inventory.value.copy(loading = false)
-                    _toast.value = I18n.s("读取失败：${e.message}", "Load failed: ${e.message}")
+                    val current = _inventory.value
+                    if (current.ownsVisibleRows) {
+                        _toast.value = I18n.s("读取失败：${e.message}", "Load failed: ${e.message}")
+                    } else {
+                        _inventory.value = current.copy(loading = false, filterLoadFailed = true)
+                    }
                 }
             }
         }
@@ -327,12 +342,20 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun setKeyword(kw: String) {
-        _inventory.value = _inventory.value.copy(keyword = kw)
+        val current = _inventory.value
+        if (kw == current.keyword) return
+        _inventory.value = current.copy(
+            keyword = kw, visibleRowsScope = null, loading = true, filterLoadFailed = false
+        )
         refreshInventory()
     }
 
     fun setCategory(id: Long?) {
-        _inventory.value = _inventory.value.copy(selectedCat = id)
+        val current = _inventory.value
+        if (id == current.selectedCat) return
+        _inventory.value = current.copy(
+            selectedCat = id, visibleRowsScope = null, loading = true, filterLoadFailed = false
+        )
         refreshInventory()
     }
 
