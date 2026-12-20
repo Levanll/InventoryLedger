@@ -50,7 +50,7 @@ A notes app can't do categories. A professional WMS is far too heavy.
 | ↔️ | **Inline quantity stepper** | Tap `− 1 ＋` directly on each row — no detail screen. Reaching zero prompts to delete | The most frequent actions are "used one" and "bought a few"; every extra screen transition is friction |
 | 🗃 | **Used-up section** | Items kept at zero collect in a collapsed section at the bottom of the list, where they can be restored or deleted | Used-up things should neither vanish without a trace nor occupy the main list — there needs to be a middle place |
 | ↩️ | **Everything is undoable** | Records are append-only; undo writes a reversing entry and never mutates history. One-tap undo | You need to be able to take a mistake back — and to see what changed, when |
-| 📊 | **Monthly stock & usage** | Aggregated per calendar month, switch months, drill into per-item transactions; usage view includes month-over-month change | "How much did I actually use this month" is the only basis for restocking decisions |
+| 📊 | **Monthly stock & usage** | See monthly inbound and outbound record counts, and compare outbound record counts to the previous month | Per-item transactions still show quantities with their units; unlike units are not added together |
 | 🌐 | **Chinese / English, switchable** | Both the Inventory and Stats headers carry an `EN` / `中文` toggle. Takes effect immediately, no restart, and the choice is remembered | Labels, category names, units and date formats all follow — not just the page title |
 | 📴 | **No account, no cloud** | Everything is in a local Room database. Network is used only for barcode lookup; failure affects nothing | Household and small-shop inventory has no reason to live on someone else's server |
 

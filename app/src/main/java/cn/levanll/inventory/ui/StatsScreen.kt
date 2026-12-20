@@ -301,20 +301,23 @@ private fun OverviewCard(s: StatsUiState, onOpenAll: () -> Unit) {
             horizontalArrangement = Arrangement.SpaceAround
         ) {
             if (s.tab == StatsTab.INVENTORY) {
-                StatCell("${fmtQty(s.overview.inQty)}", I18n.s("入库合计", "Total in"), MaterialTheme.colorScheme.primary)
-                StatCell("${fmtQty(s.overview.outQty)}", I18n.s("出库合计", "Total out"), MaterialTheme.colorScheme.error)
+                StatCell("${s.overview.inCount}", I18n.s("入库笔数", "Inbound records"), MaterialTheme.colorScheme.primary)
+                StatCell("${s.overview.outCount}", I18n.s("出库笔数", "Outbound records"), MaterialTheme.colorScheme.error)
                 StatCell("${s.overview.activeItems}", I18n.s("涉及品种", "Item types"), MaterialTheme.colorScheme.onSurface)
             } else {
-                StatCell("${fmtQty(s.overview.outQty)}", I18n.s("消耗合计", "Total used"), MaterialTheme.colorScheme.error)
+                StatCell("${s.overview.outCount}", I18n.s("出库笔数", "Outbound records"), MaterialTheme.colorScheme.error)
                 StatCell(
-                    s.momPercent?.let { p ->
-                        if (p >= 0) "↑${fmtQty(p)}%" else "↓${fmtQty(-p)}%"
+                    s.outboundRecordMoMPercent?.let { p ->
+                        when {
+                            p > 0 -> "↑${fmtQty(p)}%"
+                            p < 0 -> "↓${fmtQty(-p)}%"
+                            else -> "0%"
+                        }
                     } ?: "—",
-                    I18n.s("较上月", "vs last month"),
-                    if ((s.momPercent ?: 0.0) > 0) MaterialTheme.colorScheme.error
-                    else MaterialTheme.colorScheme.primary
+                    I18n.s("出库笔数较上月", "Records vs last month"),
+                    MaterialTheme.colorScheme.onSurface
                 )
-                StatCell("${s.overview.usedItems}", I18n.s("消耗品种", "Item types used"), MaterialTheme.colorScheme.onSurface)
+                StatCell("${s.overview.usedItems}", I18n.s("出库品种", "Outbound item types"), MaterialTheme.colorScheme.onSurface)
             }
         }
         HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)

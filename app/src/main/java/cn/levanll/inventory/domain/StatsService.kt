@@ -109,12 +109,12 @@ class StatsService(private val db: AppDatabase) {
     }
 
     /**
-     * 与上月对比的环比百分比。
-     * 上月为 0 时返回 null —— UI 显示「—」而不是除零的 Infinity。
+     * 现有查询按记录类型计数，对比本月与上月的 OUT 笔数，而非不同单位的数量或净消耗。
+     * 上月没有 OUT 时返回 null，UI 显示「—」。
      */
-    suspend fun consumptionMoM(ym: YearMonth): Double? {
-        val cur = overview(ym).outQty
-        val prev = overview(ym.prev()).outQty
+    suspend fun outboundRecordCountMoM(ym: YearMonth): Double? {
+        val cur = overview(ym).outCount.toDouble()
+        val prev = overview(ym.prev()).outCount.toDouble()
         if (prev <= 0.0) return null
         return round2((cur - prev) / prev * 100.0)
     }

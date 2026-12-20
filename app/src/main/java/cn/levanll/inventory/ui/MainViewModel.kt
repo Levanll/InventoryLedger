@@ -116,7 +116,7 @@ data class StatsUiState(
     val overview: MonthOverview = MonthOverview(),
     val rows: List<MonthItemRow> = emptyList(),
     val loading: Boolean = true,
-    val momPercent: Double? = null,
+    val outboundRecordMoMPercent: Double? = null,
     val detailItemId: Long? = null,
     val detailItemName: String = "",
     val detailRows: List<DetailRow> = emptyList(),
@@ -879,14 +879,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     if (tab == StatsTab.INVENTORY) stats.monthlyInventory(ym)
                     else stats.monthlyConsumption(ym)
                 }
-                val mom = withContext(Dispatchers.IO) { stats.consumptionMoM(ym) }
+                val mom = withContext(Dispatchers.IO) { stats.outboundRecordCountMoM(ym) }
                 _stats.value = _stats.value.copy(
                     month = ym,
                     tab = tab,
                     availableMonths = avail,
                     overview = ov,
                     rows = rows,
-                    momPercent = mom,
+                    outboundRecordMoMPercent = mom,
                     loading = false,
                     detailItemId = null,
                     detailRows = emptyList(),
@@ -964,12 +964,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 if (s.tab == StatsTab.INVENTORY) stats.monthlyInventory(s.month)
                 else stats.monthlyConsumption(s.month)
             }
-            val mom = withContext(Dispatchers.IO) { stats.consumptionMoM(s.month) }
+            val mom = withContext(Dispatchers.IO) { stats.outboundRecordCountMoM(s.month) }
             val months = withContext(Dispatchers.IO) { stats.availableMonths() }
             _stats.value = _stats.value.copy(
                 overview = ov,
                 rows = rows,
-                momPercent = mom,
+                outboundRecordMoMPercent = mom,
                 availableMonths = (listOf(YearMonth.now()) + months).distinct().sortedDescending()
             )
         }
