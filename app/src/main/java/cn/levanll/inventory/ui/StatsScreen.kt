@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -40,6 +42,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -149,7 +152,8 @@ fun StatsScreen(vm: MainViewModel) {
                 .padding(horizontal = 16.dp)
                 .clip(RoundedCornerShape(10.dp))
                 .background(MaterialTheme.colorScheme.surface)
-                .padding(4.dp),
+                .padding(4.dp)
+                .selectableGroup(),
             horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             StatsTabItem(I18n.s("月度库存量", "Monthly stock"), s.tab == StatsTab.INVENTORY, Modifier.weight(1f)) {
@@ -292,7 +296,7 @@ private fun StatsTabItem(label: String, active: Boolean, modifier: Modifier, onC
             .height(38.dp)
             .clip(RoundedCornerShape(8.dp))
             .background(if (active) MaterialTheme.colorScheme.primary else Color.Transparent)
-            .clickable { onClick() },
+            .selectable(selected = active, role = Role.Tab, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
         Text(
