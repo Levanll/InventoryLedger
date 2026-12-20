@@ -72,6 +72,11 @@ import java.util.concurrent.atomic.AtomicLong
  * 代价是每帧多一次位图分配，用「解码节流」抵消：最高约 12 次/秒，
  * 人手持扫码的识别速度远低于此，对体验无影响。
  */
+internal object QaScanFallback {
+    var inject = false
+    const val ERROR = "QA camera startup failed"
+}
+
 private const val TAG = "ScanScreen"
 
 /** 解码节流间隔：80ms ≈ 12 次/秒 */
@@ -87,7 +92,7 @@ fun ScanScreen(
 
     var hasPermission by remember {
         mutableStateOf(
-            ContextCompat.checkSelfPermission(ctx, Manifest.permission.CAMERA) ==
+            QaScanFallback.inject || ContextCompat.checkSelfPermission(ctx, Manifest.permission.CAMERA) ==
                 PackageManager.PERMISSION_GRANTED
         )
     }
@@ -106,7 +111,10 @@ fun ScanScreen(
 
     Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
         if (hasPermission) {
-            CameraScanner(onScanned = onScanned, onError = { lastError = it })
+            val reportError: (String) -> Unit = { lastError = it }
+            if (QaScanFallback.inject) {
+                LaunchedEffect(Unit) { reportError(QaScanFallback.ERROR) }
+            } else CameraScanner(onScanned = onScanned, onError = reportError)
         }
         val cameraError = lastError
         if (!hasPermission || cameraError != null) {
