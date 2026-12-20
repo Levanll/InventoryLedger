@@ -45,6 +45,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -157,7 +158,10 @@ fun InboundScreen(
                         .height(52.dp)
                         .clip(RoundedCornerShape(12.dp))
                         .background(MaterialTheme.colorScheme.surface)
-                        .clickable { vm.openScanner() }
+                        .testTag("qa-denial-open-scanner").clickable {
+                            android.util.Log.i("InventoryCameraQa", "scan_click_callback")
+                            vm.openScanner()
+                        }
                         .padding(horizontal = 14.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -283,7 +287,7 @@ fun InboundScreen(
                     OutlinedTextField(
                         value = s.name,
                         onValueChange = { vm.inboundNameChanged(it) },
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().testTag("qa-denial-draft-name"),
                         placeholder = { Text(I18n.s("例如：牛奶", "e.g. Milk"), fontSize = 15.sp) },
                         singleLine = true,
                         shape = RoundedCornerShape(12.dp),

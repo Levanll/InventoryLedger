@@ -94,12 +94,17 @@ fun ScanScreen(
     val permLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
+        android.util.Log.i("InventoryCameraQa", "camera_request_result granted=$granted")
         hasPermission = granted
         lastError = null
     }
 
     LaunchedEffect(Unit) {
-        if (!hasPermission) permLauncher.launch(Manifest.permission.CAMERA)
+        android.util.Log.i("InventoryCameraQa", "scanner_effect permission=$hasPermission")
+        if (!hasPermission) {
+            android.util.Log.i("InventoryCameraQa", "camera_request_start")
+            permLauncher.launch(Manifest.permission.CAMERA)
+        }
     }
 
     Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
