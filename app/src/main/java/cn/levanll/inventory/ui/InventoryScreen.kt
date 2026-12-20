@@ -247,7 +247,7 @@ fun InventoryScreen(
                             Text(
                                 I18n.s("无法读取当前筛选的库存。", "Could not load inventory for the current filter."),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                textAlign = TextAlign.Center
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center
                             )
                             TextButton(onClick = vm::refreshInventory) {
                                 Text(I18n.s("重试", "Retry"))
