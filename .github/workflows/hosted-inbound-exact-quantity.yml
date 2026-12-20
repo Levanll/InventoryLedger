@@ -17,7 +17,7 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           ref: ${{ github.sha }}
-          fetch-depth: 3
+          fetch-depth: 4
           persist-credentials: false
           path: fixture
       - name: Set up Java 17
@@ -36,15 +36,16 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
-          [[ "$(git rev-parse HEAD^)" == "0cc9592fc000ee8153d5244ebde4bf83afbeed03" ]]
-          [[ "$(git rev-parse HEAD~2)" == "6d08ab087dbe3e082c0f966b5cff93f0caac73ae" ]]
+          [[ "$(git rev-parse HEAD^)" == "e2a13960938f4b0d1e545478e3988c1eb706a3b2" ]]
+          [[ "$(git rev-parse HEAD~2)" == "0cc9592fc000ee8153d5244ebde4bf83afbeed03" ]]
+          [[ "$(git rev-parse HEAD~3)" == "6d08ab087dbe3e082c0f966b5cff93f0caac73ae" ]]
           [[ "$(git diff --name-only HEAD^ HEAD | LC_ALL=C sort | paste -sd ' ')" == ".github/workflows/hosted-inbound-exact-quantity.yml app/src/androidTest/java/cn/levanll/inventory/InboundExactQuantityActivityTest.kt" ]]
-          [[ "$(git rev-parse 'HEAD~2^{tree}')" == "a99a4be612bd20c15d2d0c2e0b1d192d4600ec6c" ]]
-          [[ "$(git diff --name-only HEAD~2 HEAD | LC_ALL=C sort | paste -sd ' ')" == ".github/workflows/hosted-inbound-exact-quantity.yml app/src/androidTest/java/cn/levanll/inventory/InboundExactQuantityActivityTest.kt app/src/main/java/cn/levanll/inventory/ui/InboundScreen.kt app/src/main/java/cn/levanll/inventory/ui/InventoryScreen.kt" ]]
+          [[ "$(git rev-parse 'HEAD~3^{tree}')" == "a99a4be612bd20c15d2d0c2e0b1d192d4600ec6c" ]]
+          [[ "$(git diff --name-only HEAD~3 HEAD | LC_ALL=C sort | paste -sd ' ')" == ".github/workflows/hosted-inbound-exact-quantity.yml app/src/androidTest/java/cn/levanll/inventory/InboundExactQuantityActivityTest.kt app/src/main/java/cn/levanll/inventory/ui/InboundScreen.kt app/src/main/java/cn/levanll/inventory/ui/InventoryScreen.kt" ]]
           [[ "$(git hash-object app/src/test/java/cn/levanll/inventory/ui/InboundQuantityDraftTest.kt)" == "9ecef1e6ca9b42ef2c218b138778c8a44686f101" ]]
           [[ "$(git hash-object app/src/main/java/cn/levanll/inventory/ui/InboundScreen.kt)" == "bd65a514f54338b2b4c05dbbafbfc59dcdcd3363" ]]
           [[ "$(git hash-object app/src/main/java/cn/levanll/inventory/ui/InventoryScreen.kt)" == "d16d76759d5bb29b5c2550c4ff214da27dd1283b" ]]
-          [[ "$(git hash-object app/src/androidTest/java/cn/levanll/inventory/InboundExactQuantityActivityTest.kt)" == "e8b7b0a6f507ee44002b855f3963fcda7cd88bcd" ]]
+          [[ "$(git hash-object app/src/androidTest/java/cn/levanll/inventory/InboundExactQuantityActivityTest.kt)" == "164cb645f005620642f28fe8cc082c876acdd823" ]]
           sdk_root="${ANDROID_SDK_ROOT:-${ANDROID_HOME:?Android SDK is unavailable}}"
           test -f "$sdk_root/platforms/android-34/android.jar"
           test -d "$sdk_root/build-tools/34.0.0"

@@ -117,11 +117,19 @@ class InboundExactQuantityActivityTest {
             automation.serviceInfo = automation.serviceInfo.apply {
                 flags = flags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
             }
-            var keyboardObservation = "not sampled"
-            fun keyboardVisible(): Boolean {
-                data class WindowState(val attached: Boolean, val focused: Boolean, val active: Boolean,
-                    val dialogVisible: Boolean, val dialogBottom: Int, val activityVisible: Boolean,
-                    val activityBottom: Int)
+            data class WindowState(
+                val attached: Boolean, val focused: Boolean, val active: Boolean,
+                val dialogVisible: Boolean, val dialogBottom: Int,
+                val activityVisible: Boolean, val activityBottom: Int
+            )
+            data class KeyboardState(val window: WindowState, val imeWindow: Boolean) {
+                val positiveInsets get() = (window.dialogVisible && window.dialogBottom > 0) ||
+                    (window.activityVisible && window.activityBottom > 0)
+                val naturalImeShown get() = window.attached && window.focused &&
+                    (positiveInsets || (imeWindow && window.active))
+                val allSurfacesHidden get() = !positiveInsets && !imeWindow
+            }
+            fun keyboardState(): KeyboardState {
                 var state = WindowState(false, false, false, false, 0, false, 0)
                 val viewport = Rect()
                 scenario.onActivity { activity ->
@@ -147,12 +155,10 @@ class InboundExactQuantityActivityTest {
                         !frame.isEmpty && Rect.intersects(frame, viewport)
                     }
                 }
-                keyboardObservation = "$state imeWindow=$imeWindow"
-                return state.attached && state.focused &&
-                    ((state.dialogVisible && state.dialogBottom > 0) ||
-                        (state.activityVisible && state.activityBottom > 0) ||
-                        (imeWindow && state.active))
+                return KeyboardState(state, imeWindow)
             }
+            fun keyboardVisible(): Boolean = keyboardState().naturalImeShown
+
             fun assertDialogClosed() {
                 compose.waitUntil(8_000) { compose.onAllNodes(fieldMatcher).fetchSemanticsNodes().isEmpty() }
             }
@@ -167,7 +173,7 @@ class InboundExactQuantityActivityTest {
             try {
                 compose.waitUntil(12_000) { keyboardVisible() }
             } finally {
-                Log.i("InvExactIme", keyboardObservation)
+                Log.i("InvExactIme", "initial editor " + keyboardState())
             }
             field.assertIsFocused()
             marker("EXACT_QUANTITY_LABELED_DECIMAL_FIELD_IME")
@@ -190,14 +196,55 @@ class InboundExactQuantityActivityTest {
             assertDialogClosed()
             assertDraft(125.0, "125")
             openDialog("Quantity (g)", "125")
+            field.performTouchInput { click() }.assertIsFocused()
             field.performTextReplacement("127")
-            if (keyboardVisible()) {
-                instrument.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
-                compose.waitUntil(8_000) { !keyboardVisible() }
-                field.assertIsDisplayed()
+            assertEquals("127", field.fetchSemanticsNode().config[SemanticsProperties.EditableText].text)
+            var backDialogView: android.view.View? = null
+            scenario.onActivity { backDialogView = InboundExactQuantityQa.dialogView }
+            val sameView = requireNotNull(backDialogView)
+            fun assertSameDialog() {
+                scenario.onActivity {
+                    check(InboundExactQuantityQa.dialogView === sameView &&
+                        sameView.isAttachedToWindow && sameView.hasWindowFocus())
+                }
+                field.assertIsDisplayed().assertIsFocused()
+                assertEquals("127", field.fetchSemanticsNode().config[SemanticsProperties.EditableText].text)
             }
+            try {
+                compose.waitUntil(12_000) { keyboardVisible() }
+            } finally {
+                Log.i("InvExactIme", "before BACK #1 " + keyboardState())
+            }
+            assertSameDialog()
+            Log.i("InvExactIme", "dispatch BACK #1 to focused dialog with natural IME")
             instrument.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
-            assertDialogClosed()
+            var firstHiddenAt: Long? = null
+            try {
+                compose.waitUntil(8_000) {
+                    val observed = keyboardState()
+                    val settled = observed.window.attached && observed.window.focused &&
+                        observed.allSurfacesHidden
+                    val now = android.os.SystemClock.elapsedRealtime()
+                    if (!settled) firstHiddenAt = null else if (firstHiddenAt == null) firstHiddenAt = now
+                    settled && now - requireNotNull(firstHiddenAt) >= 250L
+                }
+            } finally {
+                Log.i("InvExactIme", "after BACK #1 " + keyboardState())
+            }
+            assertSameDialog()
+            assertEquals(125.0, qty(), 0.0)
+            Log.i("InvExactIme", "dispatch BACK #2 to same focused dialog with IME hidden")
+            instrument.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+            try {
+                assertDialogClosed()
+                compose.waitUntil(8_000) {
+                    var detached = false
+                    scenario.onActivity { detached = !sameView.isAttachedToWindow }
+                    detached
+                }
+            } finally {
+                Log.i("InvExactIme", "after BACK #2 " + keyboardState())
+            }
             assertDraft(125.0, "125")
             marker("EXACT_QUANTITY_INVALID_CANCEL_AND_BACK_PRESERVE_DRAFT")
             back.assertIsDisplayed().performClick()
