@@ -950,4 +950,4 @@ fun InboundScreen(
 }
 
 private fun fmtDate(ms: Long): String =
-    SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date(ms))
+    SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).format(Date(ms))
