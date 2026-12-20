@@ -878,16 +878,27 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private var statsOverviewGeneration = 0L
     private var statsDetailGeneration = 0L
 
+    private fun ownsStatsOverviewScope(generation: Long, requested: StatsUiState, current: StatsUiState): Boolean =
+        generation == statsOverviewGeneration && requested.month == current.month && requested.tab == current.tab
+
     fun refreshStats() {
+        val s = _stats.value
+        val generation = statsOverviewGeneration
+        // An already selected month load owns the loading state. Generation zero is the initial load.
+        if (s.loading && generation != 0L) return
         viewModelScope.launch {
-            val s = _stats.value
             try {
                 val months = withContext(Dispatchers.IO) { stats.availableMonths() }
                 val merged = (listOf(YearMonth.now()) + months).distinct().sortedDescending()
+                if (!ownsStatsOverviewScope(generation, s, _stats.value)) return@launch
                 val target = if (merged.contains(s.month)) s.month else YearMonth.now()
                 loadMonth(target, s.tab, months = merged)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
-                _stats.value = s.copy(loading = false)
+                val current = _stats.value
+                if (!ownsStatsOverviewScope(generation, s, current)) return@launch
+                _stats.value = current.copy(loading = false)
                 _toast.value = I18n.s("读取统计失败：${e.message}", "Failed to load stats: ${e.message}")
             }
         }
@@ -1011,7 +1022,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun refreshStatsIfCurrentMonth() {
         val s = _stats.value
-        if (s.month != YearMonth.now()) return
+        val generation = statsOverviewGeneration
+        if (s.month != YearMonth.now() || s.overviewLoadFailed) return
         viewModelScope.launch {
             val ov = withContext(Dispatchers.IO) { stats.overview(s.month) }
             val rows = withContext(Dispatchers.IO) {
@@ -1020,7 +1032,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }
             val mom = withContext(Dispatchers.IO) { stats.outboundRecordCountMoM(s.month) }
             val months = withContext(Dispatchers.IO) { stats.availableMonths() }
-            _stats.value = _stats.value.copy(
+            val current = _stats.value
+            if (!ownsStatsOverviewScope(generation, s, current) || current.loading || current.overviewLoadFailed) {
+                return@launch
+            }
+            _stats.value = current.copy(
                 overview = ov,
                 rows = rows,
                 outboundRecordMoMPercent = mom,
