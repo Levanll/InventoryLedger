@@ -414,10 +414,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private var inboundFormGeneration = 0L
 
     fun openInbound(presetItemId: Long? = null) {
-        inboundFormGeneration++
+        val generation = ++inboundFormGeneration
         viewModelScope.launch {
             val defaults = withContext(Dispatchers.IO) { loadFormDefaults() }
             val cats = withContext(Dispatchers.IO) { catSvc.listForPick() }
+            if (generation != inboundFormGeneration) return@launch
             _inbound.value = InboundUiState(
                 unit = defaults.first,
                 lowThresholdText = formatLowThresholdDefault(defaults.second),
@@ -429,6 +430,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     val path = item.categoryId?.let {
                         withContext(Dispatchers.IO) { cls.pathOf(it) }
                     } ?: ""
+                    if (generation != inboundFormGeneration) return@launch
                     _inbound.value = _inbound.value.copy(
                         existingItemId = item.id,
                         name = item.name,
