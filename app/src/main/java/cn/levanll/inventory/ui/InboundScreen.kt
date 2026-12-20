@@ -44,6 +44,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -81,6 +82,25 @@ fun InboundScreen(
     onClose: () -> Unit
 ) {
     val s by vm.inbound.collectAsState()
+    if (s.initializing || s.openError != null) {
+        val message = when (s.openError) {
+            InboundOpenError.PRESET_UNAVAILABLE -> I18n.s(
+                "这个商品已不可用。请返回后重新选择。", "This item is no longer available. Go back and select it again."
+            )
+            InboundOpenError.READ_FAILED -> I18n.s(
+                "无法打开入库表单。请返回后重试。", "Could not open stock entry. Go back and try again."
+            )
+            null -> I18n.s("正在载入入库表单…", "Loading stock entry…")
+        }
+        AlertDialog(
+            onDismissRequest = onClose,
+            properties = DialogProperties(dismissOnClickOutside = false),
+            title = { Text(I18n.s("入库", "Stock entry")) },
+            text = { Text(message) },
+            confirmButton = { TextButton(onClick = onClose) { Text(I18n.s("返回", "Back")) } }
+        )
+        return
+    }
     val thresholdValid = s.existingItemId != null || parseLowThresholdDraft(s.lowThresholdText) != null
     val cmState by vm.catManage.collectAsState()
     var showUnitPicker by remember { mutableStateOf(false) }
