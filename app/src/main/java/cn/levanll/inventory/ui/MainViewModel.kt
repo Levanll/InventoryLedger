@@ -877,6 +877,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             if (generation != statsOverviewGeneration) return@launch
             _stats.value = _stats.value.copy(month = ym, tab = tab, loading = true)
+            var qaGate: QaStatsOverviewHold.Gate? = null
             try {
                 val avail = months ?: withContext(Dispatchers.IO) { stats.availableMonths() }
                     .let { (listOf(YearMonth.now()) + it).distinct().sortedDescending() }
@@ -886,6 +887,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     else stats.monthlyConsumption(ym)
                 }
                 val mom = withContext(Dispatchers.IO) { stats.outboundRecordCountMoM(ym) }
+                qaGate = QaStatsOverviewHold.claim(ym)
+                qaGate?.let { gate ->
+                    gate.entered.complete(rows.map { it.itemName })
+                    val fail = gate.release.await()
+                    gate.resumed.complete(fail)
+                    if (fail) error("QA stale stats failure")
+                }
                 if (generation != statsOverviewGeneration) return@launch
                 _stats.value = _stats.value.copy(
                     month = ym,
@@ -905,6 +913,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 if (generation != statsOverviewGeneration) return@launch
                 _stats.value = _stats.value.copy(loading = false)
                 _toast.value = I18n.s("读取失败：${e.message}", "Load failed: ${e.message}")
+            } finally {
+                qaGate?.finished?.complete(Unit)
             }
         }
     }
@@ -1259,4 +1269,20 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             _download.value = DownloadUiState.NeedInstallPermission
         }
     }
+}
+
+
+/** In-memory gates only on the disposable QA branch. Access to pending is main-thread-only. */
+object QaStatsOverviewHold {
+    class Gate(val month: YearMonth) {
+        val entered = kotlinx.coroutines.CompletableDeferred<List<String>>()
+        val release = kotlinx.coroutines.CompletableDeferred<Boolean>()
+        val resumed = kotlinx.coroutines.CompletableDeferred<Boolean>()
+        val finished = kotlinx.coroutines.CompletableDeferred<Unit>()
+    }
+
+    var pending: Gate? = null
+
+    fun claim(month: YearMonth): Gate? =
+        pending?.takeIf { it.month == month }?.also { pending = null }
 }
