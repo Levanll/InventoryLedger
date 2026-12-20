@@ -2,7 +2,7 @@ name: Hosted Android inbound-numeric-dates UI acceptance (branch only)
 
 on:
   push:
-    branches: [qa/inventory-inbound-numeric-dates-20261220-central-ksp]
+    branches: [qa/inventory-inbound-numeric-dates-20261220-value-node]
 
 permissions:
   contents: read
@@ -35,9 +35,9 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
-          [[ "$(git cat-file -p HEAD | sed -n 's/^parent //p')" == "c05a1432b6f567328026270087608426811005bb" ]]
+          [[ "$(git cat-file -p HEAD | sed -n 's/^parent //p')" == "b4cf7cba23c49c726c349ad86ee3cd8f24e6eaf1" ]]
           [[ "$(git hash-object settings.gradle.kts)" == "e7a2875d21ae0fcf36fd87787d6cd7d093821bcb" ]]
-          [[ "$(git hash-object app/src/androidTest/java/cn/levanll/inventory/InboundNumericDatesActivityTest.kt)" == "a9837f608f3614417131698c765180139bb4603c" ]]
+          [[ "$(git hash-object app/src/androidTest/java/cn/levanll/inventory/InboundNumericDatesActivityTest.kt)" == "0d3ed2f676b976a0079a2a8abec1b00e0da4d609" ]]
           [[ "$(git hash-object app/src/main/java/cn/levanll/inventory/ui/MainViewModel.kt)" == "e6c13ec300151e0aa769b5bccb8be271a03196cd" ]]
           [[ "$(git hash-object app/src/main/java/cn/levanll/inventory/ui/InboundScreen.kt)" == "c5270869e44c997ac981ecc88fe163c0e84f7435" ]]
           sdk_root="${ANDROID_SDK_ROOT:-${ANDROID_HOME:?Android SDK is unavailable}}"

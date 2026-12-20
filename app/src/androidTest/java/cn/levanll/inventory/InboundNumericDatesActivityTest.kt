@@ -120,9 +120,13 @@ class InboundNumericDatesActivityTest {
                     }
                     waitFor(recent)
                     compose.onNode(recent).assertIsDisplayed().performClick()
-                    val exact = production and text("2026-04-01")
-                    waitFor(exact)
-                    compose.onNode(exact).performScrollTo().assertIsDisplayed()
+                    // The clickable row merges descendants, including a value with its own tag.
+                    compose.waitUntil(15_000) {
+                        compose.onAllNodes(production, useUnmergedTree = true).fetchSemanticsNodes().size == 1
+                    }
+                    compose.onNodeWithTag("inbound.production-date").performScrollTo()
+                    compose.onNode(production, useUnmergedTree = true)
+                        .assertIsDisplayed().assertTextEquals("2026-04-01")
                     val preview = SemanticsMatcher("exact numeric date prefix") { node ->
                         node.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Text)
                             ?.any { it.text.startsWith(prefix) } == true
@@ -132,7 +136,9 @@ class InboundNumericDatesActivityTest {
                     scene.onActivity { assertRealDeviceDefault() }
                     val goBack = hasContentDescription(back, substring = false) and hasClickAction()
                     compose.onNode(goBack).assertIsDisplayed().performClick()
-                    compose.waitUntil(10_000) { compose.onAllNodes(production).fetchSemanticsNodes().isEmpty() }
+                    compose.waitUntil(10_000) {
+                        compose.onAllNodes(production, useUnmergedTree = true).fetchSemanticsNodes().isEmpty()
+                    }
                     evidence(marker)
                 }
             }
