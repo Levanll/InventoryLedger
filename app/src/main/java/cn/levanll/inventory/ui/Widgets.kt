@@ -23,6 +23,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -80,7 +84,7 @@ fun QtyStepper(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceEvenly
     ) {
-        StepButton("－", canMinus, MaterialTheme.colorScheme.onSurface) {
+        StepButton("－", I18n.s("减少入库数量", "Decrease inbound quantity"), canMinus, MaterialTheme.colorScheme.onSurface) {
             if (canMinus) onChange(cn.levanll.inventory.domain.round2(qty - step))
         }
         Text(
@@ -89,27 +93,35 @@ fun QtyStepper(
             fontWeight = FontWeight.Medium,
             color = MaterialTheme.colorScheme.onSurface
         )
-        StepButton("＋", canPlus, MaterialTheme.colorScheme.primary) {
+        StepButton("＋", I18n.s("增加入库数量", "Increase inbound quantity"), canPlus, MaterialTheme.colorScheme.primary) {
             if (canPlus) onChange(cn.levanll.inventory.domain.round2(qty + step))
         }
     }
 }
 
 @Composable
-private fun StepButton(label: String, enabled: Boolean, tint: Color, onClick: () -> Unit) {
+private fun StepButton(
+    label: String,
+    accessibleLabel: String,
+    enabled: Boolean,
+    tint: Color,
+    onClick: () -> Unit,
+) {
     // 用 Box + clickable 而不是 TextButton：TextButton 自带最小尺寸与内边距，
     // 套进固定尺寸的 Box 会把实际热区压到很小，导致点击不灵敏。
     Box(
         modifier = Modifier
             .size(48.dp)
             .background(MaterialTheme.colorScheme.surfaceVariant, CircleShape)
-            .clickable(enabled = enabled) { onClick() },
+            .semantics { contentDescription = accessibleLabel }
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
         Text(
             label,
             fontSize = 22.sp,
-            color = if (enabled) tint else MaterialTheme.colorScheme.onSurfaceVariant
+            color = if (enabled) tint else MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.clearAndSetSemantics {}
         )
     }
 }
