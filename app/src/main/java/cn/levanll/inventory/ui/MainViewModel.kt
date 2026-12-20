@@ -887,9 +887,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         // An already selected month load owns the loading state. Generation zero is the initial load.
         if (s.loading && generation != 0L) return
         viewModelScope.launch {
+            val gate = QaStatsRefreshHold.preliminary.also { QaStatsRefreshHold.preliminary = null }
             try {
                 val months = withContext(Dispatchers.IO) { stats.availableMonths() }
                 val merged = (listOf(YearMonth.now()) + months).distinct().sortedDescending()
+                if (gate != null) {
+                    gate.entered.complete(Unit)
+                    val fail = gate.release.await()
+                    gate.resumed.complete(Unit)
+                    if (fail) error("QA old preliminary failure")
+                }
                 if (!ownsStatsOverviewScope(generation, s, _stats.value)) return@launch
                 val target = if (merged.contains(s.month)) s.month else YearMonth.now()
                 loadMonth(target, s.tab, months = merged)
@@ -900,6 +907,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 if (!ownsStatsOverviewScope(generation, s, current)) return@launch
                 _stats.value = current.copy(loading = false)
                 _toast.value = I18n.s("读取统计失败：${e.message}", "Failed to load stats: ${e.message}")
+            } finally {
+                gate?.finished?.complete(Unit)
             }
         }
     }
@@ -1020,28 +1029,40 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         )
     }
 
+    fun runQaStatsBackgroundRefresh() = refreshStatsIfCurrentMonth()
+
     private fun refreshStatsIfCurrentMonth() {
         val s = _stats.value
         val generation = statsOverviewGeneration
         if (s.month != YearMonth.now() || s.overviewLoadFailed) return
         viewModelScope.launch {
-            val ov = withContext(Dispatchers.IO) { stats.overview(s.month) }
-            val rows = withContext(Dispatchers.IO) {
-                if (s.tab == StatsTab.INVENTORY) stats.monthlyInventory(s.month)
-                else stats.monthlyConsumption(s.month)
+            val gate = QaStatsRefreshHold.background.also { QaStatsRefreshHold.background = null }
+            try {
+                val ov = withContext(Dispatchers.IO) { stats.overview(s.month) }
+                val rows = withContext(Dispatchers.IO) {
+                    if (s.tab == StatsTab.INVENTORY) stats.monthlyInventory(s.month)
+                    else stats.monthlyConsumption(s.month)
+                }
+                val mom = withContext(Dispatchers.IO) { stats.outboundRecordCountMoM(s.month) }
+                val months = withContext(Dispatchers.IO) { stats.availableMonths() }
+                if (gate != null) {
+                    gate.entered.complete(Unit)
+                    gate.release.await()
+                    gate.resumed.complete(Unit)
+                }
+                val current = _stats.value
+                if (!ownsStatsOverviewScope(generation, s, current) || current.loading || current.overviewLoadFailed) {
+                    return@launch
+                }
+                _stats.value = current.copy(
+                    overview = ov,
+                    rows = rows,
+                    outboundRecordMoMPercent = mom,
+                    availableMonths = (listOf(YearMonth.now()) + months).distinct().sortedDescending()
+                )
+            } finally {
+                gate?.finished?.complete(Unit)
             }
-            val mom = withContext(Dispatchers.IO) { stats.outboundRecordCountMoM(s.month) }
-            val months = withContext(Dispatchers.IO) { stats.availableMonths() }
-            val current = _stats.value
-            if (!ownsStatsOverviewScope(generation, s, current) || current.loading || current.overviewLoadFailed) {
-                return@launch
-            }
-            _stats.value = current.copy(
-                overview = ov,
-                rows = rows,
-                outboundRecordMoMPercent = mom,
-                availableMonths = (listOf(YearMonth.now()) + months).distinct().sortedDescending()
-            )
         }
     }
 
@@ -1306,4 +1327,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             _download.value = DownloadUiState.NeedInstallPermission
         }
     }
+}
+
+// QA only: pause genuine selected-scope reads after their Room calls.
+object QaStatsRefreshHold {
+    class Gate {
+        val entered = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val release = kotlinx.coroutines.CompletableDeferred<Boolean>()
+        val resumed = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val finished = kotlinx.coroutines.CompletableDeferred<Unit>()
+    }
+    var preliminary: Gate? = null
+    var background: Gate? = null
 }
