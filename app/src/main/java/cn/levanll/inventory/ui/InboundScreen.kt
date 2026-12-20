@@ -678,10 +678,12 @@ internal fun InboundScreen(
                 onDismissRequest = { exactQuantityDraft = null },
                 title = { Text(I18n.s("输入精确数量", "Enter exact quantity")) },
                 text = {
+                    val keyboardWindow = androidx.compose.ui.platform.LocalView.current
+                    androidx.compose.runtime.SideEffect { InboundExactQuantityQa.dialogView = keyboardWindow }
                     OutlinedTextField(
                         value = draft,
                         onValueChange = { exactQuantityDraft = it },
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().testTag("qa.inbound.exact.quantity"),
                         label = { Text(I18n.s("数量（$unit）", "Quantity ($unit)")) },
                         supportingText = {
                             Text(I18n.s(
@@ -1005,3 +1007,7 @@ internal fun InboundScreen(
 
 private fun fmtDate(ms: Long): String =
     SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date(ms))
+
+internal object InboundExactQuantityQa {
+    var dialogView: android.view.View? = null
+}
