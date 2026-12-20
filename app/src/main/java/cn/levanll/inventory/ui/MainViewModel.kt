@@ -416,37 +416,44 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun openInbound(presetItemId: Long? = null) {
         val generation = ++inboundFormGeneration
         viewModelScope.launch {
-            val defaults = withContext(Dispatchers.IO) { loadFormDefaults() }
-            val cats = withContext(Dispatchers.IO) { catSvc.listForPick() }
-            if (generation != inboundFormGeneration) return@launch
-            _inbound.value = InboundUiState(
-                unit = defaults.first,
-                lowThresholdText = formatLowThresholdDefault(defaults.second),
-                allCats = cats
-            )
-            if (presetItemId != null) {
-                val item = withContext(Dispatchers.IO) { inv.getItem(presetItemId) }
-                if (item != null) {
-                    val path = item.categoryId?.let {
-                        withContext(Dispatchers.IO) { cls.pathOf(it) }
-                    } ?: ""
-                    if (generation != inboundFormGeneration) return@launch
-                    _inbound.value = _inbound.value.copy(
-                        existingItemId = item.id,
-                        name = item.name,
-                        spec = item.spec,
-                        unit = item.unit,
-                        qty = 1.0,
-                        categoryId = item.categoryId,
-                        categoryPath = path,
-                        needConfirm = false,
-                        suggests = emptyList(),
-                        barcode = item.barcode,
-                        expiryEnabled = item.expiryEnabled,
-                        productionDate = item.productionDate,
-                        shelfLifeDays = item.shelfLifeDays
-                    )
+            var qaGate: QaInboundOpenHold.Gate? = null
+            try {
+                val defaults = withContext(Dispatchers.IO) { loadFormDefaults() }
+                val cats = withContext(Dispatchers.IO) { catSvc.listForPick() }
+                QaInboundOpenHold.hold(presetItemId, QaInboundOpenHold.Phase.DEFAULTS)?.let { qaGate = it }
+                if (generation != inboundFormGeneration) return@launch
+                _inbound.value = InboundUiState(
+                    unit = defaults.first,
+                    lowThresholdText = formatLowThresholdDefault(defaults.second),
+                    allCats = cats
+                )
+                if (presetItemId != null) {
+                    val item = withContext(Dispatchers.IO) { inv.getItem(presetItemId) }
+                    if (item != null) {
+                        val path = item.categoryId?.let {
+                            withContext(Dispatchers.IO) { cls.pathOf(it) }
+                        } ?: ""
+                        QaInboundOpenHold.hold(presetItemId, QaInboundOpenHold.Phase.PRESET)?.let { qaGate = it }
+                        if (generation != inboundFormGeneration) return@launch
+                        _inbound.value = _inbound.value.copy(
+                            existingItemId = item.id,
+                            name = item.name,
+                            spec = item.spec,
+                            unit = item.unit,
+                            qty = 1.0,
+                            categoryId = item.categoryId,
+                            categoryPath = path,
+                            needConfirm = false,
+                            suggests = emptyList(),
+                            barcode = item.barcode,
+                            expiryEnabled = item.expiryEnabled,
+                            productionDate = item.productionDate,
+                            shelfLifeDays = item.shelfLifeDays
+                        )
+                    }
                 }
+            } finally {
+                qaGate?.finished?.complete(Unit)
             }
         }
     }
@@ -1261,4 +1268,24 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             _download.value = DownloadUiState.NeedInstallPermission
         }
     }
+}
+
+
+object QaInboundOpenHold {
+    enum class Phase { DEFAULTS, PRESET }
+    class Gate(val id: Long, val phase: Phase) {
+        val entered = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val release = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val resumed = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val finished = kotlinx.coroutines.CompletableDeferred<Unit>()
+    }
+    var pending: Gate? = null
+
+    suspend fun hold(id: Long?, phase: Phase): Gate? =
+        pending?.takeIf { it.id == id && it.phase == phase }?.also {
+            pending = null
+            it.entered.complete(Unit)
+            it.release.await()
+            it.resumed.complete(Unit)
+        }
 }
