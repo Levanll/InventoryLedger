@@ -1159,7 +1159,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 checking = false,
                 newVersion = info,
                 lastCheckMessage = if (info == null) {
-                    I18n.s("已是最新版本", "Already up to date")
+                    I18n.s("未确认有可用更新", "No update was confirmed.")
                 } else {
                     null
                 }
