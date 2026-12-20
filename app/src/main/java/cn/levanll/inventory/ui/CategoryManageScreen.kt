@@ -118,7 +118,10 @@ fun CategoryManageScreen(vm: MainViewModel, onClose: () -> Unit) {
                     when {
                         st.editingId != null -> I18n.s("重命名分类", "Rename category")
                         st.parentPath.isEmpty() -> I18n.s("新建一级分类", "New level-1 category")
-                        else -> I18n.s("在「${st.parentPath}」下新建", "New under ${st.parentPath}")
+                        else -> {
+                            val path = CategoryNames.ofPath(st.parentPath)
+                            I18n.s("在「$path」下新建", "New under $path")
+                        }
                     },
                     fontSize = 16.sp,
                     fontWeight = FontWeight.Medium
