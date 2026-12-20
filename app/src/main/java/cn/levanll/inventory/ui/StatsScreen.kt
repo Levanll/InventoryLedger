@@ -37,6 +37,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -206,7 +207,7 @@ fun StatsScreen(vm: MainViewModel) {
         }
 
         LazyColumn(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().testTag("qa_metrics_list"),
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
@@ -344,7 +345,7 @@ private fun OverviewCard(s: StatsUiState, onOpenAll: () -> Unit) {
 
 @Composable
 private fun StatCell(value: String, label: String, color: Color) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(modifier = Modifier.testTag("qa_metric_$label"), horizontalAlignment = Alignment.CenterHorizontally) {
         Text(value, fontSize = 22.sp, fontWeight = FontWeight.Bold, color = color)
         Text(label, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
@@ -359,6 +360,7 @@ private fun MonthRow(r: MonthItemRow, tab: StatsTab, onClick: () -> Unit) {
             .clip(RoundedCornerShape(12.dp))
             .background(MaterialTheme.colorScheme.surface)
             .clickable { onClick() }
+            .testTag("qa_metric_item_${r.itemName}")
             .padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
