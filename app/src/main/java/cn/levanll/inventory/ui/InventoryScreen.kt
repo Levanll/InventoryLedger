@@ -53,6 +53,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import cn.levanll.inventory.i18n.I18n
@@ -395,7 +396,7 @@ fun InventoryScreen(
                 modifier = Modifier
                     .size(56.dp)
                     .background(MaterialTheme.colorScheme.primary, CircleShape)
-                    .clickable { onOpenInbound(null) },
+                    .testTag("qa-inbound-qty-open").clickable { onOpenInbound(null) },
                 contentAlignment = Alignment.Center
             ) {
                 Icon(Icons.Default.Add, I18n.s("入库", "Add Stock"), tint = Color.White, modifier = Modifier.size(28.dp))
