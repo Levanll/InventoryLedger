@@ -105,15 +105,17 @@ fun ScanScreen(
     Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
         if (hasPermission) {
             CameraScanner(onScanned = onScanned, onError = { lastError = it })
-        } else {
+        }
+        val cameraError = lastError
+        if (!hasPermission || cameraError != null) {
             Column(
                 modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
                 verticalArrangement = Arrangement.Center,
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Text(
-                    I18n.s("扫码需要相机权限，也可继续手动入库。", "Scanning needs camera permission. You can still add items manually."),
-                    color = Color.White,
+                    cameraError ?: I18n.s("扫码需要相机权限，也可继续手动入库。", "Scanning needs camera permission. You can still add items manually."),
+                    color = if (cameraError != null) Color(0xFFFF6B54) else Color.White,
                     fontSize = 15.sp,
                     textAlign = androidx.compose.ui.text.style.TextAlign.Center
                 )
@@ -121,21 +123,23 @@ fun ScanScreen(
                 Button(onClick = onClose) {
                     Text(I18n.s("不扫码，继续录入", "Continue without scanning"))
                 }
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    I18n.s("重新授权", "Grant again"),
-                    color = MaterialTheme.colorScheme.primary,
-                    fontSize = 15.sp,
-                    modifier = Modifier
-                        .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(20.dp))
-                        .clickable { permLauncher.launch(Manifest.permission.CAMERA) }
-                        .padding(horizontal = 24.dp, vertical = 10.dp)
-                )
+                if (!hasPermission) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        I18n.s("重新授权", "Grant again"),
+                        color = MaterialTheme.colorScheme.primary,
+                        fontSize = 15.sp,
+                        modifier = Modifier
+                            .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(20.dp))
+                            .clickable { permLauncher.launch(Manifest.permission.CAMERA) }
+                            .padding(horizontal = 24.dp, vertical = 10.dp)
+                    )
+                }
             }
         }
 
-        // 取景框
-        if (hasPermission) {
+        // 取景框只在未报告启动错误时显示。
+        if (hasPermission && cameraError == null) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Box(
                     modifier = Modifier
@@ -161,8 +165,8 @@ fun ScanScreen(
             Text(I18n.s("扫条码", "Scan barcode"), color = Color.White, fontSize = 17.sp, modifier = Modifier.weight(1f))
         }
 
-        // 底部提示仅用于相机预览，未授权时不要覆盖手动录入入口。
-        if (hasPermission) Column(
+        // 底部提示仅用于相机预览，不覆盖手动录入入口。
+        if (hasPermission && cameraError == null) Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .align(Alignment.BottomCenter)
@@ -171,8 +175,8 @@ fun ScanScreen(
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Text(
-                lastError ?: I18n.s("将商品条码放进取景框，保持 10–20cm 距离", "Place the barcode in the frame, 10-20cm away"),
-                color = if (lastError != null) Color(0xFFFF6B54) else Color.White,
+                I18n.s("将商品条码放进取景框，保持 10–20cm 距离", "Place the barcode in the frame, 10-20cm away"),
+                color = Color.White,
                 fontSize = 13.sp
             )
         }
