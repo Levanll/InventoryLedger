@@ -453,6 +453,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private var inboundFormGeneration = 0L
     private var inboundNameLookupGeneration = 0L
     private var inboundManualCategoryGeneration = 0L
+    private var inboundBarcodeLookupGeneration = 0L
 
     fun openInbound(presetItemId: Long? = null) {
         val generation = ++inboundFormGeneration
@@ -533,8 +534,20 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun onBarcodeScanned(code: String) {
         val trimmed = code.trim()
         if (trimmed.isEmpty()) return
+        val formGeneration = inboundFormGeneration
+        val lookupGeneration = ++inboundBarcodeLookupGeneration
         inboundNameLookupGeneration++
+
+        fun ownsRequest() = formGeneration == inboundFormGeneration &&
+            lookupGeneration == inboundBarcodeLookupGeneration
+
+        fun ownsLookup(): Boolean {
+            val current = _inbound.value
+            return ownsRequest() && current.barcode == trimmed && current.lookingUp
+        }
+
         viewModelScope.launch {
+            if (!ownsRequest()) return@launch
             _inbound.value = _inbound.value.copy(
                 showScanner = false,
                 barcode = trimmed,
@@ -545,6 +558,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             )
 
             val info = withContext(Dispatchers.IO) { barcodeLookup.lookup(trimmed) }
+            if (!ownsLookup()) return@launch
 
             if (info == null) {
                 _inbound.value = _inbound.value.copy(lookingUp = false)
@@ -561,8 +575,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 val path = info.categoryId?.let {
                     withContext(Dispatchers.IO) { cls.pathOf(it) }
                 } ?: info.categoryHint ?: ""
+                if (!ownsLookup()) return@launch
 
                 val item = withContext(Dispatchers.IO) { inv.getByBarcode(trimmed) }
+                if (!ownsLookup()) return@launch
                 _inbound.value = _inbound.value.copy(
                     lookingUp = false,
                     existingItemId = item?.id,
