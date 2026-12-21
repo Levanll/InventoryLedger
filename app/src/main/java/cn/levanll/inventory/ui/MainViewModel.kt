@@ -454,6 +454,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private var inboundNameLookupGeneration = 0L
     private var inboundManualCategoryGeneration = 0L
     private var inboundBarcodeLookupGeneration = 0L
+    private var inboundScanAdoptionGeneration = 0L
 
     fun openInbound(presetItemId: Long? = null) {
         val generation = ++inboundFormGeneration
@@ -615,22 +616,39 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** 用户点「采用建议」：把结果写进表单，并记入本地自学习库 */
     fun applyScanSuggestion() {
-        val info = _inbound.value.scanSuggestion ?: return
-        val barcode = _inbound.value.barcode
-        inboundNameLookupGeneration++
+        val before = _inbound.value
+        val info = before.scanSuggestion ?: return
+        if (before.saving) return
+        val barcode = before.barcode
+        val formGeneration = inboundFormGeneration
+        val lookupGeneration = inboundBarcodeLookupGeneration
+        val adoptionGeneration = ++inboundScanAdoptionGeneration
+        val nameGeneration = ++inboundNameLookupGeneration
+        val categoryGeneration = inboundManualCategoryGeneration
         _inbound.value = _inbound.value.copy(suggests = emptyList(), selectingSuggestion = false)
         viewModelScope.launch {
             val r = withContext(Dispatchers.IO) { cls.classify(info.name) }
-            val finalCatId = info.categoryId ?: r.categoryId ?: _inbound.value.categoryId
-            val finalPath = r.categoryPath ?: info.categoryHint ?: _inbound.value.categoryPath
+            val current = _inbound.value
+            if (formGeneration != inboundFormGeneration || lookupGeneration != inboundBarcodeLookupGeneration ||
+                adoptionGeneration != inboundScanAdoptionGeneration || nameGeneration != inboundNameLookupGeneration ||
+                categoryGeneration != inboundManualCategoryGeneration || current.scanSuggestion !== info ||
+                current.barcode != barcode || current.saving || current.showScanner || current.lookingUp ||
+                current.name != before.name || current.spec != before.spec || current.unit != before.unit ||
+                current.qty != before.qty || current.existingItemId != before.existingItemId ||
+                current.categoryId != before.categoryId || current.categoryPath != before.categoryPath ||
+                current.lowThresholdText != before.lowThresholdText || current.expiryEnabled != before.expiryEnabled ||
+                current.productionDate != before.productionDate || current.shelfLifeDays != before.shelfLifeDays
+            ) return@launch
+            val finalCatId = info.categoryId ?: r.categoryId ?: current.categoryId
+            val finalPath = r.categoryPath ?: info.categoryHint ?: current.categoryPath
             val finalName = if (info.brand != null) "${info.brand} ${info.name}" else info.name
 
             inboundNameLookupGeneration++
-            _inbound.value = _inbound.value.copy(
+            _inbound.value = current.copy(
                 name = finalName,
                 suggests = emptyList(),
                 selectingSuggestion = false,
-                spec = info.spec ?: _inbound.value.spec,
+                spec = info.spec ?: current.spec,
                 categoryId = finalCatId,
                 categoryPath = finalPath,
                 needConfirm = r.needConfirm,
