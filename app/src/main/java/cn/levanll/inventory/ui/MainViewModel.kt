@@ -558,7 +558,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 lookingUp = true
             )
 
-            val info = withContext(Dispatchers.IO) { barcodeLookup.lookup(trimmed) }
+            val info = withContext(Dispatchers.IO) { ScanAdoptionQa.product(trimmed) }
             if (!ownsLookup()) return@launch
 
             if (info == null) {
@@ -574,11 +574,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 info.source == BarcodeLookupService.Source.ITEM
             ) {
                 val path = info.categoryId?.let {
-                    withContext(Dispatchers.IO) { cls.pathOf(it) }
+                    error("QA category lookup forbidden")
                 } ?: info.categoryHint ?: ""
                 if (!ownsLookup()) return@launch
 
-                val item = withContext(Dispatchers.IO) { inv.getByBarcode(trimmed) }
+                val item: cn.levanll.inventory.data.entity.ItemEntity? = error("QA local branch forbidden")
                 if (!ownsLookup()) return@launch
                 _inbound.value = _inbound.value.copy(
                     lookingUp = false,
@@ -627,7 +627,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val categoryGeneration = inboundManualCategoryGeneration
         _inbound.value = _inbound.value.copy(suggests = emptyList(), selectingSuggestion = false)
         viewModelScope.launch {
-            val r = withContext(Dispatchers.IO) { cls.classify(info.name) }
+            val gate = ScanAdoptionQa.take()
+            val r = withContext(Dispatchers.IO) { gate.classify(info.name) }
             val current = _inbound.value
             if (formGeneration != inboundFormGeneration || lookupGeneration != inboundBarcodeLookupGeneration ||
                 adoptionGeneration != inboundScanAdoptionGeneration || nameGeneration != inboundNameLookupGeneration ||
@@ -638,7 +639,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 current.categoryId != before.categoryId || current.categoryPath != before.categoryPath ||
                 current.lowThresholdText != before.lowThresholdText || current.expiryEnabled != before.expiryEnabled ||
                 current.productionDate != before.productionDate || current.shelfLifeDays != before.shelfLifeDays
-            ) return@launch
+            ) {
+                gate.finished.complete(false)
+                return@launch
+            }
             val finalCatId = info.categoryId ?: r.categoryId ?: current.categoryId
             val finalPath = r.categoryPath ?: info.categoryHint ?: current.categoryPath
             val finalName = if (info.brand != null) "${info.brand} ${info.name}" else info.name
@@ -659,7 +663,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             // 采用即记住，下次扫同一商品直接命中本地库
             if (barcode != null) {
                 withContext(Dispatchers.IO) {
-                    barcodeLookup.remember(
+                    ScanAdoptionQa.remember(
                         barcode = barcode,
                         name = finalName,
                         brand = info.brand,
@@ -669,6 +673,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     )
                 }
             }
+            gate.finished.complete(true)
         }
     }
 
