@@ -815,14 +815,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun inboundThresholdChanged(text: String) { _inbound.value = _inbound.value.copy(lowThresholdText = text) }
 
     fun inboundPickCategory(id: Long) {
+        val current = _inbound.value
+        val category = current.allCats.firstOrNull { it.id == id } ?: return
         inboundManualCategoryGeneration++
-        _inbound.value = _inbound.value.copy(selectingSuggestion = false)
+        _inbound.value = current.copy(
+            categoryId = category.id,
+            categoryPath = category.pathName,
+            needConfirm = false,
+            selectingSuggestion = false
+        )
         viewModelScope.launch {
-            val path = withContext(Dispatchers.IO) { cls.pathOf(id) } ?: ""
-            _inbound.value = _inbound.value.copy(
-                categoryId = id, categoryPath = path, needConfirm = false
-            )
-            withContext(Dispatchers.IO) { cls.rememberCategory(id) }
+            withContext(Dispatchers.IO) { cls.rememberCategory(category.id) }
         }
     }
 
