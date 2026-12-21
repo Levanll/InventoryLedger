@@ -3,7 +3,6 @@ package cn.levanll.inventory
 import android.content.pm.ApplicationInfo
 import android.os.Build
 import android.util.Log
-import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.lifecycle.ViewModelProvider
@@ -87,18 +86,21 @@ class InboundCategorySelectionActivityTest {
 
             showPicker()
             waitFor(leafRow)
-            val oldTap = requireNotNull(compose.onNode(leafRow).fetchSemanticsNode().config[SemanticsActions.OnClick].action)
             scenario.onActivity {
                 InboundCategoryQa.hide = leaf
                 ViewModelProvider(it)[MainViewModel::class.java].refreshInboundCategories()
             }
             compose.waitUntil(15_000) { state().allCats.none { it.id == leaf } }
+            compose.onNode(leafRow).assertDoesNotExist()
             val prior = state()
-            compose.runOnIdle { oldTap() }
+            scenario.onActivity {
+                val vm = ViewModelProvider(it)[MainViewModel::class.java]
+                check(vm.inbound.value.allCats.none { category -> category.id == leaf })
+                vm.inboundPickCategory(leaf)
+            }
             assertEquals(prior, state())
             assertEquals(listOf(leaf), InboundCategoryQa.calls.toList())
-            marker("CAT_PICK_SYNTHETIC_REMOVED_CALLBACK_IGNORED")
-            showPicker()
+            marker("CAT_PICK_SYNTHETIC_REMOVED_ID_IGNORED")
             waitFor(rootRow)
             compose.onNode(rootRow).performScrollTo().performTouchInput { click() }
             assertEquals(rootName, state().categoryPath)

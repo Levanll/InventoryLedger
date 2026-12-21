@@ -17,7 +17,7 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           ref: ${{ github.sha }}
-          fetch-depth: 2
+          fetch-depth: 3
           persist-credentials: false
           path: fixture
       - name: Set up Java 17
@@ -36,13 +36,15 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
-          [[ "$(git rev-parse HEAD^)" == "47276bb3b39b1b547e8f64f6c138d5ddea061d18" ]]
-          [[ "$(git rev-parse 'HEAD~1^{tree}')" == "d21531d489c626516ccbcd774241f730d5e07f3a" ]]
-          [[ "$(git diff --name-only HEAD^ HEAD | LC_ALL=C sort | paste -sd ' ')" == ".github/workflows/hosted-inbound-category-selection.yml app/src/androidTest/java/cn/levanll/inventory/InboundCategorySelectionActivityTest.kt app/src/main/java/cn/levanll/inventory/ui/InboundCategoryQa.kt app/src/main/java/cn/levanll/inventory/ui/MainViewModel.kt" ]]
-          [[ "$(git rev-parse 'HEAD~1:app/src/main/java/cn/levanll/inventory/ui/MainViewModel.kt')" == "8e6869b5b23520922dbfa0c1d75553a49376e678" ]]
+          [[ "$(git rev-parse HEAD^)" == "32ad13986142d4d571e3d132a817c6e5e883a128" ]]
+          [[ "$(git rev-parse HEAD~2)" == "47276bb3b39b1b547e8f64f6c138d5ddea061d18" ]]
+          [[ "$(git diff --name-only HEAD^ HEAD | LC_ALL=C sort | paste -sd ' ')" == ".github/workflows/hosted-inbound-category-selection.yml app/src/androidTest/java/cn/levanll/inventory/InboundCategorySelectionActivityTest.kt" ]]
+          [[ "$(git rev-parse 'HEAD~2^{tree}')" == "d21531d489c626516ccbcd774241f730d5e07f3a" ]]
+          [[ "$(git diff --name-only HEAD~2 HEAD | LC_ALL=C sort | paste -sd ' ')" == ".github/workflows/hosted-inbound-category-selection.yml app/src/androidTest/java/cn/levanll/inventory/InboundCategorySelectionActivityTest.kt app/src/main/java/cn/levanll/inventory/ui/InboundCategoryQa.kt app/src/main/java/cn/levanll/inventory/ui/MainViewModel.kt" ]]
+          [[ "$(git rev-parse 'HEAD~2:app/src/main/java/cn/levanll/inventory/ui/MainViewModel.kt')" == "8e6869b5b23520922dbfa0c1d75553a49376e678" ]]
           [[ "$(git hash-object app/src/main/java/cn/levanll/inventory/ui/MainViewModel.kt)" == "4000c0f517788e8007ebf52cca36f71737e67d7d" ]]
           [[ "$(git hash-object app/src/main/java/cn/levanll/inventory/ui/InboundCategoryQa.kt)" == "65b9bb0213156e84c6c8bdc96a7325f3f6231b4e" ]]
-          [[ "$(git hash-object app/src/androidTest/java/cn/levanll/inventory/InboundCategorySelectionActivityTest.kt)" == "64e837474848ffc94c5c4042757e290bfba4840a" ]]
+          [[ "$(git hash-object app/src/androidTest/java/cn/levanll/inventory/InboundCategorySelectionActivityTest.kt)" == "ffaed31a868642f28478119daa444667fcd910e5" ]]
           sdk_root="${ANDROID_SDK_ROOT:-${ANDROID_HOME:?Android SDK is unavailable}}"
           test -f "$sdk_root/platforms/android-34/android.jar"
           test -d "$sdk_root/build-tools/34.0.0"
@@ -202,7 +204,7 @@ jobs:
           expected = [
               "CAT_PICK_APPLIED_BEFORE_MEMO",
               "CAT_PICK_OLD_MEMO_CANNOT_CHANGE_NEW_FORM",
-              "CAT_PICK_SYNTHETIC_REMOVED_CALLBACK_IGNORED",
+              "CAT_PICK_SYNTHETIC_REMOVED_ID_IGNORED",
               "CAT_PICK_LIVE_ROOT_PATH",
               "CAT_PICK_NO_STOCK_OR_RECORD_WRITES",
           ]
