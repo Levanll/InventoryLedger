@@ -787,9 +787,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun inboundSpecChanged(v: String) { _inbound.value = _inbound.value.copy(spec = v) }
 
     fun inboundUnitChanged(u: String) {
-        val st = Constants.stepOfUnit(u)
-        val q = if (_inbound.value.qty < st) st else _inbound.value.qty
-        _inbound.value = _inbound.value.copy(unit = u, qty = q)
+        _inbound.value = _inbound.value.copy(unit = u)
         viewModelScope.launch {
             withContext(Dispatchers.IO) { inv.saveLastUnit(u) }
         }
