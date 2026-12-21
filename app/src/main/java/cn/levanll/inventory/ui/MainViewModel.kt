@@ -825,7 +825,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             selectingSuggestion = false
         )
         viewModelScope.launch {
-            withContext(Dispatchers.IO) { cls.rememberCategory(category.id) }
+            withContext(Dispatchers.IO) { InboundCategoryQa.remember(category.id) }
         }
     }
 
@@ -1318,7 +1318,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun refreshInboundCategories() {
         viewModelScope.launch {
             val cats = withContext(Dispatchers.IO) { catSvc.listForPick() }
-            _inbound.value = _inbound.value.copy(allCats = cats)
+            _inbound.value = _inbound.value.copy(allCats = cats.filterNot { it.id == InboundCategoryQa.hide })
         }
     }
 
