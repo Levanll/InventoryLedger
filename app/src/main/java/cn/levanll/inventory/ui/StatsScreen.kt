@@ -43,6 +43,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -134,13 +136,15 @@ fun StatsScreen(vm: MainViewModel) {
                     }
                     .padding(8.dp)
             )
+            val settingsLabel = I18n.s("设置", "Settings")
             Text(
                 "⋯",
                 fontSize = 18.sp,
                 fontWeight = FontWeight.Medium,
                 color = MaterialTheme.colorScheme.primary,
                 modifier = Modifier
-                    .clickable { showSettings = true }
+                    .semantics { contentDescription = settingsLabel }
+                    .clickable(role = Role.Button) { showSettings = true }
                     .padding(horizontal = 8.dp, vertical = 4.dp)
             )
         }
