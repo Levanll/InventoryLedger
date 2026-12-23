@@ -1,0 +1,111 @@
+name: Inventory unsigned release-path diagnostic (not publishable)
+on:
+  push:
+    branches: [qa/inventory-keyless-release-diagnostic-20261223-r1]
+permissions:
+  contents: read
+jobs:
+  keyless-release-diagnostic:
+    if: github.repository == 'Levanll/InventoryLedger'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+          path: fixture
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a
+        with:
+          gradle-version: '8.9'
+          cache-disabled: true
+      - name: Verify source and run synthetic diagnostic tests
+        working-directory: fixture
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
+          [[ "$(git rev-parse HEAD^)" == "ea5328ce858f06a7817a845dfcddf962cfca0c9b" ]]
+          [[ "$(git rev-parse 'HEAD~1^{tree}')" == "f5eeaa1cfa560936f0bc917032bacdbf5800af84" ]]
+          [[ "$(git diff --name-only HEAD^ HEAD | LC_ALL=C sort | paste -sd ' ')" == ".github/workflows/hosted-inventory-keyless-release-diagnostic.yml scripts/keyless_inventory_diagnostic.py scripts/test_keyless_inventory_diagnostic.py" ]]
+          [[ "$(git hash-object app/build.gradle.kts)" == "2d5259e7fe390eaac9cc2886b998e51ed1c11038" ]]
+          [[ "$(git hash-object build.gradle.kts)" == "38bac25b37d856269a894f5fdb2fdd0c31356d64" ]]
+          [[ "$(git hash-object scripts/keyless_inventory_diagnostic.py)" == "57c515dbef19c9a02c174837427e733960099915" ]]
+          [[ "$(git hash-object scripts/test_keyless_inventory_diagnostic.py)" == "093964362b02af36ae1d2da7e52c35d88ac7bfbd" ]]
+          [[ -z "$(git status --porcelain)" ]]
+          # Fresh checkout metadata only; never open a signing file.
+          [[ ! -e keystore && ! -L keystore ]]
+          [[ -z "$(git ls-files -- keystore/ '*.jks' '*.keystore' '*.p12' '*.pkcs12')" ]]
+          PYTHONDONTWRITEBYTECODE=1 timeout 60s python3 -m unittest discover -s scripts -p test_keyless_inventory_diagnostic.py
+      - name: Build exact unsigned release variant, current version diagnostic only
+        shell: bash
+        working-directory: fixture
+        run: |
+          set -euo pipefail
+          [[ ! -e keystore && ! -L keystore ]]
+          sdk="${ANDROID_SDK_ROOT:-${ANDROID_HOME:?SDK unavailable}}"
+          tools="$sdk/build-tools/34.0.0"
+          [[ -f "$sdk/platforms/android-34/android.jar" ]]
+          for t in aapt zipalign apksigner; do [[ -x "$tools/$t" ]]; done
+          analyzer=""
+          for d in "$sdk/cmdline-tools/12.0" "$sdk/cmdline-tools/latest"; do
+            if [[ -x "$d/bin/apkanalyzer" && -f "$d/source.properties" ]]; then analyzer="$d/bin/apkanalyzer"; break; fi
+          done
+          [[ -n "$analyzer" ]]
+          grep -E '^Pkg.Revision=' "$(dirname "$(dirname "$analyzer")")/source.properties"
+          java -version
+          gradle --version
+          log="$RUNNER_TEMP/inventory-keyless-gradle.log"
+          timeout 19m gradle --no-daemon --no-build-cache --rerun-tasks --console=plain --stacktrace :app:assembleRelease :app:testReleaseUnitTest 2>&1 | tee "$log"
+          grep -Fxq '> Task :app:minifyReleaseWithR8' "$log"
+          grep -Fxq '> Task :app:shrinkReleaseRes' "$log"
+          grep -Fxq '> Task :app:testReleaseUnitTest' "$log"
+          [[ ! -e keystore && ! -L keystore ]]
+          git diff --exit-code -- .
+          mapfile -t apks < <(find app/build/outputs/apk/release -maxdepth 1 -type f -name '*.apk' | LC_ALL=C sort)
+          [[ "${#apks[@]}" == 1 ]]
+          apk="${apks[0]}"
+          [[ "$apk" == "app/build/outputs/apk/release/app-release-unsigned.apk" || "$apk" == "app/build/outputs/apk/release/app-release.apk" ]]
+          [[ -s "$apk" && ! -L "$apk" ]]
+          before="$(sha256sum "$apk" | cut -d ' ' -f1)"
+          tmp="$RUNNER_TEMP/inventory-keyless"
+          mkdir "$tmp"
+          timeout 30s "$tools/aapt" dump badging "$apk" > "$tmp/badging.txt"
+          timeout 30s "$analyzer" manifest print "$apk" > "$tmp/manifest.xml"
+          PYTHONDONTWRITEBYTECODE=1 timeout 60s python3 scripts/keyless_inventory_diagnostic.py "$apk" "$tmp/badging.txt" "$tmp/manifest.xml" > "$tmp/provenance.json"
+          # Validator independently requires contiguous unsigned ZIP32, no signature
+          # entries/block and no native libraries. Failure to verify alone is not proof.
+          timeout 30s "$tools/zipalign" -c -v 4 "$apk" > "$tmp/zipalign.txt"
+          set +e
+          timeout 30s "$tools/apksigner" verify --verbose --print-certs --min-sdk-version 24 "$apk" > "$tmp/apksigner.txt" 2>&1
+          rc=$?
+          set -e
+          [[ "$rc" == 1 ]]
+          grep -Fxq 'DOES NOT VERIFY' "$tmp/apksigner.txt"
+          grep -Eq '^ERROR: (Missing META-INF/MANIFEST.MF|No JAR signatures)' "$tmp/apksigner.txt"
+          [[ "$(sha256sum "$apk" | cut -d ' ' -f1)" == "$before" ]]
+          python3 - "$tmp/provenance.json" "$before" <<'PY'
+          import json, os, re, sys
+          with open(sys.argv[1], encoding="ascii") as f:
+              result = json.load(f)
+          assert result["classification"] == "DIAGNOSTIC_CURRENT_PUBLIC_VERSION_NOT_FOR_RELEASE"
+          assert result["publishable"] is False and result["version_code"] == 6
+          assert result["apk_sha256"] == sys.argv[2]
+          assert re.fullmatch(r"[a-f0-9]{64}", result["payload_sha256"])
+          result.update(repo=os.environ["GITHUB_REPOSITORY"], qa_sha=os.environ["GITHUB_SHA"],
+                        product_sha="ea5328ce858f06a7817a845dfcddf962cfca0c9b",
+                        product_tree="f5eeaa1cfa560936f0bc917032bacdbf5800af84",
+                        run_id=os.environ["GITHUB_RUN_ID"], run_attempt=os.environ["GITHUB_RUN_ATTEMPT"],
+                        sdk_build_tools="34.0.0", agp="8.5.2", gradle="8.9",
+                        release_minify=True, release_shrink_resources=True,
+                        zipalign_check=True, unsigned_structure_check=True,
+                        current_version_only=True)
+          print("UNSIGNED_DIAGNOSTIC_PROVENANCE=" + json.dumps(result, sort_keys=True, separators=(",", ":")))
+          PY
+          # No APK artifact/output upload, tag, signed build, release or device test.
+          echo INVENTORY_KEYLESS_RELEASE_PATH_DIAGNOSTIC=passed_not_publishable
