@@ -448,4 +448,95 @@ class PhysicalCountServiceRoomTest {
             }
         }
     }
+    @Test fun unrelatedHistoryAboveCapDoesNotInvalidateOrContributeToTargetCount() = runBlocking(Dispatchers.IO) {
+        withTimeout(60_000) {
+            withDb { db ->
+                val target = seed(db, "Target synthetic", 5.0)
+                val s = service(db)
+                val expected = ready(s, target)
+                val other = seed(db, "Unrelated large synthetic history", 5.0, history = false)
+                db.withTransaction {
+                    db.openHelper.writableDatabase.execSQL(
+                        "WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM n WHERE x<10001) " +
+                            "INSERT INTO stock_record(item_id,type,delta,before_qty,after_qty,created_at) " +
+                            "SELECT ?, 'ADJUST', 0, 5, 5, ? FROM n", arrayOf(other, at))
+                }
+                val otherItem = db.itemDao().getById(other)
+                // A fixed, bounded synthetic-only oracle over every other row.
+                // Product code never reads this item's oversized history while applying target.
+                suspend fun verifyOther(): Pair<Long, Long> = db.withTransaction {
+                    db.openHelper.readableDatabase.query(
+                        "SELECT id,item_id,type,delta,before_qty,after_qty,batch_id,reason,note,reverted_by,created_at " +
+                            "FROM stock_record WHERE item_id=? ORDER BY id ASC LIMIT 10002", arrayOf(other)
+                    ).use { cursor ->
+                        var count = 0
+                        var first = 0L
+                        var last = 0L
+                        while (cursor.moveToNext()) {
+                            val id = cursor.getLong(0)
+                            if (count == 0) first = id else assertEquals(last + 1, id)
+                            last = id
+                            assertEquals(other, cursor.getLong(1))
+                            assertEquals(RecType.ADJUST, cursor.getString(2))
+                            assertEquals(0.0, cursor.getDouble(3), 0.0)
+                            assertEquals(5.0, cursor.getDouble(4), 0.0)
+                            assertEquals(5.0, cursor.getDouble(5), 0.0)
+                            for (i in 6..9) assertTrue(cursor.isNull(i))
+                            assertEquals(at, cursor.getLong(10))
+                            count++
+                        }
+                        assertEquals(10001, count)
+                        first to last
+                    }
+                }
+                val unrelatedRows = verifyOther()
+                assertEquals(CountPreviewResult.Refused(CountRefusal.HISTORY_LIMIT), s.preview(other))
+                assertEquals(expected, ready(s, target))
+                val saved = s.confirm(expected, 450) as CountApplyResult.Saved
+                assertEquals(500L, saved.beforeCents)
+                assertEquals(450L, saved.afterCents)
+                assertEquals(4.5, db.itemDao().getById(target)!!.quantity, 0.0)
+                assertEquals(otherItem, db.itemDao().getById(other))
+                assertEquals(unrelatedRows, verifyOther())
+            }
+        }
+    }
+
+    @Test fun displayedIdentityCategoryBarcodeAndExpiryTupleChangesRefuseWithoutWrites() = runBlocking(Dispatchers.IO) {
+        withTimeout(45_000) {
+            withDb { db ->
+                val id = seed(db)
+                val s = service(db)
+                val categories = db.withTransaction {
+                    listOf(db.categoryDao().insert(CategoryEntity(name = "Synthetic A", createdAt = at)),
+                        db.categoryDao().insert(CategoryEntity(name = "Synthetic B", createdAt = at)))
+                }
+                // Every edit leaves quantity, updatedAt and ledger unchanged,
+                // making the expected item metadata digest the reason for refusal.
+                val edits: List<(ItemEntity) -> ItemEntity> = listOf(
+                    { it.copy(name = "Changed synthetic item") },
+                    { it.copy(spec = "Changed synthetic spec") },
+                    { it.copy(categoryId = categories[0]) },
+                    { it.copy(categoryId = categories[1]) },
+                    { it.copy(barcode = "changed-synthetic-code") },
+                    { it.copy(expiryEnabled = true, productionDate = at, shelfLifeDays = 30) },
+                    { it.copy(productionDate = at + 86_400_000L) },
+                    { it.copy(shelfLifeDays = 60) },
+                    { it.copy(expiryEnabled = false, productionDate = null, shelfLifeDays = null) }
+                )
+                for (edit in edits) {
+                    val old = ready(s, id)
+                    db.withTransaction { db.itemDao().update(edit(db.itemDao().getById(id)!!)) }
+                    val fresh = ready(s, id)
+                    assertEquals(old.item.quantityCents, fresh.item.quantityCents)
+                    assertEquals(old.item.updatedAt, fresh.item.updatedAt)
+                    assertEquals(old.ledger, fresh.ledger)
+                    assertNotEquals(old.item.metadataDigest, fresh.item.metadataDigest)
+                    rejectUnchanged(db, s, old, 400, CountRefusal.STALE)
+                    // Even a would-be no-op must not acknowledge a stale item.
+                    rejectUnchanged(db, s, old, 500, CountRefusal.STALE)
+                }
+            }
+        }
+    }
 }
