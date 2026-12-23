@@ -10,15 +10,38 @@ internal fun stageUnlinkedBarcodeDraft(
         expected.oldItemId <= 0L || expected.barcode.isBlank() || expected.newName.isBlank() ||
         current.initializing || current.openError != null || current.saving || current.lookingUp ||
         current.showScanner || current.selectingSuggestion) return null
+    return unlinkDraft(current, expected.barcode)
+}
+
+internal fun canExitAppendMode(current: InboundUiState): Boolean =
+    (current.existingItemId ?: 0L) > 0L &&
+        !current.initializing && current.openError == null && !current.saving && !current.lookingUp &&
+        !current.showScanner && !current.selectingSuggestion && current.nameConflict == null &&
+        current.dupPayload == null && !current.expiryBatchConflict
+
+/** The attachment control must belong to the exact currently displayed state. */
+internal fun stageExitAppendMode(current: InboundUiState, displayed: InboundUiState): InboundUiState? {
+    if (current !== displayed || !canExitAppendMode(current)) return null
+    // Preserve the ordinary barcode-less reset behavior.
+    val barcode = current.barcode
+    if (barcode == null) return current.copy(existingItemId = null, spec = "", qty = 1.0,
+        selectingSuggestion = false)
+    return unlinkDraft(current, barcode)
+}
+
+private fun unlinkDraft(current: InboundUiState, barcode: String): InboundUiState {
     // Preserve all editable new-item content: name, spec, unit, quantity,
     // category, threshold and expiry details. Only leave the append association,
     // detach the barcode from this draft (not the database), and discard stale
     // transient UI choices. Block that original barcode for this form lifetime.
+    val blocked = barcode.trim().takeIf { it.isNotEmpty() }?.let {
+        current.blockedConflictBarcodes + it
+    } ?: current.blockedConflictBarcodes
     return current.copy(
         existingItemId = null,
         barcode = null,
         nameConflict = null,
-        blockedConflictBarcodes = current.blockedConflictBarcodes + expected.barcode.trim(),
+        blockedConflictBarcodes = blocked,
         suggests = emptyList(),
         selectingSuggestion = false,
         scanSuggestion = null,
