@@ -29,6 +29,7 @@ data class MonthlyAgg(
     val inQty: Double,
     val outQty: Double,
     val adjustQty: Double,
+    val adjustCount: Int,
     val netDelta: Double,
     val endQty: Double,
     val recordCount: Int,
@@ -45,6 +46,7 @@ data class MonthlyDetail(
     val beforeQty: Double,
     val afterQty: Double,
     val note: String?,
+    val reason: String?,
     val createdAt: Long,
     val revertedBy: Long?
 )
@@ -140,6 +142,7 @@ interface RecordDao {
           IFNULL(SUM(CASE WHEN r.type = 'IN' THEN r.delta ELSE 0 END), 0) AS inQty,
           IFNULL(SUM(CASE WHEN r.type = 'OUT' THEN -r.delta ELSE 0 END), 0) AS outQty,
           IFNULL(SUM(CASE WHEN r.type = 'ADJUST' THEN r.delta ELSE 0 END), 0) AS adjustQty,
+          CAST(SUM(CASE WHEN r.type = 'ADJUST' THEN 1 ELSE 0 END) AS INTEGER) AS adjustCount,
           IFNULL(SUM(r.delta), 0) AS netDelta,
           (SELECT r2.after_qty FROM stock_record r2
              WHERE r2.item_id = r.item_id AND r2.created_at >= :from AND r2.created_at < :to
@@ -164,6 +167,7 @@ interface RecordDao {
           IFNULL(SUM(CASE WHEN r.type = 'IN' THEN r.delta ELSE 0 END), 0) AS inQty,
           IFNULL(SUM(CASE WHEN r.type = 'OUT' THEN -r.delta ELSE 0 END), 0) AS outQty,
           IFNULL(SUM(CASE WHEN r.type = 'ADJUST' THEN r.delta ELSE 0 END), 0) AS adjustQty,
+          CAST(SUM(CASE WHEN r.type = 'ADJUST' THEN 1 ELSE 0 END) AS INTEGER) AS adjustCount,
           IFNULL(SUM(r.delta), 0) AS netDelta,
           (SELECT r2.after_qty FROM stock_record r2
              WHERE r2.item_id = r.item_id AND r2.created_at >= :from AND r2.created_at < :to
@@ -181,7 +185,7 @@ interface RecordDao {
         """
         SELECT r.id AS id, IFNULL(i.name, '（已删除）') AS itemName, IFNULL(i.unit, '') AS unit,
                r.type AS type, r.delta AS delta, r.before_qty AS beforeQty,
-               r.after_qty AS afterQty, r.note AS note, r.created_at AS createdAt,
+               r.after_qty AS afterQty, r.note AS note, r.reason AS reason, r.created_at AS createdAt,
                r.reverted_by AS revertedBy
         FROM stock_record r LEFT JOIN item i ON i.id = r.item_id
         WHERE r.item_id = :itemId AND r.created_at >= :from AND r.created_at < :to
@@ -194,7 +198,7 @@ interface RecordDao {
         """
         SELECT r.id AS id, IFNULL(i.name, '（已删除）') AS itemName, IFNULL(i.unit, '') AS unit,
                r.type AS type, r.delta AS delta, r.before_qty AS beforeQty,
-               r.after_qty AS afterQty, r.note AS note, r.created_at AS createdAt,
+               r.after_qty AS afterQty, r.note AS note, r.reason AS reason, r.created_at AS createdAt,
                r.reverted_by AS revertedBy
         FROM stock_record r LEFT JOIN item i ON i.id = r.item_id
         WHERE r.created_at >= :from AND r.created_at < :to

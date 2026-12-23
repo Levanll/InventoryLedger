@@ -48,6 +48,7 @@ class StatsService(private val db: AppDatabase) {
                 inQty = round2(it.inQty),
                 outQty = round2(it.outQty),
                 adjustQty = round2(it.adjustQty),
+                adjustCount = it.adjustCount,
                 netDelta = round2(it.netDelta),
                 endQty = round2(it.endQty),
                 recordCount = it.recordCount,
@@ -68,6 +69,7 @@ class StatsService(private val db: AppDatabase) {
                 inQty = round2(it.inQty),
                 outQty = round2(it.outQty),
                 adjustQty = round2(it.adjustQty),
+                adjustCount = it.adjustCount,
                 netDelta = round2(it.netDelta),
                 endQty = round2(it.endQty),
                 recordCount = it.recordCount,
@@ -87,6 +89,7 @@ class StatsService(private val db: AppDatabase) {
                 beforeQty = round2(it.beforeQty),
                 afterQty = round2(it.afterQty),
                 note = it.note,
+                reason = it.reason,
                 createdAt = it.createdAt,
                 revertedBy = it.revertedBy
             )
@@ -104,6 +107,7 @@ class StatsService(private val db: AppDatabase) {
                 beforeQty = round2(it.beforeQty),
                 afterQty = round2(it.afterQty),
                 note = it.note,
+                reason = it.reason,
                 createdAt = it.createdAt,
                 revertedBy = it.revertedBy
             )

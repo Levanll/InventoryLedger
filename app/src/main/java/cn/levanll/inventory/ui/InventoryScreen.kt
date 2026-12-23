@@ -48,6 +48,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -95,6 +96,10 @@ fun InventoryScreen(
     var dismissExpiring by remember { mutableStateOf(false) }
     var pendingDelete by remember { mutableStateOf<ItemWithCategory?>(null) }
     var pendingUsedUpDelete by remember { mutableStateOf<ItemWithCategory?>(null) }
+    val countDialog by vm.physicalCountDialog.collectAsState()
+    val countIdle = countDialog == CountDialogState.Closed
+    val countEntryEnabled = countIdle && pendingDelete == null && pendingUsedUpDelete == null &&
+        state.ownsVisibleRows && state.expiredOnLaunch.isEmpty()
 
     Box(modifier = Modifier.fillMaxSize()) {
         Column(modifier = Modifier.fillMaxSize()) {
@@ -346,7 +351,9 @@ fun InventoryScreen(
                                                         onPlus = {
                                                             val step = Constants.stepOfUnit(item.unit)
                                                             vm.adjustQty(item.id, step)
-                                                        }
+                                                        },
+                                                        countEnabled = countEntryEnabled && item.quantity.isFinite() && item.quantity >= 0.0,
+                                                        onCount = { vm.openPhysicalCount(item) }
                                                     )
                                                 }
                                             }
@@ -375,7 +382,9 @@ fun InventoryScreen(
                                                 onRestore = {
                                                     vm.restoreUsedUp(item.id, item.name, USED_UP_ADD_QUANTITY)
                                                 },
-                                                onDelete = { pendingUsedUpDelete = item }
+                                                onDelete = { pendingUsedUpDelete = item },
+                                                countEnabled = countEntryEnabled && item.quantity == 0.0,
+                                                onCount = { vm.openPhysicalCount(item) }
                                             )
                                         }
                                     }
@@ -420,7 +429,7 @@ fun InventoryScreen(
 
     // 归零删除确认
     val target = pendingDelete
-    if (target != null) {
+    if (target != null && countIdle) {
         val name = inventoryItemLabel(target)
         AlertDialog(
             onDismissRequest = { pendingDelete = null },
@@ -453,7 +462,7 @@ fun InventoryScreen(
         )
     }
 
-    pendingUsedUpDelete?.let { target ->
+    pendingUsedUpDelete?.takeIf { countIdle }?.let { target ->
         val live = state.usedUp.firstOrNull { it.id == target.id }
         val available = state.ownsVisibleRows && sameUsedUpDeleteTarget(target, live)
         val name = inventoryItemLabel(target)
@@ -492,7 +501,7 @@ fun InventoryScreen(
 
     // 进入应用时的已过期提醒
     val expired = state.expiredOnLaunch
-    if (expired.isNotEmpty()) {
+    if (expired.isNotEmpty() && countIdle) {
         AlertDialog(
             onDismissRequest = { vm.dismissExpiredDialog() },
             title = {
@@ -538,6 +547,14 @@ fun InventoryScreen(
             }
         )
     }
+    PhysicalCountDialog(
+        state = countDialog,
+        onEdit = vm::editPhysicalCount,
+        onConfirm = vm::confirmPhysicalCount,
+        onRecheck = vm::recheckPhysicalCount,
+        onRefresh = vm::refreshPhysicalCount,
+        onClose = vm::closePhysicalCount
+    )
 }
 
 private fun inventoryItemLabel(item: ItemWithCategory): String {
@@ -582,7 +599,9 @@ private fun ItemRowWithStepper(
     expiryAsOfMillis: Long,
     onOpen: () -> Unit,
     onMinus: (Double) -> Unit,
-    onPlus: () -> Unit
+    onPlus: () -> Unit,
+    countEnabled: Boolean,
+    onCount: () -> Unit
 ) {
     val isLow = item.lowThreshold > 0 && item.quantity <= item.lowThreshold
     val removal = planQuickStockRemoval(item.quantity, Constants.stepOfUnit(item.unit))
@@ -648,15 +667,15 @@ private fun ItemRowWithStepper(
             compactAmount = partialAmount != null
         )
 
-        Text(
-            fmtQty(item.quantity),
-            fontSize = 17.sp,
-            fontWeight = FontWeight.Medium,
-            color = if (isLow) MaterialTheme.colorScheme.error
-            else MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.width(46.dp),
-            textAlign = androidx.compose.ui.text.style.TextAlign.Center
+        Spacer(Modifier.width(4.dp))
+        CountQuantityButton(
+            item = item,
+            display = fmtQty(item.quantity),
+            enabled = countEnabled,
+            onClick = onCount,
+            tint = if (isLow) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
         )
+        Spacer(Modifier.width(4.dp))
 
         StepCircle(
             "＋",
@@ -670,6 +689,49 @@ private fun ItemRowWithStepper(
             fontSize = 11.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(start = 3.dp).width(24.dp)
+        )
+    }
+}
+
+/** Explicit count area, separate from relative minus/plus and existing restore/delete.
+ * At least 48dp actual target; visible label plus full accessible item/quantity. */
+@Composable
+private fun CountQuantityButton(
+    item: ItemWithCategory,
+    display: String,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    tint: Color
+) {
+    val target = inventoryItemLabel(item)
+    val recorded = "${fmtQty(item.quantity)} ${UnitNames.of(item.unit)}"
+    val accessible = if (enabled) I18n.s(
+        "实盘盘点：$target，账面数量 $recorded",
+        "Count physical stock: $target, recorded $recorded"
+    ) else I18n.s("实盘盘点暂不可用：$target", "Physical count unavailable: $target")
+    Column(
+        modifier = Modifier
+            .widthIn(min = 48.dp, max = 86.dp)
+            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(6.dp))
+            .testTag("physical-count.entry.${item.id}")
+            .semantics { contentDescription = accessible }
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .padding(horizontal = 2.dp, vertical = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Text(
+            display, fontSize = 17.sp, fontWeight = FontWeight.Medium,
+            color = tint,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            modifier = Modifier.clearAndSetSemantics {}
+        )
+        Text(
+            I18n.s("盘点", "Count"), fontSize = 11.sp,
+            color = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            modifier = Modifier.clearAndSetSemantics {}
         )
     }
 }
@@ -998,15 +1060,17 @@ private fun UsedUpHeader(
  * 「已用完」商品行。
  *
  * 与在库商品行的差别：
- *   - 数量固定显示 0，没有加减按钮（没有库存可加）
- *   - 用「恢复 / 删除」替代加减，这是这两个动作在这里唯一有意义的形式
+ *   - 数量显示 0，没有普通加减按钮；有效的零库存可显式实盘
+ *   - 「恢复 / 删除」仍保留原有行为，实盘不是普通入库，也不触发删除
  *   - 名称与底色都压暗，视觉上退到次级，不与在库商品抢注意力
  */
 @Composable
 private fun UsedUpRow(
     item: ItemWithCategory,
     onRestore: () -> Unit,
-    onDelete: () -> Unit
+    onDelete: () -> Unit,
+    countEnabled: Boolean,
+    onCount: () -> Unit
 ) {
     val spec = item.spec.trim()
     val target = if (spec.isEmpty()) item.name else "${item.name} ($spec)"
@@ -1043,13 +1107,11 @@ private fun UsedUpRow(
             CategoryPathLine(item)
         }
 
-        Text(
-            "0",
-            fontSize = 15.sp,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.width(32.dp),
-            textAlign = androidx.compose.ui.text.style.TextAlign.Center
+        CountQuantityButton(
+            item = item, display = "0", enabled = countEnabled,
+            onClick = onCount, tint = MaterialTheme.colorScheme.onSurfaceVariant
         )
+        Spacer(Modifier.width(4.dp))
 
         TextButton(
             onClick = onRestore,

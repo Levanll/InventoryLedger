@@ -21,6 +21,7 @@ import cn.levanll.inventory.domain.InboundResult
 import cn.levanll.inventory.domain.InventoryService
 import cn.levanll.inventory.domain.MonthItemRow
 import cn.levanll.inventory.domain.MonthOverview
+import cn.levanll.inventory.domain.PhysicalCountService
 import cn.levanll.inventory.domain.StatsService
 import cn.levanll.inventory.domain.UpdateChecker
 import cn.levanll.inventory.domain.UpdateDownloader
@@ -33,6 +34,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 
 internal sealed interface InboundSaveCompletion {
@@ -197,6 +199,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val inv = InventoryService(db)
     private val cls = ClassifyService(db)
     private val stats = StatsService(db)
+    private val physicalCountService = PhysicalCountService(db)
+    private val countController = PhysicalCountUiController(
+        scope = viewModelScope,
+        preview = { id -> withContext(Dispatchers.IO) { physicalCountService.preview(id) } },
+        apply = { expected, cents -> withContext(Dispatchers.IO) { physicalCountService.confirm(expected, cents) } },
+        refreshReadOnly = { ownsPhase -> refreshAfterPhysicalCount(ownsPhase) }
+    )
+    internal val physicalCountDialog = countController.state
     private val barcodeLookup = BarcodeLookupService(db)
     private val catSvc = CategoryService(db)
     private val updateChecker = UpdateChecker(app)
@@ -272,13 +282,22 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     // ==========================================================
 
     fun refreshInventory() {
+        val request = beginInventoryRefresh()
+        viewModelScope.launch { refreshInventoryRead(request) }
+    }
+
+    private fun beginInventoryRefresh(): InventoryRefreshGate.Request {
         val filter = _inventory.value
         val request = inventoryRefresh.begin(filter.keyword, filter.selectedCat)
         if (!filter.ownsVisibleRows && (!filter.loading || filter.filterLoadFailed)) {
             _inventory.value = filter.copy(loading = true, filterLoadFailed = false)
         }
-        viewModelScope.launch {
-            try {
+        return request
+    }
+
+    private suspend fun refreshInventoryRead(request: InventoryRefreshGate.Request, countRead: Boolean = false): Boolean {
+        var published = false
+        try {
                 val r = withContext(Dispatchers.IO) {
                     Quad(
                         inv.search(request.keyword, request.categoryId, 0),
@@ -292,6 +311,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     )
                 }
                 inventoryRefresh.publishIfCurrent(request) {
+                    published = true
                     // 关键：在赋值的那一刻重新读取最新状态，而不是用协程启动前的快照。
                     // 否则会覆盖掉并发写入的 expiredOnLaunch 等字段。
                     _inventory.value = _inventory.value.copy(
@@ -309,18 +329,23 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     )
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
+                if (countRead && viewModelScope.isActive) inventoryRefresh.publishIfCurrent(request) {
+                    _inventory.value = _inventory.value.copy(loading = false, filterLoadFailed = true)
+                }
                 throw e
             } catch (e: Exception) {
                 inventoryRefresh.publishIfCurrent(request) {
                     val current = _inventory.value
-                    if (current.ownsVisibleRows) {
+                    if (countRead) {
+                        _inventory.value = current.copy(loading = false, filterLoadFailed = true)
+                    } else if (current.ownsVisibleRows) {
                         _toast.value = I18n.s("读取失败：${e.message}", "Load failed: ${e.message}")
                     } else {
                         _inventory.value = current.copy(loading = false, filterLoadFailed = true)
                     }
                 }
             }
-        }
+        return published
     }
 
     private data class Quad(
@@ -395,6 +420,24 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun dismissExpiringBar() {
         _inventory.value = _inventory.value.copy(expiringCount = 0)
     }
+
+    /** The clicked row must belong to the current visible filter. The
+     * controller then reads an independent fresh transaction preview. */
+    internal fun openPhysicalCount(row: ItemWithCategory) {
+        val current = _inventory.value
+        if (!current.ownsVisibleRows || current.expiredOnLaunch.isNotEmpty()) return
+        val clicked = CountEntry.from(row)
+        val live = (current.items.asSequence() + current.usedUp.asSequence())
+            .filter { it.id == row.id }.take(2).toList()
+        if (live.size != 1 || CountEntry.from(live.single()) != clicked) return
+        countController.open(clicked)
+    }
+
+    internal fun editPhysicalCount(owner: Long, text: String) = countController.edit(owner, text)
+    internal fun confirmPhysicalCount(expected: CountDialogState.Ready) = countController.confirm(expected)
+    internal fun recheckPhysicalCount(expected: CountDialogState.Refused) = countController.recheck(expected)
+    internal fun refreshPhysicalCount(expected: CountDialogState) = countController.refresh(expected)
+    internal fun closePhysicalCount(owner: Long) = countController.close(owner)
 
     fun adjustQty(itemId: Long, delta: Double, onZero: (ItemWithCategory) -> Unit = {}) {
         val item = _inventory.value.items.firstOrNull { it.id == itemId } ?: return
@@ -1274,6 +1317,54 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _stats.value = _stats.value.copy(
             detailItemId = null, detailItemName = "", detailRows = emptyList(), showAllDetails = false
         )
+    }
+
+    // Count-only awaited reads. A committed correction remains committed if any
+    // cache refresh fails or is superseded. No count confirmation is called here.
+    private suspend fun refreshAfterPhysicalCount(ownsPhase: () -> Boolean): CountRefreshStatus {
+        // Capture intended Stats selection AND both generations before inventory
+        // suspends. Do not claim/clear that UI while reading, and never adopt a
+        // newer selection or detail request after the dialog detaches.
+        val s = _stats.value
+        val generation = statsOverviewGeneration
+        val detailGeneration = statsDetailGeneration
+        fun ownsStatsRefresh(): Boolean {
+            val current = _stats.value
+            return ownsPhase() && ownsStatsOverviewScope(generation, s, current) &&
+                statsDetailGeneration == detailGeneration &&
+                s.detailItemId == current.detailItemId && s.showAllDetails == current.showAllDetails &&
+                s.detailRows === current.detailRows
+        }
+        return refreshCountOwnedReads(
+            isCurrent = ::ownsStatsRefresh,
+            readInventory = { refreshInventoryRead(beginInventoryRefresh(), countRead = true) },
+            readStats = {
+                withContext(Dispatchers.IO) {
+                    val months = (listOf(YearMonth.now()) + stats.availableMonths()).distinct().sortedDescending()
+                    val overview = stats.overview(s.month)
+                    val rows = if (s.tab == StatsTab.INVENTORY) stats.monthlyInventory(s.month)
+                        else stats.monthlyConsumption(s.month)
+                    Triple(overview, rows, Pair(stats.outboundRecordCountMoM(s.month), months))
+                }
+            },
+            publishStats = { result ->
+                // The helper checks owner + scope immediately before this
+                // synchronous main-thread publication. Only now invalidate
+                // still-in-flight reads from the captured generation.
+                statsOverviewGeneration++
+                statsDetailGeneration++
+                _stats.value = _stats.value.copy(loading = false, overviewLoadFailed = false,
+                    overview = result.first, rows = result.second,
+                    outboundRecordMoMPercent = result.third.first, availableMonths = result.third.second,
+                    detailItemId = null, detailItemName = "", detailRows = emptyList(), showAllDetails = false)
+            },
+            onCurrentFailure = { showCountReadWarning() }
+        )
+    }
+
+    private fun showCountReadWarning() {
+        _toast.value = I18n.s("盘点后的库存或统计刷新未完成，请重新读取，不要直接重复提交。",
+            "Inventory or stats refresh after counting did not finish. Read again rather than resubmitting.")
     }
 
     private fun refreshStatsIfCurrentMonth() {
