@@ -126,7 +126,7 @@ data class InboundUiState(
     val openError: InboundOpenError? = null
 )
 
-enum class InboundOpenError { PRESET_UNAVAILABLE, READ_FAILED }
+enum class InboundOpenError { PRESET_UNAVAILABLE, READ_FAILED, BARCODE_REOPEN_REQUIRED }
 
 /** 月度统计页状态 */
 enum class StatsTab { INVENTORY, CONSUMPTION }
@@ -456,6 +456,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private var inboundManualCategoryGeneration = 0L
     private var inboundBarcodeLookupGeneration = 0L
     private var inboundScanAdoptionGeneration = 0L
+    private var inboundRenameOperation = 0L
 
     fun openInbound(presetItemId: Long? = null) {
         val generation = ++inboundFormGeneration
@@ -516,8 +517,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** 扫码入口：打开相机 */
     fun openScanner() {
         val s = _inbound.value
-        if (s.initializing || s.openError != null ||
-            (s.blockedConflictBarcodes.isNotEmpty() && s.saving)) return
+        if (s.initializing || s.openError != null || s.saving || s.nameConflict != null) return
         inboundNameLookupGeneration++
         _inbound.value = s.copy(showScanner = true, suggests = emptyList(), selectingSuggestion = false)
     }
@@ -538,6 +538,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val trimmed = code.trim()
         if (trimmed.isEmpty()) return
         val scanState = _inbound.value
+        if (scanState.initializing || scanState.openError != null || scanState.saving || scanState.nameConflict != null) return
         if (scanState.blockedConflictBarcodes.isNotEmpty()) {
             // Ignore delayed scanner delivery into a form that is no longer scanning.
             if (!scanState.showScanner || scanState.saving) return
@@ -702,6 +703,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      */
     fun inboundNameChanged(v: String) {
         val cur = _inbound.value
+        if (cur.initializing || cur.openError != null || cur.saving || cur.nameConflict != null) return
         if (cur.selectingSuggestion && cur.name == v) return
         val formGeneration = inboundFormGeneration
         val lookupGeneration = ++inboundNameLookupGeneration
@@ -750,34 +752,69 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** 冲突弹窗：沿用原名 */
-    fun resolveConflictKeepOld() {
-        val c = _inbound.value.nameConflict ?: return
-        _inbound.value = _inbound.value.copy(name = c.oldName, nameConflict = null)
+    /** Keep old and dismiss are both draft-only; the exact displayed conflict owns them. */
+    internal fun resolveConflictKeepOld(expected: BarcodeConflictState) {
+        val next = stageKeepOldBarcodeName(_inbound.value, expected) ?: return
+        inboundNameLookupGeneration++
+        inboundBarcodeLookupGeneration++
+        inboundScanAdoptionGeneration++
+        _inbound.value = next
     }
 
-    /** 冲突弹窗：改为新名称（该条码以后关联新名字，旧商品同步改名） */
-    fun resolveConflictUseNew() {
-        val c = _inbound.value.nameConflict ?: return
+    /** Explicit old-item rename; a later form never inherits this operation's result. */
+    internal fun resolveConflictUseNew(expected: BarcodeConflictState) {
+        val current = _inbound.value
+        if (!ownsBarcodeConflict(current, expected)) return
+        val formGeneration = inboundFormGeneration
+        val operation = ++inboundRenameOperation
+        inboundNameLookupGeneration++
+        inboundBarcodeLookupGeneration++
+        inboundScanAdoptionGeneration++
+        _inbound.value = current.copy(saving = true)
+
+        fun ownsOperation() = operation == inboundRenameOperation && formGeneration == inboundFormGeneration
+        fun requireReopen() {
+            if (ownsOperation()) {
+                _inbound.value = _inbound.value.copy(saving = false, openError = InboundOpenError.BARCODE_REOPEN_REQUIRED)
+            }
+        }
+
         viewModelScope.launch {
             try {
                 withContext(Dispatchers.IO) {
                     inv.renameItemAndMemo(
-                        itemId = c.oldItemId,
-                        newName = c.newName,
-                        barcode = c.barcode,
-                        categoryId = _inbound.value.categoryId
+                        itemId = expected.oldItemId,
+                        expectedOldName = expected.oldName,
+                        newName = expected.newName,
+                        barcode = expected.barcode
                     )
-                    // renameItemAndMemo 直接写 barcode_memo 表，不走 remember()，
-                    // 所以内存缓存不会被清。若本次会话早先扫过这个条码，缓存里
-                    // 还是旧名称，再扫一次会把旧名字填回表单。
-                    barcodeLookup.invalidate(c.barcode)
+                    barcodeLookup.invalidate(expected.barcode)
                 }
-                _inbound.value = _inbound.value.copy(name = c.newName, nameConflict = null)
+                if (ownsOperation()) {
+                    val live = _inbound.value
+                    if (live.saving && ownsBarcodeConflict(live, expected, allowSaving = true)) {
+                        _inbound.value = live.copy(name = expected.newName, nameConflict = null, saving = false)
+                    } else requireReopen()
+                }
+                // Explicitly authorized rename may commit after leaving the
+                // form; report the actual outcome, never modify the new form.
                 refreshInventory()
-                _toast.value = I18n.s("已改为「${c.newName}」", "Renamed to ${c.newName}")
-            } catch (e: Exception) {
-                _toast.value = I18n.s("改名失败：${e.message}", "Rename failed: ${e.message}")
+                _toast.value = I18n.s("已将原商品改名为「${expected.newName}」",
+                    "Renamed the original item to ${expected.newName}")
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                requireReopen()
+                throw e
+            } catch (e: AppException) {
+                requireReopen()
+                _toast.value = e.message
+            } catch (_: Exception) {
+                requireReopen()
+                _toast.value = I18n.s("无法确认改名结果，请返回库存重新查看原商品。",
+                    "Could not confirm the rename. Return to inventory and check the original item.")
+            } finally {
+                // No stuck busy state if a same-form operation exits
+                // unexpectedly; no mutation to another form/operation.
+                if (ownsOperation() && _inbound.value.saving) requireReopen()
             }
         }
     }
@@ -800,8 +837,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         "The original barcode stays with its item. Use a different barcode, or return to inventory and select the original item."
     )
 
-    fun dismissNameConflict() {
-        _inbound.value = _inbound.value.copy(nameConflict = null)
+    internal fun dismissNameConflict(expected: BarcodeConflictState) {
+        resolveConflictKeepOld(expected)
     }
 
     /** 退出追加模式；条码仍保留在旧商品，草稿不使用原条码。 */
@@ -942,9 +979,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     internal fun inboundSave(allowCreateSpec: Boolean, onSaved: (InboundSaveCompletion) -> Unit) {
         val s = _inbound.value
         if (s.initializing || s.openError != null) return
-        if (s.name.trim().isEmpty() || s.qty <= 0 || s.saving || s.selectingSuggestion) return
-        if (s.blockedConflictBarcodes.isNotEmpty() &&
-            (s.lookingUp || s.showScanner || s.nameConflict != null)) return
+        if (s.name.trim().isEmpty() || s.qty <= 0 || s.saving || s.selectingSuggestion ||
+            s.nameConflict != null) return
+        if (s.blockedConflictBarcodes.isNotEmpty() && (s.lookingUp || s.showScanner)) return
         if (blocksConflictBarcode(s, s.barcode)) {
             _toast.value = blockedBarcodeMessage()
             return

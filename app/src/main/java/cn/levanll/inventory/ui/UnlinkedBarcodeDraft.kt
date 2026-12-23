@@ -52,3 +52,19 @@ private fun unlinkDraft(current: InboundUiState, barcode: String): InboundUiStat
 
 internal fun blocksConflictBarcode(current: InboundUiState, barcode: String?): Boolean =
     barcode != null && barcode.trim() in current.blockedConflictBarcodes
+
+/** Only the exact currently displayed conflict can authorize a sibling action. */
+internal fun ownsBarcodeConflict(current: InboundUiState, expected: BarcodeConflictState,
+                                 allowSaving: Boolean = false): Boolean =
+    current.nameConflict === expected && current.existingItemId == expected.oldItemId &&
+        current.barcode == expected.barcode && current.name.trim() == expected.newName &&
+        expected.oldItemId > 0L && expected.barcode.isNotBlank() && expected.newName.isNotBlank() &&
+        !current.initializing && current.openError == null && (!current.saving || allowSaving) &&
+        !current.lookingUp && !current.showScanner && !current.selectingSuggestion
+
+internal fun stageKeepOldBarcodeName(current: InboundUiState, expected: BarcodeConflictState): InboundUiState? {
+    if (!ownsBarcodeConflict(current, expected)) return null
+    // Dismiss/keep old must restore the displayed original name. Dropping
+    // the dialog alone would let an unresolved draft save with a new name.
+    return current.copy(name = expected.oldName, nameConflict = null)
+}

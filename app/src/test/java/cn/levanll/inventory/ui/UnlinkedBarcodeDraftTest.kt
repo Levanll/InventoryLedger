@@ -151,4 +151,41 @@ class UnlinkedBarcodeDraftTest {
         assertEquals(original.spec, next.spec)
         assertEquals(original.qty, next.qty, 0.0)
     }
+
+    @Test fun keepOldAndDismissRestoreDisplayedOriginalNameRatherThanDropConflict() {
+        val c = conflict()
+        val original = state(c)
+        assertTrue(ownsBarcodeConflict(original, c))
+        val kept = requireNotNull(stageKeepOldBarcodeName(original, c))
+        assertEquals(original.copy(name = c.oldName, nameConflict = null), kept)
+        assertEquals(c.oldItemId, kept.existingItemId)
+        assertEquals(c.barcode, kept.barcode)
+        assertTrue(kept.blockedConflictBarcodes.isEmpty())
+    }
+
+    @Test fun staleConflictSiblingAndBusyOperationCannotResolveCurrentDialog() {
+        val c = conflict()
+        val later = c.copy()
+        val current = state(later)
+        assertEquals(c, later)
+        assertNotSame(c, later)
+        assertFalse(ownsBarcodeConflict(current, c))
+        assertNull(stageKeepOldBarcodeName(current, c))
+        for (other in listOf(
+            current.copy(existingItemId = 102L), current.copy(barcode = "OTHER"),
+            current.copy(name = "Other"), current.copy(initializing = true),
+            current.copy(openError = InboundOpenError.BARCODE_REOPEN_REQUIRED),
+            current.copy(lookingUp = true), current.copy(showScanner = true),
+            current.copy(selectingSuggestion = true)
+        )) {
+            assertFalse(ownsBarcodeConflict(other, later))
+            assertNull(stageKeepOldBarcodeName(other, later))
+        }
+        val busy = current.copy(saving = true)
+        assertFalse(ownsBarcodeConflict(busy, later))
+        assertNull(stageKeepOldBarcodeName(busy, later))
+        assertNull(stageUnlinkedBarcodeDraft(busy, later))
+        assertTrue(ownsBarcodeConflict(busy, later, allowSaving = true))
+        assertFalse(ownsBarcodeConflict(busy, c, allowSaving = true))
+    }
 }

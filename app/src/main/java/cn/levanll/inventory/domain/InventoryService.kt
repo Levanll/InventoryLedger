@@ -276,22 +276,37 @@ class InventoryService(private val db: AppDatabase) {
      */
     suspend fun renameItemAndMemo(
         itemId: Long,
+        expectedOldName: String,
         newName: String,
-        barcode: String,
-        categoryId: Long?
+        barcode: String
     ) {
+        val cleanName = newName.trim()
+        fun sourceChanged(): Nothing = throw AppException(
+            ErrCode.BARCODE_RENAME_SOURCE_CHANGED,
+            "原商品或条码归属已变化，未改名。请返回库存重新选择原商品。",
+            en = "The original item or barcode ownership changed. Nothing was renamed. Return to inventory and select the original item again."
+        )
+        if (itemId <= 0L || barcode.isBlank() || expectedOldName.isBlank() || cleanName.isBlank() ||
+            cleanName == expectedOldName) sourceChanged()
         db.withTransaction {
+            val item = itemDao.getById(itemId) ?: sourceChanged()
+            // Exact live raw ownership and displayed old name must still match
+            // before either the item or its memo changes. A duplicate owner,
+            // including zero/negative stock, is never picked or redirected.
+            val owners = itemDao.findActiveExactBarcodeOwnerIds(barcode)
+            if (item.barcode != barcode || item.name != expectedOldName ||
+                owners.size != 1 || owners.single() != itemId) sourceChanged()
             val now = System.currentTimeMillis()
-            val item = itemDao.getById(itemId) ?: return@withTransaction
-            itemDao.update(item.copy(name = newName, updatedAt = now))
+            itemDao.update(item.copy(name = cleanName, updatedAt = now))
 
             val memoDao = db.barcodeDao()
             if (memoDao.get(barcode) == null) {
                 memoDao.insert(
                     BarcodeMemoEntity(
                         barcode = barcode,
-                        name = newName,
-                        categoryId = categoryId,
+                        name = cleanName,
+                        spec = item.spec,
+                        categoryId = item.categoryId,
                         hitCount = 1,
                         source = "local",
                         updatedAt = now
@@ -300,10 +315,10 @@ class InventoryService(private val db: AppDatabase) {
             } else {
                 memoDao.update(
                     barcode = barcode,
-                    name = newName,
+                    name = cleanName,
                     brand = null,
-                    spec = null,
-                    categoryId = categoryId,
+                    spec = item.spec,
+                    categoryId = item.categoryId,
                     source = "local",
                     now = now
                 )

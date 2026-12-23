@@ -94,6 +94,10 @@ internal fun InboundScreen(
             InboundOpenError.PRESET_UNAVAILABLE -> I18n.s(
                 "这个商品已不可用。请返回后重新选择。", "This item is no longer available. Go back and select it again."
             )
+            InboundOpenError.BARCODE_REOPEN_REQUIRED -> I18n.s(
+                "原商品状态需要重新确认。请返回库存，重新选择原商品。",
+                "The original item needs to be checked again. Return to inventory and select it again."
+            )
             InboundOpenError.READ_FAILED -> I18n.s(
                 "无法打开入库表单。请返回后重试。", "Could not open stock entry. Go back and try again."
             )
@@ -155,7 +159,7 @@ internal fun InboundScreen(
                 )
                 val valid = s.name.trim().isNotEmpty() && s.qty > 0 && !s.saving && !s.selectingSuggestion &&
                     thresholdValid && !productionDateMissing && !shelfLifeInvalid &&
-                    (s.blockedConflictBarcodes.isEmpty() || (!s.lookingUp && s.nameConflict == null))
+                    s.nameConflict == null && (s.blockedConflictBarcodes.isEmpty() || !s.lookingUp)
                 Box(
                     modifier = Modifier
                         .height(48.dp)
@@ -876,7 +880,8 @@ internal fun InboundScreen(
         val conflict = s.nameConflict
         if (conflict != null) {
             AlertDialog(
-                onDismissRequest = { vm.dismissNameConflict() },
+                onDismissRequest = { vm.dismissNameConflict(conflict) },
+                properties = DialogProperties(dismissOnBackPress = !s.saving, dismissOnClickOutside = !s.saving),
                 title = { Text(I18n.s("该条码已有记录", "This barcode already exists"), fontSize = 16.sp, fontWeight = FontWeight.Medium) },
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -905,7 +910,8 @@ internal fun InboundScreen(
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         TextButton(
-                            onClick = { vm.resolveConflictUseNew() },
+                            onClick = { vm.resolveConflictUseNew(conflict) },
+                            enabled = ownsBarcodeConflict(s, conflict),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Text(
@@ -915,12 +921,14 @@ internal fun InboundScreen(
                         }
                         TextButton(
                             onClick = { vm.resolveConflictAsNewItem(conflict) },
+                            enabled = ownsBarcodeConflict(s, conflict),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Text(I18n.s("新建另一件商品（不转移条码）", "Create different item (keep old barcode)"), color = MaterialTheme.colorScheme.primary)
                         }
                         TextButton(
-                            onClick = { vm.resolveConflictKeepOld() },
+                            onClick = { vm.resolveConflictKeepOld(conflict) },
+                            enabled = ownsBarcodeConflict(s, conflict),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Text(I18n.s("沿用原名", "Keep the old name"), color = MaterialTheme.colorScheme.onSurfaceVariant)
