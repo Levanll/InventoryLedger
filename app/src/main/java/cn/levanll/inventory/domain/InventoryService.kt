@@ -425,6 +425,12 @@ class InventoryService(private val db: AppDatabase) {
                     en = "This record was already reverted or does not exist"
                 )
 
+            if (rec.type == RecType.ADJUST && rec.reason == PhysicalCountAudit.REASON) throw AppException(
+                ErrCode.INVALID_ARG,
+                "实盘调整不能使用普通出入库撤销，请重新盘点。",
+                en = "A physical count correction cannot use normal movement undo. Count the item again."
+            )
+
             val cur = itemDao.getById(rec.itemId)
                 ?: throw AppException(
                     ErrCode.ITEM_NOT_FOUND,
