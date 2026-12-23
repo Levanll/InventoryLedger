@@ -38,6 +38,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -70,14 +71,17 @@ import java.util.Locale
  * 都支持下钻到单商品流水。
  */
 @Composable
-fun StatsScreen(vm: MainViewModel) {
+fun StatsScreen(vm: MainViewModel, canChooseExportDestination: Boolean,
+                onChooseExportDestination: () -> Unit) {
     val s by vm.statsState.collectAsState()
     var showMonthPicker by remember { mutableStateOf(false) }
     var showCatManage by remember { mutableStateOf(false) }
-    var showSettings by remember { mutableStateOf(false) }
+    var showSettings by rememberSaveable { mutableStateOf(false) }
 
     if (showSettings) {
-        SettingsScreen(vm = vm, onClose = { showSettings = false })
+        SettingsScreen(vm = vm, onClose = { showSettings = false },
+            canChooseExportDestination = canChooseExportDestination,
+            onChooseExportDestination = onChooseExportDestination)
         return
     }
 

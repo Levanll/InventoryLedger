@@ -253,7 +253,7 @@ Notable spots:
 | No commercial barcode database | Those services require paid API keys | Roughly 60–70% coverage, not 100% |
 | Single location only | Designed for personal / household / small-shop use | Split into separate items if you keep stock in multiple places |
 | No system notifications | Needs notification permission; the interruption isn't worth it for personal use | Expiry reminders appear when you open the app |
-| No cloud sync, no export | Privacy first, plus avoiding backend cost | Switching phones means re-entering data |
+| No cloud sync or restore | Privacy first, plus avoiding backend cost | No supported restore; expect to re-enter data when switching phones |
 
 ---
 
@@ -279,11 +279,15 @@ Notable spots:
 
 ---
 
+## Development branch: export inventory snapshot (not in public v1.4.0)
+
+The development branch lets you explicitly prepare a complete six-table logical JSON snapshot from Stats → ⋯ → Settings, then select a destination in the system file picker. It contains private inventory, history, notes and barcodes, and is not encrypted by the app. Your chosen provider may upload it to cloud storage; save only to a trusted place. The app writes only after you choose a valid system document URI and reports verified success only when readback bytes match. Creation, cancellation, interrupted writing or process loss may leave an empty or incomplete document; trust only verified success. The app never deletes it automatically. Export relies on a trusted, compliant provider: the empty-document precheck cannot prevent concurrent provider mutation, and matching readback observes bytes at that moment, not durable storage. The app cannot restore from a snapshot yet. Do not rely on it for phone migration or as a restorable backup.
+
 ## Privacy
 
 | Question | Answer |
 |---|---|
-| Does it upload my data? | **No.** No account, no sync, no analytics. Everything is in a local Room database. If update checks are enabled, the app requests the latest version number from GitHub once per launch; that request carries no inventory or personal data |
+| Does it upload my data? | The inventory database is local, with no account, app-run cloud sync or analytics. Explicit export in the development branch creates a separate plaintext document; the chosen provider may upload it, so export is not universally offline. Everything is in a local Room database. If update checks are enabled, the app requests the latest version number from GitHub once per launch; that request carries no inventory or personal data |
 | Does it use the network? | For barcode lookup against `openfoodfacts.org` and `go-upc.com`, sending **the barcode alone**; and for optional update checks against the `api.github.com` version endpoint |
 | Can I use it fully offline? | Yes. Everything except barcode lookup and update checks works without a network |
 | What permissions? | Camera (scanning), network (lookup and update checks), and install apps (in-app updates only). **No storage, contacts, location or notification permissions** |

@@ -20,6 +20,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -32,11 +34,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import cn.levanll.inventory.i18n.I18n
 import cn.levanll.inventory.i18n.Lang
+import cn.levanll.inventory.domain.recovery.ExportPhase
+import cn.levanll.inventory.domain.recovery.ExportSnapshotState
 
 /**
  * 设置面板。
@@ -47,9 +52,12 @@ import cn.levanll.inventory.i18n.Lang
 @Composable
 fun SettingsScreen(
     vm: MainViewModel,
-    onClose: () -> Unit
+    onClose: () -> Unit,
+    canChooseExportDestination: Boolean,
+    onChooseExportDestination: () -> Unit
 ) {
     val st by vm.settings.collectAsState()
+    val exportState by vm.exportSnapshotState.collectAsState()
 
     Column(
         modifier = Modifier
@@ -219,6 +227,16 @@ fun SettingsScreen(
 
             Spacer(Modifier.height(20.dp))
 
+            ExportSnapshotCard(
+                state = exportState,
+                canChoose = canChooseExportDestination,
+                onPrepare = vm::prepareExportSnapshot,
+                onDiscard = vm::discardExportSnapshot,
+                onChoose = onChooseExportDestination
+            )
+
+            Spacer(Modifier.height(20.dp))
+
             // ---- 隐私说明（简短，避免占太多空间）----
             Text(
                 I18n.s(
@@ -234,9 +252,9 @@ fun SettingsScreen(
 
             Text(
                 I18n.s(
-                    "库存数据保存在此设备上。应用内不提供备份、导出或恢复功能。" +
+                    "库存数据保存在此设备上。可主动导出逻辑快照，但应用尚不支持从文件恢复。" +
                         "清除应用数据、卸载或更换手机时，请不要假定数据会保留。",
-                    "Inventory data is stored on this device. The app does not offer backup, export, or restore. " +
+                    "Inventory data is stored on this device. You can explicitly export a logical snapshot, but the app cannot restore from a file yet. " +
                         "Do not assume your data will be kept if you clear app data, uninstall the app, or switch phones."
                 ),
                 fontSize = 12.sp,
@@ -245,6 +263,82 @@ fun SettingsScreen(
             )
 
             Spacer(Modifier.height(32.dp))
+        }
+    }
+}
+
+/** No background or automatic export: every document write follows a picker result. */
+@Composable
+private fun ExportSnapshotCard(
+    state: ExportSnapshotState,
+    canChoose: Boolean,
+    onPrepare: () -> Unit,
+    onDiscard: () -> Unit,
+    onChoose: () -> Unit
+) {
+    SectionCard {
+        Column(Modifier.fillMaxWidth().padding(14.dp)) {
+            Text(I18n.s("导出库存快照", "Export inventory snapshot"),
+                fontSize = 15.sp, fontWeight = FontWeight.Medium)
+            Spacer(Modifier.height(8.dp))
+            Text(I18n.s(
+                "快照为未加密 JSON，包含库存、历史流水、备注和条码等私密信息。" +
+                    "所选文件服务可能同步到云端；请只保存到可信位置。当前应用不能从快照恢复数据。" +
+                    "系统创建文件、写入中断或进程退出可能留下空文件或不完整文件；只信任核验成功的结果，应用不会自动删除。",
+                "This unencrypted JSON snapshot contains private inventory, history, notes and barcodes. " +
+                    "Your chosen file provider may sync it to the cloud; save only to a trusted location. " +
+                    "The app cannot restore from this snapshot yet. Creation, interrupted writing or process loss may leave an empty or incomplete " +
+                    "file. Trust only verified success; the app never deletes it automatically."
+            ), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.height(8.dp))
+            val message = when (state.phase) {
+                ExportPhase.IDLE -> null
+                ExportPhase.PREPARING -> I18n.s("正在准备本地快照…", "Preparing local snapshot…")
+                ExportPhase.READY -> I18n.s(
+                    "已准备 ${state.bytes} 字节；尚未写入文件。", "${state.bytes} bytes ready; no file written.")
+                ExportPhase.PICKER -> I18n.s("请选择保存位置，或取消。", "Choose a destination or cancel.")
+                ExportPhase.WRITING -> I18n.s("正在写入并读回核验，请保持应用打开…", "Writing and verifying; keep the app open…")
+                ExportPhase.VERIFIED -> I18n.s(
+                    "快照已导出，读回时内容一致；这不是持久保存保证。尚不支持恢复。", "Snapshot exported; readback matched. This does not guarantee durable storage. Restore is not supported yet.")
+                ExportPhase.CANCELLED -> I18n.s(
+                    "本次已取消，应用未写入快照。文件选择器可能留下空文件；请勿依赖未核验文件。", "Cancelled; the app did not write a snapshot. The picker may leave an empty file; do not rely on unverified files.")
+                ExportPhase.PREPARE_FAILED -> I18n.s(
+                    "无法准备完整快照，未创建或写入文件。", "Could not prepare a complete snapshot; no file created or written.")
+                ExportPhase.PICKER_FAILED -> I18n.s(
+                    "无法完成文件选择，已丢弃待导出数据。", "Could not complete file selection; the draft was discarded.")
+                ExportPhase.REFUSED -> I18n.s(
+                    "保存位置不是有效系统文档、不可读或非空，未尝试写入。请检查文件后重试。", "Destination is not a valid system document, is unreadable or nonempty; no write attempted. Check it before retrying.")
+                ExportPhase.UNVERIFIED -> I18n.s(
+                    "无法核验导出结果；文件可能不完整。请勿依赖该文件，必要时手动删除后重试。", "Export could not be verified; the file may be incomplete. Do not rely on it; remove it manually if needed and retry.")
+            }
+            if (message != null) {
+                Text(message, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.testTag("recovery.export.status"))
+                Spacer(Modifier.height(8.dp))
+            }
+            when (state.phase) {
+                ExportPhase.PREPARING -> OutlinedButton(onClick = onDiscard,
+                    modifier = Modifier.testTag("recovery.export.discard")) {
+                    Text(I18n.s("取消准备", "Cancel preparation"))
+                }
+                ExportPhase.READY -> {
+                    Button(onClick = onChoose, enabled = canChoose,
+                        modifier = Modifier.testTag("recovery.export.choose")) {
+                        Text(I18n.s("选择保存位置", "Choose destination"))
+                    }
+                    if (!canChoose) {
+                        Text(I18n.s("另一个文件选择器仍未结束，请先返回或取消。如果选择器已中断，请关闭此应用任务后重新打开。", "Another document picker is pending; return or cancel it first. If interrupted, close this app task and reopen it."),
+                            fontSize = 12.sp)
+                    }
+                    OutlinedButton(onClick = onDiscard, modifier = Modifier.testTag("recovery.export.discard")) {
+                        Text(I18n.s("丢弃快照", "Discard snapshot"))
+                    }
+                }
+                ExportPhase.PICKER, ExportPhase.WRITING -> Unit
+                else -> Button(onClick = onPrepare, modifier = Modifier.testTag("recovery.export.prepare")) {
+                    Text(I18n.s("准备导出快照", "Prepare snapshot"))
+                }
+            }
         }
     }
 }

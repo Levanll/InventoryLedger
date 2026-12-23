@@ -1,5 +1,8 @@
 package cn.levanll.inventory.ui
 
+import androidx.activity.compose.LocalActivityResultRegistryOwner
+import androidx.activity.result.ActivityResultLauncher
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -21,20 +24,22 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import cn.levanll.inventory.i18n.I18n
+import cn.levanll.inventory.domain.recovery.ExportPickerTicket
 import kotlinx.coroutines.launch
 
 /**
@@ -45,8 +50,55 @@ import kotlinx.coroutines.launch
  */
 @Composable
 fun MainScreen(vm: MainViewModel) {
-    var currentTab by remember { mutableIntStateOf(0) }
+    var currentTab by rememberSaveable { mutableStateOf(0) }
     var showInbound by remember { mutableStateOf(false) }
+
+    // Root registration survives Settings composition changes. Each explicit
+    // request uses a distinct registry key; saved metadata never includes bytes.
+    var savedExportTicket by rememberSaveable { mutableStateOf<String?>(null) }
+    val exportTicket = ExportPickerTicket.restore(savedExportTicket)
+    val exportRegistry = LocalActivityResultRegistryOwner.current?.activityResultRegistry
+    if (exportTicket != null && exportRegistry != null) {
+        val owner = exportTicket.owner
+        DisposableEffect(exportRegistry, owner) {
+            var launcher: ActivityResultLauncher<String>? = null
+            try {
+                val registered = exportRegistry.register(
+                    exportTicket.registryKey, ActivityResultContracts.CreateDocument("application/json")
+                ) { uri ->
+                    // Immutable owner captured by this request's callback.
+                    // A duplicate/delayed A result cannot be attributed to B.
+                    savedExportTicket = ExportPickerTicket.complete(savedExportTicket, owner)
+                    vm.acceptExportDestination(owner, uri)
+                }
+                launcher = registered
+                // register() may already have delivered a pending result.
+                val current = ExportPickerTicket.restore(savedExportTicket)
+                if (current?.owner == owner && !current.issued) {
+                    if (vm.ownsExportPicker(owner)) {
+                        savedExportTicket = current.copy(issued = true).save()
+                        registered.launch("InventoryLedger-snapshot-${owner.take(8)}.json")
+                    } else {
+                        // Process loss before launch: no draft, no new document.
+                        savedExportTicket = ExportPickerTicket.complete(savedExportTicket, owner)
+                    }
+                }
+            } catch (_: Exception) {
+                savedExportTicket = ExportPickerTicket.complete(savedExportTicket, owner)
+                vm.exportPickerFailed(owner)
+            }
+            onDispose { launcher?.unregister() }
+        }
+    }
+    fun chooseExportDestination() {
+        if (ExportPickerTicket.restore(savedExportTicket) != null) return
+        val owner = vm.beginExportPicker() ?: return
+        if (exportRegistry == null) {
+            vm.exportPickerFailed(owner)
+            return
+        }
+        savedExportTicket = ExportPickerTicket(owner).save()
+    }
 
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -92,7 +144,8 @@ fun MainScreen(vm: MainViewModel) {
                     LaunchedEffect(currentTab) {
                         if (currentTab == 1) vm.refreshStats()
                     }
-                    StatsScreen(vm = vm)
+                    StatsScreen(vm = vm, canChooseExportDestination = exportTicket == null,
+                        onChooseExportDestination = ::chooseExportDestination)
                 }
             }
         }
