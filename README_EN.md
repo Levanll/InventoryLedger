@@ -2,6 +2,8 @@
 
 **Lightweight offline inventory for Android — barcode scan · expiry tracking · 3-level categories**
 
+> **Development branch: InventoryLedger Next (not yet released).** The candidate application ID is `cn.levanll.inventory.next`, designed for parallel installation with the public legacy edition `cn.levanll.inventory`, using independent private data and settings. It does not overwrite, read or automatically migrate the old edition's data. Keep your old app and data. The Next update channel is not configured and makes no legacy update requests; the legacy v1.4.0 download links below remain unchanged. No legacy data migration or restore is currently supported.
+
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Kotlin](https://img.shields.io/badge/Kotlin-1.9.24-7F52FF?style=flat-square&logo=kotlin)](https://kotlinlang.org/)
 [![Compose](https://img.shields.io/badge/Compose-BOM%202024.06-4285F4?style=flat-square&logo=jetpackcompose)](https://developer.android.com/jetpack/compose)
@@ -287,7 +289,7 @@ Notable spots:
 | Does it use the network? | For barcode lookup against `openfoodfacts.org` and `go-upc.com`, sending **the barcode alone**; and for optional update checks against the `api.github.com` version endpoint |
 | Can I use it fully offline? | Yes. Everything except barcode lookup and update checks works without a network |
 | What permissions? | Camera (scanning), network (lookup and update checks), and install apps (in-app updates only). **No storage, contacts, location or notification permissions** |
-| Where is the data? | `/data/data/cn.levanll.inventory/databases/inventory.db` |
+| Where is the data? | The public legacy edition uses `/data/data/cn.levanll.inventory/databases/inventory.db`; the development Next edition uses the separate private app directory for `cn.levanll.inventory.next` and does not read the old database |
 | How do I delete everything? | Uninstall the app; Android removes the private directory |
 
 ---

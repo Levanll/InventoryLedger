@@ -45,9 +45,17 @@ class UpdateDownloader(private val context: Context) {
         private const val SPACE_FACTOR = 2
     }
 
+    private fun requireNextChannel() {
+        if (!NextUpdateChannel.available) throw AppException(
+            ErrCode.INVALID_ARG,
+            "Next 更新渠道尚未配置。",
+            en = "The Next update channel is not configured yet."
+        )
+    }
+
     private fun dir(): File = File(context.cacheDir, DIR).apply { if (!exists()) mkdirs() }
 
-    fun apkFile(): File = File(dir(), APK)
+    private fun apkFile(): File = File(dir(), APK)
 
     /**
      * 下载 APK。
@@ -62,6 +70,8 @@ class UpdateDownloader(private val context: Context) {
         expectedSize: Long,
         onProgress: (Int, Long, Long) -> Unit
     ): File = withContext(Dispatchers.IO) {
+        // No URLs, files, or network operations while the Next channel is unconfigured.
+        requireNextChannel()
         val target = apkFile()
         val tmp = File(dir(), TMP)
         tmp.delete()   // 清掉上次中断的残留
@@ -138,6 +148,7 @@ class UpdateDownloader(private val context: Context) {
 
     /** 校验安装包的应用身份、升级方向和既有签名约束。 */
     fun verifyUpdate(apk: File): Boolean {
+        if (!NextUpdateChannel.available) return false
         return try {
             val pm = context.packageManager
             val expectedPackage = context.packageName
@@ -172,7 +183,7 @@ class UpdateDownloader(private val context: Context) {
 
     /** Android 8+ 是否已允许本应用安装 APK */
     fun canInstall(): Boolean =
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        NextUpdateChannel.available && if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             context.packageManager.canRequestPackageInstalls()
         } else {
             true
@@ -180,7 +191,7 @@ class UpdateDownloader(private val context: Context) {
 
     /** 跳到「安装未知应用」授权页。用户回来后需要重新点一次安装 */
     fun openInstallPermissionSettings() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        if (!NextUpdateChannel.available || Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         try {
             context.startActivity(
                 Intent(
@@ -195,6 +206,7 @@ class UpdateDownloader(private val context: Context) {
 
     /** 唤起系统安装器 */
     fun install(apk: File) {
+        requireNextChannel()
         val uri = FileProvider.getUriForFile(
             context,
             "${context.packageName}.fileprovider",
@@ -219,6 +231,7 @@ class UpdateDownloader(private val context: Context) {
      * 避免路径拼接出错删到别处。
      */
     fun cleanupStale() {
+        if (!NextUpdateChannel.available) return
         try {
             val d = File(context.cacheDir, DIR)
             if (!d.exists() || !d.isDirectory) return
@@ -235,6 +248,7 @@ class UpdateDownloader(private val context: Context) {
 
     /** 取消 / 失败后立即清掉半截文件 */
     fun discard() {
+        if (!NextUpdateChannel.available) return
         File(dir(), TMP).delete()
     }
 

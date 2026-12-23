@@ -2,6 +2,8 @@
 
 **轻量本地库存管理 · 扫码识别 · 保质期追踪 · 三级分类 ｜ Lightweight offline inventory for Android**
 
+> **开发主线：InventoryLedger Next（尚未发布）**。候选新包名为 `cn.levanll.inventory.next`，设计为与公开旧版 `cn.levanll.inventory` 并行安装，使用独立的私有数据库和设置；不会覆盖、读取或自动迁移旧版数据。请保留旧版及其数据。目前 Next 更新渠道尚未配置，不会请求旧版更新；下方旧版 v1.4.0 的下载链接保持不变。当前没有从旧版迁移或恢复数据的功能。
+
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Kotlin](https://img.shields.io/badge/Kotlin-1.9.24-7F52FF?style=flat-square&logo=kotlin)](https://kotlinlang.org/)
 [![Compose](https://img.shields.io/badge/Compose-BOM%202024.06-4285F4?style=flat-square&logo=jetpackcompose)](https://developer.android.com/jetpack/compose)
@@ -298,7 +300,7 @@ InventoryLedger/
 | 会联网吗？ | 扫码查商品信息时请求 `openfoodfacts.org` 与 `go-upc.com`，**只传条码本身**；另有可关闭的启动更新检查，请求 `api.github.com` 的版本号 |
 | 可以完全离线用吗？ | 可以。断网后除「扫码查商品信息」与「检查更新」外所有功能正常 |
 | 权限有哪些？ | 相机（仅扫码）、网络（条码查询与更新检查）、安装应用（仅应用内更新时）。**没有存储、通讯录、定位、通知权限** |
-| 数据在哪？ | 应用私有目录 `/data/data/cn.levanll.inventory/databases/inventory.db` |
+| 数据在哪？ | 公开旧版的私有数据库是 `/data/data/cn.levanll.inventory/databases/inventory.db`；开发主线 Next 使用 `cn.levanll.inventory.next` 的独立应用私有目录，不读取旧版数据库 |
 | 怎么彻底删除？ | 卸载应用即可，系统会一并清除私有目录 |
 
 ---

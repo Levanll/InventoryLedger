@@ -22,7 +22,8 @@ android {
     compileSdk = 34
 
     defaultConfig {
-        applicationId = "cn.levanll.inventory"
+        // Independent Next edition; never install over the legacy package.
+        applicationId = "cn.levanll.inventory.next"
         minSdk = 24
         targetSdk = 34
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"

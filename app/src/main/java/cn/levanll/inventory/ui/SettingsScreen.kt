@@ -107,9 +107,12 @@ fun SettingsScreen(
                         )
                         Spacer(Modifier.height(3.dp))
                         Text(
-                            I18n.s(
-                                "启动时向 GitHub 查询版本号，可随时关闭",
-                                "Asks GitHub for the latest version on launch; can be turned off"
+                            if (st.updateChannelAvailable) I18n.s(
+                                "检查已配置的 Next 更新渠道，可随时关闭",
+                                "Checks the configured Next update channel; can be turned off"
+                            ) else I18n.s(
+                                "Next 更新渠道尚未配置；不会发送更新请求。",
+                                "The Next update channel is not configured yet; no update requests are sent."
                             ),
                             fontSize = 12.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -117,7 +120,8 @@ fun SettingsScreen(
                     }
                     Spacer(Modifier.width(12.dp))
                     Switch(
-                        checked = st.updateCheckEnabled == true,
+                        checked = st.updateChannelAvailable && st.updateCheckEnabled == true,
+                        enabled = st.updateChannelAvailable,
                         onCheckedChange = { vm.setUpdateCheckEnabled(it) }
                     )
                 }
@@ -130,7 +134,7 @@ fun SettingsScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable(enabled = st.updateCheckEnabled == true) {
+                        .clickable(enabled = st.updateChannelAvailable && st.updateCheckEnabled == true) {
                             vm.checkForUpdateManually()
                         }
                         .padding(horizontal = 14.dp, vertical = 14.dp),
@@ -138,11 +142,11 @@ fun SettingsScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            I18n.s("版本", "Version"),
+                            I18n.s("Next 版本", "Next version"),
                             fontSize = 15.sp,
                             color = MaterialTheme.colorScheme.onSurface
                         )
-                        if (st.updateCheckEnabled == true) {
+                        if (st.updateChannelAvailable && st.updateCheckEnabled == true) {
                             Text(
                                 if (st.checking) I18n.s("正在检查更新…", "Checking for updates…")
                                 else I18n.s("点按检查更新", "Tap to check for updates"),
@@ -162,7 +166,7 @@ fun SettingsScreen(
                     }
 
                     // 有新版时显式标出，用户不用点进去才知道
-                    val hasNew = st.newVersion != null
+                    val hasNew = st.updateChannelAvailable && st.newVersion != null
                     Text(
                         buildString {
                             append("v${st.currentVersion}")
@@ -222,8 +226,8 @@ fun SettingsScreen(
             // ---- 隐私说明（简短，避免占太多空间）----
             Text(
                 I18n.s(
-                    "更新检查只发送一个版本查询请求，不含任何库存或个人信息。",
-                    "Update checks send a single version query and contain no inventory or personal data."
+                    "Next 更新查询只访问已配置的独立渠道，不发送库存数据；渠道未配置时不联网检查更新。",
+                    "Next update checks use only its configured independent channel and send no inventory data. No update requests are sent while the channel is unconfigured."
                 ),
                 fontSize = 11.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -234,10 +238,10 @@ fun SettingsScreen(
 
             Text(
                 I18n.s(
-                    "库存数据保存在此设备上。应用内不提供备份、导出或恢复功能。" +
-                        "清除应用数据、卸载或更换手机时，请不要假定数据会保留。",
-                    "Inventory data is stored on this device. The app does not offer backup, export, or restore. " +
-                        "Do not assume your data will be kept if you clear app data, uninstall the app, or switch phones."
+                    "这是库存盘点 Next（cn.levanll.inventory.next），与旧版独立安装、独立保存数据。旧版不会被覆盖，Next 不会读取或迁移旧版数据。" +
+                        "当前不支持备份、导出或恢复。清除 Next 数据、卸载 Next 或更换手机时，请不要假定 Next 数据会保留。",
+                    "This is InventoryLedger Next (cn.levanll.inventory.next), installed separately with its own data. It does not overwrite the old edition, read its data, or migrate it. " +
+                        "Backup, export and restore are not supported currently. Do not assume Next data will be kept if you clear Next app data, uninstall Next, or switch phones."
                 ),
                 fontSize = 12.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
