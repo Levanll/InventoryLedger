@@ -61,7 +61,8 @@ internal data class CountItemSnapshot(
     val expiryEnabled: Boolean, val createdAt: Long, val updatedAt: Long,
     // Bounded raw identity of the displayed fields plus category/expiry/barcode.
     // No barcode, note or photo is exposed to the future count dialog.
-    val metadataDigest: String
+    val metadataDigest: String,
+    val categoryId: Long? = null, val expiryAt: Long? = null
 )
 
 internal data class CountLedgerSnapshot(
@@ -232,7 +233,8 @@ internal class PhysicalCountService(
             digest.optionalLong(category); digest.long(expiry)
             digest.optionalLong(production); digest.optionalLong(days); digest.long(created)
             CountItemSnapshot(rowId, name.decoded, spec.decoded, unit.decoded, cents, quantity,
-                expiry == 1L, created, updated, digest.finish())
+                expiry == 1L, created, updated, digest.finish(), category,
+                if (expiry == 1L) production!! + days!! * 86_400_000L else null)
         }
 
     // Existing Room v4 index (item_id, created_at), with INTEGER rowid as

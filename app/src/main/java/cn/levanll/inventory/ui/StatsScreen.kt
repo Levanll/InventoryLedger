@@ -56,6 +56,8 @@ import cn.levanll.inventory.i18n.UnitNames
 import cn.levanll.inventory.i18n.Lang
 import cn.levanll.inventory.domain.DetailRow
 import cn.levanll.inventory.domain.MonthItemRow
+import cn.levanll.inventory.domain.PhysicalCountAudit
+import cn.levanll.inventory.domain.RecType
 import cn.levanll.inventory.domain.YearMonth
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -392,10 +394,11 @@ private fun monthItemTitle(row: MonthItemRow): String {
 
 @Composable
 private fun MonthRow(r: MonthItemRow, tab: StatsTab, onClick: () -> Unit) {
+    val showAdjustments = tab == StatsTab.INVENTORY && r.adjustCount > 0
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(70.dp)
+            .then(if (showAdjustments) Modifier.heightIn(min = 90.dp) else Modifier.height(70.dp))
             .clip(RoundedCornerShape(12.dp))
             .background(MaterialTheme.colorScheme.surface)
             .clickable { onClick() }
@@ -422,6 +425,14 @@ private fun MonthRow(r: MonthItemRow, tab: StatsTab, onClick: () -> Unit) {
                     fontSize = 12.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                if (showAdjustments) {
+                    val net = (if (r.adjustQty > 0) "+" else "") + fmtQty(r.adjustQty)
+                    val records = r.adjustCount
+                    val adjustmentUnit = UnitNames.of(r.unit)
+                    Text(I18n.s("净调整 $net $adjustmentUnit · $records 笔",
+                        "Net adjustments $net $adjustmentUnit · ${records} ${if (records == 1) "record" else "records"}"),
+                        fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             } else {
                 Text(
                     I18n.s("出库笔数：${r.recordCount}", "Outbound records: ${r.recordCount}"),
@@ -565,10 +576,11 @@ private fun DetailScreen(
 
 @Composable
 private fun DetailRowItem(d: DetailRow) {
+    val isPhysicalCount = d.type == RecType.ADJUST && d.reason == PhysicalCountAudit.REASON
     val typeText = when (d.type) {
         "IN" -> I18n.s("入库", "Add Stock")
         "OUT" -> I18n.s("出库", "Remove")
-        "ADJUST" -> I18n.s("调整", "Adjust")
+        "ADJUST" -> if (isPhysicalCount) I18n.s("实盘调整", "Count correction") else I18n.s("调整", "Adjust")
         else -> d.type
     }
     val tint = when (d.type) {
@@ -614,6 +626,12 @@ private fun DetailRowItem(d: DetailRow) {
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
+            if (isPhysicalCount) {
+                Text(
+                    "${fmtQty(d.beforeQty)} → ${fmtQty(d.afterQty)} ${UnitNames.of(d.unit)}",
+                    fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
         }
         Column(horizontalAlignment = Alignment.End) {
             Text(typeText, fontSize = 11.sp, color = tint)
