@@ -52,7 +52,7 @@ A notes app can't do categories. A professional WMS is far too heavy.
 | ↩️ | **Everything is undoable** | Records are append-only; undo writes a reversing entry and never mutates history. One-tap undo | You need to be able to take a mistake back — and to see what changed, when |
 | 📊 | **Monthly stock & usage** | See monthly inbound and outbound record counts, and compare outbound record counts to the previous month | Per-item transactions still show quantities with their units; unlike units are not added together |
 | 🌐 | **Chinese / English, switchable** | Both the Inventory and Stats headers carry an `EN` / `中文` toggle. Takes effect immediately, no restart, and the choice is remembered | Labels, category names, units and date formats all follow — not just the page title |
-| 📴 | **No account, no cloud** | Everything is in a local Room database. Network is used only for barcode lookup; failure affects nothing | Household and small-shop inventory has no reason to live on someone else's server |
+| 📴 | **No account, no cloud sync** | Inventory is in a local Room database. Networking is used for barcode lookups and updates; failure does not prevent inventory management | No need to upload the inventory database to an app server |
 
 ---
 
@@ -253,7 +253,7 @@ Notable spots:
 | No commercial barcode database | Those services require paid API keys | Roughly 60–70% coverage, not 100% |
 | Single location only | Designed for personal / household / small-shop use | Split into separate items if you keep stock in multiple places |
 | No system notifications | Needs notification permission; the interruption isn't worth it for personal use | Expiry reminders appear when you open the app |
-| No cloud sync, no export | Privacy first, plus avoiding backend cost | Switching phones means re-entering data |
+| No cloud sync, no export | Privacy first, plus avoiding backend cost | No supported reliable phone-transfer restore; expect to re-enter data |
 
 ---
 
@@ -283,12 +283,13 @@ Notable spots:
 
 | Question | Answer |
 |---|---|
-| Does it upload my data? | **No.** No account, no sync, no analytics. Everything is in a local Room database. If update checks are enabled, the app requests the latest version number from GitHub once per launch; that request carries no inventory or personal data |
+| Does it upload my inventory database? | The app has no account, cloud sync or analytics and does not upload the inventory database. Online barcode lookups and update checks reveal ordinary network request information, such as the IP address, to providers |
 | Does it use the network? | For barcode lookup against `openfoodfacts.org` and `go-upc.com`, sending **the barcode alone**; and for optional update checks against the `api.github.com` version endpoint |
 | Can I use it fully offline? | Yes. Everything except barcode lookup and update checks works without a network |
 | What permissions? | Camera (scanning), network (lookup and update checks), and install apps (in-app updates only). **No storage, contacts, location or notification permissions** |
 | Where is the data? | `/data/data/cn.levanll.inventory/databases/inventory.db` |
-| How do I delete everything? | Uninstall the app; Android removes the private directory |
+| What about system backup and phone migration? | The app opts out of Android cloud backup; some devices running Android 12 or later may still support direct device-to-device transfer. Do not assume data will be retained. See [Android documentation](https://developer.android.com/identity/data/autobackup) |
+| How do I delete data from this device? | Uninstalling removes the app's private directory on this device; it does not remove data already transferred to another device |
 
 ---
 

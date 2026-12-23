@@ -222,8 +222,8 @@ fun SettingsScreen(
             // ---- 隐私说明（简短，避免占太多空间）----
             Text(
                 I18n.s(
-                    "更新检查只发送一个版本查询请求，不含任何库存或个人信息。",
-                    "Update checks send a single version query and contain no inventory or personal data."
+                    "更新检查向 GitHub 查询版本；联网查条码时向商品信息服务发送条码。服务方可看到常规网络请求信息（如 IP 地址）。",
+                    "Update checks query GitHub; online barcode lookup sends the barcode to product information services. Providers can see ordinary network request information, such as the IP address."
                 ),
                 fontSize = 11.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -234,9 +234,11 @@ fun SettingsScreen(
 
             Text(
                 I18n.s(
-                    "库存数据保存在此设备上。应用内不提供备份、导出或恢复功能。" +
+                    "库存数据保存在本地。应用内不提供备份、导出或恢复功能，也关闭了 Android 系统云备份。" +
+                        "部分 Android 12 或更高版本设备仍可能支持系统换机迁移。" +
                         "清除应用数据、卸载或更换手机时，请不要假定数据会保留。",
-                    "Inventory data is stored on this device. The app does not offer backup, export, or restore. " +
+                    "Inventory data is stored locally. The app offers no backup, export or restore feature and opts out of Android cloud backup. " +
+                        "Some devices running Android 12 or later may still support system device-to-device transfer. " +
                         "Do not assume your data will be kept if you clear app data, uninstall the app, or switch phones."
                 ),
                 fontSize = 12.sp,
