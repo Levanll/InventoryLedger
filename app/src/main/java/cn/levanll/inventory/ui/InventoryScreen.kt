@@ -48,6 +48,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalDensity
@@ -103,8 +104,10 @@ fun InventoryScreen(
     val countEntryEnabled = countIdle && pendingDelete == null && pendingUsedUpDelete == null &&
         state.ownsVisibleRows && state.expiredOnLaunch.isEmpty()
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        Column(modifier = Modifier.fillMaxSize()) {
+    Column(modifier = Modifier.fillMaxSize()) {
+        // Keep the scrolling/header area separate from the fixed Add action.
+        // The Scaffold already reserves the bottom navigation bar.
+        Column(modifier = Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
             // 标题栏
             Row(
                 modifier = Modifier
@@ -294,10 +297,9 @@ fun InventoryScreen(
                                 .fillMaxSize()
                                 .padding(start = 16.dp, end = 16.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
-                            // 底部留白 = FAB 底边距 88 + FAB 高度 56 + 呼吸 8 = 152。
-                            // 原来是 96，只够让最后一项露出，但会被 FAB 压住右侧按钮
-                            // （「已用完」行的「删除」就点不到）。
-                            contentPadding = PaddingValues(top = 8.dp, bottom = 152.dp)
+                            // The dedicated Add footer is outside the list viewport.
+                            // Only ordinary spacing is needed inside the list.
+                            contentPadding = PaddingValues(top = 8.dp, bottom = 8.dp)
                         ) {
                             groups.forEach { (rootName, subGroups) ->
                                 val allRows = subGroups.values.flatten()
@@ -398,8 +400,8 @@ fun InventoryScreen(
                         //
                         // 上沿对齐「最近」栏下方，下沿对齐「库存 / 统计」TabBar 上沿，
                         // 且上下留同样的 10dp —— 不等距会让滑块看起来偏下、像是没到底。
-                        // 注意不能用列表的 contentPadding（152dp）：那个留白属于内容区，
-                        // 是让最后一项能滚到 TabBar 上方，与滑块代表的「可视区进度」无关。
+                        // The indicator follows the actual list viewport, which ends
+                        // above the separate Add footer; content spacing is not viewport size.
                         ScrollIndicator(
                             listState = listState,
                             modifier = Modifier
@@ -411,11 +413,11 @@ fun InventoryScreen(
             }
         }
 
-        // FAB
+        // Fixed non-overlapping 64dp footer: 4dp + 56dp action + 4dp.
+        // The content above is weighted and clipped to its own viewport.
         Box(
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(end = 16.dp, bottom = 88.dp)
+            modifier = Modifier.fillMaxWidth().height(64.dp).padding(end = 16.dp),
+            contentAlignment = Alignment.CenterEnd
         ) {
             Box(
                 modifier = Modifier
