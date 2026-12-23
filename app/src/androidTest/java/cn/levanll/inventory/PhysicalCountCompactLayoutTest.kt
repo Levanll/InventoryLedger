@@ -1,0 +1,228 @@
+package cn.levanll.inventory
+
+import android.content.pm.ApplicationInfo
+import android.content.res.Configuration
+import android.os.Build
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.lifecycle.ViewModelProvider
+import androidx.test.core.app.ActivityScenario
+import androidx.test.platform.app.InstrumentationRegistry
+import cn.levanll.inventory.data.db.AppDatabase
+import cn.levanll.inventory.domain.InboundInput
+import cn.levanll.inventory.domain.InventoryService
+import cn.levanll.inventory.domain.recovery.RecoveryCapture
+import cn.levanll.inventory.i18n.I18n
+import cn.levanll.inventory.i18n.Lang
+import cn.levanll.inventory.ui.CountDialogState
+import cn.levanll.inventory.ui.MainViewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+import kotlin.math.abs
+
+/** QA only. Measure actual product layout at 320dp / font scale 2.0. */
+@OptIn(ExperimentalTestApi::class)
+class PhysicalCountCompactLayoutTest {
+    @get:Rule val compose = createEmptyComposeRule()
+
+    private fun configurationIsExact(config: Configuration): Boolean =
+        config.screenWidthDp == 320 && config.densityDpi == 320 &&
+            config.orientation == Configuration.ORIENTATION_PORTRAIT &&
+            abs(config.fontScale - 2f) < 0.001f
+
+    private fun roleButton() = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button)
+
+    // Actual visible semantic layout, not a pixel-glyph/TalkBack guarantee.
+    private fun visibleBounds(node: SemanticsNodeInteraction, label: String, minDp: Float = 0f): Rect {
+        node.assertIsDisplayed()
+        val clipped = node.getBoundsInRoot()
+        val whole = node.getUnclippedBoundsInRoot()
+        val px = node.fetchSemanticsNode().boundsInRoot
+        assertTrue("$label has no visible area",
+            px.left.isFinite() && px.top.isFinite() && px.right.isFinite() && px.bottom.isFinite() &&
+                px.width > 0f && px.height > 0f)
+        assertTrue("$label is clipped", abs(clipped.width.value - whole.width.value) <= 1f &&
+            abs(clipped.height.value - whole.height.value) <= 1f)
+        assertTrue("$label is undersized", clipped.width.value >= minDp && clipped.height.value >= minDp)
+        return px
+    }
+
+    private fun disjoint(a: Rect, b: Rect, label: String) {
+        assertTrue("$label overlaps", a.right <= b.left || b.right <= a.left ||
+            a.bottom <= b.top || b.bottom <= a.top)
+    }
+
+    @Test fun activeAndUsedUpCountAreReachableAt320dpFont2BothLanguages() {
+        val inst = InstrumentationRegistry.getInstrumentation()
+        val context = inst.targetContext
+        check(InstrumentationRegistry.getArguments().getString("disposableEmulator") == "true" &&
+            Build.VERSION.SDK_INT == 34 && Build.HARDWARE == "ranchu" &&
+            Build.MODEL == "sdk_gphone64_x86_64" &&
+            Build.FINGERPRINT == "google/sdk_gphone64_x86_64/emu64xa:14/UE1A.230829.050/12077443:userdebug/dev-keys" &&
+            context.packageName == "cn.levanll.inventory.next" &&
+            (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0 &&
+            configurationIsExact(context.resources.configuration) &&
+            !context.getDatabasePath("inventory.db").exists()) {
+            "Only fresh disposable Next debug API34 320dp/font2 portrait before seed"
+        }
+        val db = AppDatabase.get(context)
+        val service = InventoryService(db)
+        val activeName = "QA Large Stock"
+        val usedName = "QA Zero Stock"
+        val spec = "fixture"
+        val (activeId, usedId) = runBlocking(Dispatchers.IO) {
+            val active = service.inbound(InboundInput(name = activeName, spec = spec, unit = "件",
+                qty = 999999.0, categoryId = null)).itemId
+            val used = service.inbound(InboundInput(name = usedName, spec = spec, unit = "件",
+                qty = 1.0, categoryId = null)).itemId
+            service.adjustQuantity(used, -1.0)
+            active to used
+        }
+        val at = System.currentTimeMillis()
+        fun snapshot() = runBlocking(Dispatchers.IO) { RecoveryCapture(db).capture("synthetic-compact-count", at) }
+
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            lateinit var vm: MainViewModel
+            scenario.onActivity {
+                check(configurationIsExact(it.resources.configuration)) { "Activity compact configuration differs" }
+                vm = ViewModelProvider(it)[MainViewModel::class.java]
+            }
+            compose.waitUntil(15_000) {
+                val inv = vm.inventory.value
+                inv.ownsVisibleRows && !inv.loading && inv.items.any { it.id == activeId && it.quantity == 999999.0 } &&
+                    inv.usedUp.any { it.id == usedId && it.quantity == 0.0 } &&
+                    vm.settings.value.consentLoaded && I18n.lang == Lang.ZH
+            }
+            val baseline = snapshot()
+            val listMatcher = hasScrollToIndexAction() and
+                SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange)
+            fun scrollTo(target: SemanticsMatcher) {
+                compose.onAllNodes(listMatcher).assertCountEquals(1)
+                compose.onNode(listMatcher).performScrollToNode(target)
+                compose.onAllNodes(target).assertCountEquals(1)
+            }
+            fun clickCenter(node: SemanticsNodeInteraction, label: String) {
+                visibleBounds(node.assertHasClickAction().assertIsEnabled(), label)
+                node.performTouchInput { click(center) }
+            }
+            fun openCount(id: Long, expected: String) {
+                val tag = "physical-count.entry.$id"
+                val node = compose.onNodeWithTag(tag)
+                node.assertIsEnabled().assert(roleButton()).assertContentDescriptionEquals(expected)
+                visibleBounds(node, "count entry", 48f)
+                clickCenter(node, "count entry pointer")
+                compose.waitUntil(15_000) {
+                    val state = vm.physicalCountDialog.value
+                    state is CountDialogState.Ready && state.entry.id == id
+                }
+            }
+            fun set(value: String) {
+                compose.onNodeWithTag("physical-count.input").performScrollTo().performTextReplacement(value)
+            }
+            fun text(tag: String, expected: String) {
+                val node = compose.onNodeWithTag(tag).performScrollTo().assertTextEquals(expected)
+                visibleBounds(node, tag)
+            }
+            fun assertDialogButtons() {
+                val confirm = visibleBounds(compose.onNodeWithTag("physical-count.confirm").assertIsEnabled(), "confirm", 48f)
+                val close = visibleBounds(compose.onNodeWithTag("physical-count.close").assertIsEnabled(), "cancel", 48f)
+                disjoint(confirm, close, "confirm/cancel")
+            }
+            fun closeDialog() {
+                clickCenter(compose.onNodeWithTag("physical-count.close"), "close dialog")
+                compose.waitUntil(10_000) { vm.physicalCountDialog.value == CountDialogState.Closed }
+                assertArrayEquals("count interaction mutated synthetic data", baseline, snapshot())
+            }
+            fun label(zh: Boolean, name: String): String =
+                if (zh) "$name（$spec）" else "$name ($spec)"
+
+            // Both languages and both entry paths, on the same explicitly owned
+            // synthetic app DB. Only no-change confirmations and cancel.
+            for (zh in listOf(true, false)) {
+                if (!zh) {
+                    clickCenter(compose.onNodeWithText("EN"), "English language toggle")
+                    compose.waitUntil(10_000) { I18n.lang == Lang.EN }
+                }
+                scenario.onActivity { check(configurationIsExact(it.resources.configuration)) }
+                val unit = if (zh) "件" else "pcs"
+                val activeLabel = label(zh, activeName)
+                val activeTag = "physical-count.entry.$activeId"
+                scrollTo(hasTestTag(activeTag))
+                val count = visibleBounds(compose.onNodeWithTag(activeTag), "active count", 48f)
+                compose.onAllNodesWithText(activeName, useUnmergedTree = true).assertCountEquals(1)
+                val nameBounds = visibleBounds(compose.onNodeWithText(activeName, useUnmergedTree = true), "active name")
+                assertTrue("active item name squeezed below 48dp", nameBounds.width >= 96f)
+                val minus = visibleBounds(compose.onNodeWithContentDescription(
+                    if (zh) "减少库存：$activeLabel" else "Remove stock: $activeLabel"), "minus")
+                val plus = visibleBounds(compose.onNodeWithContentDescription(
+                    if (zh) "增加库存：$activeLabel" else "Add stock: $activeLabel"), "plus")
+                disjoint(minus, count, "minus/count")
+                disjoint(count, plus, "count/plus")
+                disjoint(nameBounds, count, "active name/count")
+                disjoint(nameBounds, minus, "active name/minus")
+                disjoint(nameBounds, plus, "active name/plus")
+                disjoint(minus, plus, "minus/plus")
+                openCount(activeId, if (zh) "实盘盘点：$activeLabel，账面数量 999999 $unit"
+                    else "Count physical stock: $activeLabel, recorded 999999 $unit")
+                val identity = compose.onNodeWithText(activeLabel).performScrollTo()
+                visibleBounds(identity, "active dialog identity")
+                text("physical-count.recorded", if (zh) "账面数量：999999 $unit" else "Recorded stock: 999999 $unit")
+                set("999998.99")
+                text("physical-count.difference", if (zh) "盘点差额：-0.01 $unit" else "Count difference: -0.01 $unit")
+                text("physical-count.result", if (zh) "确认后数量：999998.99 $unit" else "Resulting stock: 999998.99 $unit")
+                set("999999")
+                val exactNoChange = vm.physicalCountDialog.value as CountDialogState.Ready
+                assertEquals(activeId, exactNoChange.entry.id)
+                assertEquals(99_999_900L, exactNoChange.countedCents)
+                assertEquals(exactNoChange.preview.item.quantityCents, exactNoChange.countedCents)
+                assertDialogButtons()
+                clickCenter(compose.onNodeWithTag("physical-count.confirm"), "no-op confirm")
+                compose.waitUntil(15_000) { vm.physicalCountDialog.value is CountDialogState.NoChange }
+                visibleBounds(compose.onNodeWithTag("physical-count.no-change").performScrollTo(), "no-change result")
+                closeDialog()
+
+                val usedLabel = label(zh, usedName)
+                val header = if (zh) "已用完 · 1 种" else "Used up · 1"
+                scrollTo(hasText(header))
+                if (!vm.inventory.value.usedUpExpanded) clickCenter(compose.onNodeWithText(header), "used-up expand")
+                compose.waitUntil(10_000) { vm.inventory.value.usedUpExpanded }
+                val usedTag = "physical-count.entry.$usedId"
+                scrollTo(hasTestTag(usedTag))
+                val usedCount = visibleBounds(compose.onNodeWithTag(usedTag), "used-up count", 48f)
+                compose.onAllNodesWithText(usedName, useUnmergedTree = true).assertCountEquals(1)
+                val usedNameBounds = visibleBounds(compose.onNodeWithText(usedName, useUnmergedTree = true), "used-up name")
+                assertTrue("used-up item name squeezed below 48dp", usedNameBounds.width >= 96f)
+                val siblingTarget = "$usedName ($spec)" // existing restore/delete label shape in both locales
+                val restore = visibleBounds(compose.onNodeWithContentDescription(
+                    if (zh) "入库 1 件：$siblingTarget" else "Add 1 pcs: $siblingTarget"), "used-up restore")
+                val delete = visibleBounds(compose.onNodeWithContentDescription(
+                    if (zh) "删除已用完商品：$siblingTarget" else "Delete used-up item: $siblingTarget"), "used-up delete")
+                disjoint(usedCount, restore, "used-up count/restore")
+                disjoint(usedCount, delete, "used-up count/delete")
+                disjoint(restore, delete, "used-up restore/delete")
+                disjoint(usedNameBounds, usedCount, "used-up name/count")
+                disjoint(usedNameBounds, restore, "used-up name/restore")
+                disjoint(usedNameBounds, delete, "used-up name/delete")
+                openCount(usedId, if (zh) "实盘盘点：$usedLabel，账面数量 0 $unit"
+                    else "Count physical stock: $usedLabel, recorded 0 $unit")
+                text("physical-count.recorded", if (zh) "账面数量：0 $unit" else "Recorded stock: 0 $unit")
+                set("999999")
+                text("physical-count.difference", if (zh) "盘点差额：+999999 $unit" else "Count difference: +999999 $unit")
+                text("physical-count.result", if (zh) "确认后数量：999999 $unit" else "Resulting stock: 999999 $unit")
+                val exactCancel = vm.physicalCountDialog.value as CountDialogState.Ready
+                assertEquals(usedId, exactCancel.entry.id)
+                assertEquals(99_999_900L, exactCancel.countedCents)
+                assertEquals(0L, exactCancel.preview.item.quantityCents)
+                assertDialogButtons()
+                closeDialog() // never commit an increase, restore or delete
+            }
+            assertArrayEquals(baseline, snapshot())
+        }
+    }
+}
