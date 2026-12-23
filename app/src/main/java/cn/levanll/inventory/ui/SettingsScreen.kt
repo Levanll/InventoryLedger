@@ -32,6 +32,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -50,6 +54,9 @@ fun SettingsScreen(
     onClose: () -> Unit
 ) {
     val st by vm.settings.collectAsState()
+    val updateLabel = I18n.s("检查更新", "Check for updates")
+    val unavailableState = I18n.s("更新渠道未配置", "Update channel unavailable")
+    val canCheckManually = st.updateChannelAvailable && st.updateCheckEnabled == true
 
     Column(
         modifier = Modifier
@@ -101,7 +108,7 @@ fun SettingsScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            I18n.s("检查更新", "Check for updates"),
+                            updateLabel,
                             fontSize = 15.sp,
                             color = MaterialTheme.colorScheme.onSurface
                         )
@@ -120,6 +127,12 @@ fun SettingsScreen(
                     }
                     Spacer(Modifier.width(12.dp))
                     Switch(
+                        modifier = Modifier
+                            .testTag("settings.update.switch")
+                            .semantics {
+                                contentDescription = updateLabel
+                                if (!st.updateChannelAvailable) stateDescription = unavailableState
+                            },
                         checked = st.updateChannelAvailable && st.updateCheckEnabled == true,
                         enabled = st.updateChannelAvailable,
                         onCheckedChange = { vm.setUpdateCheckEnabled(it) }
@@ -134,9 +147,11 @@ fun SettingsScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable(enabled = st.updateChannelAvailable && st.updateCheckEnabled == true) {
-                            vm.checkForUpdateManually()
-                        }
+                        .testTag("settings.version")
+                        .then(
+                            if (canCheckManually) Modifier.clickable { vm.checkForUpdateManually() }
+                            else Modifier.semantics(mergeDescendants = true) { }
+                        )
                         .padding(horizontal = 14.dp, vertical = 14.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -146,7 +161,7 @@ fun SettingsScreen(
                             fontSize = 15.sp,
                             color = MaterialTheme.colorScheme.onSurface
                         )
-                        if (st.updateChannelAvailable && st.updateCheckEnabled == true) {
+                        if (canCheckManually) {
                             Text(
                                 if (st.checking) I18n.s("正在检查更新…", "Checking for updates…")
                                 else I18n.s("点按检查更新", "Tap to check for updates"),
