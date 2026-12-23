@@ -20,7 +20,7 @@
 
 A personal inventory app for Android: add items by scanning a barcode or typing, adjust quantities right in the list, and **expiring items are tracked and sorted by urgency** — with an expired-item summary every time you open the app.
 
-Three things set it apart from other inventory apps: **it understands three category levels** (Beauty & Care → Skincare → Serum, with same-category items always grouped together and never split by expiry), **it runs entirely offline** (local Room database, no account, no cloud sync — the network is used only for barcode lookup and update checks, both optional and both safe to fail), and **its data is auditable** (records are append-only, undo writes a compensating entry, and monthly movements trace back to the individual transaction).
+Three things set it apart from other inventory apps: **it understands three category levels** (Beauty & Care → Skincare → Serum, with same-category items always grouped together and never split by expiry), **day-to-day inventory works offline** (a private local Room database, no account or app-run cloud sync; barcode lookup and optional update checks use the network, and manual entry works offline. In the development branch, the chosen document provider may sync explicitly exported files), and **its data is auditable** (records are append-only, undo writes a compensating entry, and monthly movements trace back to the individual transaction).
 
 ---
 
@@ -34,7 +34,7 @@ A notes app can't do categories. A professional WMS is far too heavy.
 | Categories down to "Serum" | Not possible | Configure a category tree | 53 level-3 categories built in, fully editable |
 | Which bottle expires soon? | Track it yourself | Enable batch management | Enter shelf life once, remaining days always shown |
 | Scan to enter | Not possible | Usually needs a paid account | Free, and no Google services required |
-| Where is my data | Cloud (someone else's server) | Cloud | Local Room database on device |
+| Where is my data | Cloud (someone else's server) | Cloud | Private local Room database; explicit external export in the development branch |
 
 ---
 
@@ -52,7 +52,7 @@ A notes app can't do categories. A professional WMS is far too heavy.
 | ↩️ | **Everything is undoable** | Records are append-only; undo writes a reversing entry and never mutates history. One-tap undo | You need to be able to take a mistake back — and to see what changed, when |
 | 📊 | **Monthly stock & usage** | See monthly inbound and outbound record counts, and compare outbound record counts to the previous month | Per-item transactions still show quantities with their units; unlike units are not added together |
 | 🌐 | **Chinese / English, switchable** | Both the Inventory and Stats headers carry an `EN` / `中文` toggle. Takes effect immediately, no restart, and the choice is remembered | Labels, category names, units and date formats all follow — not just the page title |
-| 📴 | **No account, no cloud** | Everything is in a local Room database. Network is used only for barcode lookup; failure affects nothing | Household and small-shop inventory has no reason to live on someone else's server |
+| 📴 | **No account or app-run cloud sync** | The inventory database is private and local. Day-to-day entry works offline; the chosen provider may sync explicitly exported files in the development branch | Everyday inventory management does not depend on a server |
 
 ---
 
@@ -85,7 +85,7 @@ Adjust quantities with `−/+` on each row. Reaching zero asks whether to delete
 | OS | Android 7.0 (API 24) and above |
 | Storage | About 10 MB |
 | Permissions | Camera (requested only when scanning, can be denied); Network (barcode lookup and update checks); Install apps (in-app updates only) |
-| Network | Optional. Everything except barcode lookup and update checks works offline; update checks can be turned off |
+| Network | Day-to-day inventory works offline; online barcode lookup and optional update checks use the network. Explicit snapshot export in the development branch is offline only with a trusted local provider that needs no network |
 
 ---
 
@@ -253,7 +253,7 @@ Notable spots:
 | No commercial barcode database | Those services require paid API keys | Roughly 60–70% coverage, not 100% |
 | Single location only | Designed for personal / household / small-shop use | Split into separate items if you keep stock in multiple places |
 | No system notifications | Needs notification permission; the interruption isn't worth it for personal use | Expiry reminders appear when you open the app |
-| No cloud sync, no export | Privacy first, plus avoiding backend cost | Switching phones means re-entering data |
+| No app-run cloud sync or restore | Privacy first, plus avoiding backend cost | No supported restore; expect to re-enter data when switching phones |
 
 ---
 
@@ -279,16 +279,20 @@ Notable spots:
 
 ---
 
+## Development branch: export inventory snapshot (not in public v1.4.0)
+
+The development branch lets you explicitly prepare a complete six-table logical JSON snapshot from Stats → ⋯ → Settings, then select a destination in the system file picker. It contains private inventory, history, notes and barcodes, and is not encrypted by the app. Your chosen provider may upload it to cloud storage; save only to a trusted place. The app writes only after you choose a valid system document URI and reports verified success only when readback bytes match. Creation, cancellation, interrupted writing or process loss may leave an empty or incomplete document; trust only verified success. The app never deletes it automatically. Export relies on a trusted, compliant provider: the empty-document precheck cannot prevent concurrent provider mutation, and matching readback observes bytes at that moment, not durable storage. The app cannot restore from a snapshot yet. Do not rely on it for phone migration or as a restorable backup.
+
 ## Privacy
 
 | Question | Answer |
 |---|---|
-| Does it upload my data? | **No.** No account, no sync, no analytics. Everything is in a local Room database. If update checks are enabled, the app requests the latest version number from GitHub once per launch; that request carries no inventory or personal data |
-| Does it use the network? | For barcode lookup against `openfoodfacts.org` and `go-upc.com`, sending **the barcode alone**; and for optional update checks against the `api.github.com` version endpoint |
-| Can I use it fully offline? | Yes. Everything except barcode lookup and update checks works without a network |
+| Does it upload my data? | The inventory database is in private local Room storage, with no account, app-run cloud sync or analytics. Explicit export in the development branch creates a separate plaintext copy at the selected destination; the chosen provider may upload or sync it, so export is not universally offline. If update checks are enabled, the app requests the latest version number from GitHub once per launch; that request carries no inventory or personal data |
+| Does it use the network? | The app uses the network for barcode lookup against `openfoodfacts.org` and `go-upc.com`, sending **the barcode alone**; and for optional update checks against the `api.github.com` version endpoint. For snapshot export in the development branch, the chosen document provider may independently connect or sync |
+| Can I use it fully offline? | Day-to-day inventory works offline. Online barcode lookup and update checks need a network. For offline export in the development branch, choose a trusted local document provider that needs no network; other providers may connect or sync |
 | What permissions? | Camera (scanning), network (lookup and update checks), and install apps (in-app updates only). **No storage, contacts, location or notification permissions** |
-| Where is the data? | `/data/data/cn.levanll.inventory/databases/inventory.db` |
-| How do I delete everything? | Uninstall the app; Android removes the private directory |
+| Where is the data? | The private inventory database is at `/data/data/cn.levanll.inventory/databases/inventory.db`; explicitly exported copies are stored at the user-selected destination or provider |
+| How do I delete everything? | Uninstalling or clearing app data only removes the app's private data. Exported external documents and any synced cloud copies may remain; manage or delete them manually in the chosen provider. The app does not delete those copies automatically and cannot restore a snapshot |
 
 ---
 

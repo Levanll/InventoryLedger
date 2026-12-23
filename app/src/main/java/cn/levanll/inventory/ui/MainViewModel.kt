@@ -1,6 +1,9 @@
 package cn.levanll.inventory.ui
 
 import android.app.Application
+import android.content.ContentResolver
+import android.net.Uri
+import android.provider.DocumentsContract
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import cn.levanll.inventory.i18n.I18n
@@ -27,6 +30,16 @@ import cn.levanll.inventory.domain.UpdateDownloader
 import cn.levanll.inventory.domain.UpdateInfo
 import cn.levanll.inventory.domain.YearMonth
 import cn.levanll.inventory.domain.startOfDay
+import cn.levanll.inventory.domain.recovery.ExportDocument
+import cn.levanll.inventory.domain.recovery.ExportWriteResult
+import cn.levanll.inventory.domain.recovery.RecoveryCapture
+import cn.levanll.inventory.domain.recovery.RecoveryExportSession
+import cn.levanll.inventory.domain.recovery.writeRecoverySnapshot
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import java.io.InputStream
+import java.io.OutputStream
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -216,6 +229,70 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private val _settings = MutableStateFlow(SettingsUiState())
     val settings: StateFlow<SettingsUiState> = _settings.asStateFlow()
+
+    private val recoveryExport = RecoveryExportSession()
+    internal val exportSnapshotState = recoveryExport.state
+    private var exportPrepareJob: Job? = null
+
+    internal fun prepareExportSnapshot() {
+        val owner = recoveryExport.start() ?: return
+        val appVersion = _settings.value.currentVersion
+        exportPrepareJob = viewModelScope.launch {
+            try {
+                val bytes = RecoveryCapture(db).capture(appVersion)
+                recoveryExport.prepared(owner, bytes)
+            } catch (_: CancellationException) {
+                currentCoroutineContext().ensureActive()
+                recoveryExport.prepareFailed(owner)
+            } catch (_: Exception) {
+                recoveryExport.prepareFailed(owner)
+            }
+        }
+    }
+
+    internal fun discardExportSnapshot() {
+        if (recoveryExport.discard()) exportPrepareJob?.cancel()
+    }
+
+    internal fun beginExportPicker(): String? = recoveryExport.beginPicker()
+
+    internal fun ownsExportPicker(owner: String): Boolean = recoveryExport.ownsPicker(owner)
+
+    internal fun exportPickerFailed(owner: String) = recoveryExport.pickerFailed(owner)
+
+    internal fun acceptExportDestination(owner: String, uri: Uri?) {
+        val bytes = recoveryExport.destination(owner, uri != null) ?: return
+        val validDocument = uri != null && uri.scheme == ContentResolver.SCHEME_CONTENT && try {
+            DocumentsContract.isDocumentUri(getApplication<Application>(), uri)
+        } catch (_: Exception) { false }
+        if (!validDocument || uri == null) {
+            recoveryExport.finished(owner, ExportWriteResult.REFUSED)
+            return
+        }
+        viewModelScope.launch {
+            val result = try {
+                withContext(Dispatchers.IO) {
+                    val context = currentCoroutineContext()
+                    val resolver = getApplication<Application>().contentResolver
+                    writeRecoverySnapshot(bytes, object : ExportDocument {
+                        override fun openRead(): InputStream? = resolver.openInputStream(uri)
+                        override fun openWrite(): OutputStream? = resolver.openOutputStream(uri, "w")
+                    }) { context.ensureActive() }
+                }
+            } catch (_: CancellationException) {
+                currentCoroutineContext().ensureActive()
+                ExportWriteResult.UNVERIFIED
+            }
+            currentCoroutineContext().ensureActive()
+            recoveryExport.finished(owner, result)
+        }
+    }
+
+    override fun onCleared() {
+        exportPrepareJob?.cancel()
+        recoveryExport.clear()
+        super.onCleared()
+    }
 
     private val _download = MutableStateFlow<DownloadUiState>(DownloadUiState.Idle)
     val download: StateFlow<DownloadUiState> = _download.asStateFlow()
