@@ -121,6 +121,7 @@ data class InboundUiState(
     val shelfLifeDays: Int? = null,
     // ---- 条码改名冲突 ----
     val nameConflict: BarcodeConflictState? = null,
+    val blockedConflictBarcodes: Set<String> = emptySet(),
     val initializing: Boolean = false,
     val openError: InboundOpenError? = null
 )
@@ -515,7 +516,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** 扫码入口：打开相机 */
     fun openScanner() {
         val s = _inbound.value
-        if (s.initializing || s.openError != null) return
+        if (s.initializing || s.openError != null ||
+            (s.blockedConflictBarcodes.isNotEmpty() && s.saving)) return
         inboundNameLookupGeneration++
         _inbound.value = s.copy(showScanner = true, suggests = emptyList(), selectingSuggestion = false)
     }
@@ -535,6 +537,22 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun onBarcodeScanned(code: String) {
         val trimmed = code.trim()
         if (trimmed.isEmpty()) return
+        val scanState = _inbound.value
+        if (scanState.blockedConflictBarcodes.isNotEmpty()) {
+            // Ignore delayed scanner delivery into a form that is no longer scanning.
+            if (!scanState.showScanner || scanState.saving) return
+            if (blocksConflictBarcode(scanState, trimmed)) {
+                inboundBarcodeLookupGeneration++
+                inboundNameLookupGeneration++
+                inboundScanAdoptionGeneration++
+                _inbound.value = scanState.copy(
+                    showScanner = false, lookingUp = false, scanSuggestion = null,
+                    suggests = emptyList(), selectingSuggestion = false
+                )
+                _toast.value = blockedBarcodeMessage()
+                return
+            }
+        }
         val formGeneration = inboundFormGeneration
         val lookupGeneration = ++inboundBarcodeLookupGeneration
         inboundNameLookupGeneration++
@@ -724,7 +742,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             ) return@launch
             val useAutoCategory = categoryGeneration == inboundManualCategoryGeneration
             _inbound.value = current.copy(
-                suggests = sug,
+                suggests = sug.filterNot { blocksConflictBarcode(current, it.barcode) },
                 categoryId = if (useAutoCategory) r.categoryId ?: current.categoryId else current.categoryId,
                 categoryPath = if (useAutoCategory) r.categoryPath ?: current.categoryPath else current.categoryPath,
                 needConfirm = if (useAutoCategory) r.needConfirm else current.needConfirm
@@ -764,31 +782,23 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /**
-     * 冲突弹窗：这是另一件商品，新建条目。
-     * 旧商品保留数据但解绑条码，避免两个商品争用同一个唯一条码。
-     */
-    fun resolveConflictAsNewItem() {
-        val c = _inbound.value.nameConflict ?: return
-        viewModelScope.launch {
-            try {
-                withContext(Dispatchers.IO) { inv.detachBarcode(c.oldItemId) }
-                _inbound.value = _inbound.value.copy(
-                    existingItemId = null,
-                    spec = "",
-                    qty = 1.0,
-                    nameConflict = null
-                )
-                refreshInventory()
-                _toast.value = I18n.s(
-                    "已解绑旧条目，将新建「${c.newName}」",
-                    "Detached from old item, will create ${c.newName}"
-                )
-            } catch (e: Exception) {
-                _toast.value = I18n.s("操作失败：${e.message}", "Operation failed: ${e.message}")
-            }
-        }
+    /** A different item starts an unlinked draft; the old barcode never moves here. */
+    fun resolveConflictAsNewItem(expected: BarcodeConflictState) {
+        val next = stageUnlinkedBarcodeDraft(_inbound.value, expected) ?: return
+        inboundNameLookupGeneration++
+        inboundBarcodeLookupGeneration++
+        inboundScanAdoptionGeneration++
+        _inbound.value = next
+        _toast.value = I18n.s(
+            "此草稿不使用原条码；旧物品条码保留。",
+            "This draft does not use the original barcode. The old item keeps its barcode."
+        )
     }
+
+    private fun blockedBarcodeMessage() = I18n.s(
+        "原条码仍关联旧商品，本次不转移。请使用其他条码，或返回库存重新选择原商品。",
+        "The original barcode stays with its item. Use a different barcode, or return to inventory and select the original item."
+    )
 
     fun dismissNameConflict() {
         _inbound.value = _inbound.value.copy(nameConflict = null)
@@ -834,6 +844,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (before.saving || before.selectingSuggestion || before.showScanner ||
             before.lookingUp || s !in before.suggests
         ) return
+        if (blocksConflictBarcode(before, s.barcode)) {
+            _toast.value = blockedBarcodeMessage()
+            return
+        }
         val formGeneration = inboundFormGeneration
         val lookupGeneration = ++inboundNameLookupGeneration
         val categoryGeneration = inboundManualCategoryGeneration
@@ -863,6 +877,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     current.existingItemId != before.existingItemId || current.barcode != before.barcode ||
                     current.saving || current.showScanner || current.lookingUp
                 ) return@launch
+                if (blocksConflictBarcode(current, s.barcode)) {
+                    _toast.value = blockedBarcodeMessage()
+                    return@launch
+                }
                 _inbound.value = current.copy(
                     existingItemId = s.id,
                     name = s.name,
@@ -920,6 +938,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val s = _inbound.value
         if (s.initializing || s.openError != null) return
         if (s.name.trim().isEmpty() || s.qty <= 0 || s.saving || s.selectingSuggestion) return
+        if (s.blockedConflictBarcodes.isNotEmpty() &&
+            (s.lookingUp || s.showScanner || s.nameConflict != null)) return
+        if (blocksConflictBarcode(s, s.barcode)) {
+            _toast.value = blockedBarcodeMessage()
+            return
+        }
         val threshold = if (s.existingItemId != null) 0.0
             else parseLowThresholdDraft(s.lowThresholdText) ?: return
         val formGeneration = inboundFormGeneration
@@ -938,6 +962,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     ErrCode.EXPIRY_BATCH_CONFLICT -> I18n.s(
                         "未入库「$submittedName」：已有库存与本次保质期设置不一致。",
                         "$submittedName was not added: the expiry settings conflict with existing stock."
+                    )
+                    ErrCode.UNLINKED_DRAFT_CONFLICT -> I18n.s(
+                        "未入库「$submittedName」：该草稿不转移原条码，请重新选择库存商品或另建规格。",
+                        "$submittedName was not added: this draft does not take the original barcode. Start a new entry for the original item or use a different spec."
                     )
                     else -> I18n.s(
                         "无法确认「$submittedName」是否已入库，请查看库存。",
@@ -958,7 +986,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                             barcode = s.barcode,
                             expiryEnabled = s.expiryEnabled,
                             productionDate = s.productionDate,
-                            shelfLifeDays = s.shelfLifeDays
+                            shelfLifeDays = s.shelfLifeDays,
+                            blockedConflictBarcodes = s.blockedConflictBarcodes.toSet()
                         )
                     )
                     if (s.categoryId != null) cls.learn(s.name, s.categoryId)
@@ -987,6 +1016,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         }
                         ErrCode.DUPLICATE_ITEM -> {
                             _inbound.value = _inbound.value.copy(dupPayload = e.payload)
+                        }
+                        ErrCode.UNLINKED_DRAFT_CONFLICT -> {
+                            // A duplicate-dialog append may have set an existing ID.
+                            // Keep the typed draft editable, without its declined barcode.
+                            val current = _inbound.value
+                            _inbound.value = current.copy(existingItemId = null,
+                                barcode = current.barcode?.takeUnless { blocksConflictBarcode(current, it) },
+                                dupPayload = null)
+                            _toast.value = e.message
                         }
                         else -> _toast.value = e.message
                     }

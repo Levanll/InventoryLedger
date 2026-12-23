@@ -154,7 +154,8 @@ internal fun InboundScreen(
                     modifier = Modifier.weight(1f)
                 )
                 val valid = s.name.trim().isNotEmpty() && s.qty > 0 && !s.saving && !s.selectingSuggestion &&
-                    thresholdValid && !productionDateMissing && !shelfLifeInvalid
+                    thresholdValid && !productionDateMissing && !shelfLifeInvalid &&
+                    (s.blockedConflictBarcodes.isEmpty() || (!s.lookingUp && s.nameConflict == null))
                 Box(
                     modifier = Modifier
                         .height(48.dp)
@@ -217,6 +218,18 @@ internal fun InboundScreen(
                         }
                     }
                     Text("›", fontSize = 16.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+
+                if (s.blockedConflictBarcodes.isNotEmpty() && s.barcode == null) {
+                    Text(
+                        I18n.s(
+                            "此草稿不使用原条码；旧物品条码保留。暂不支持转移，可扫描其他条码。",
+                            "This draft does not use the original barcode. The old item keeps its barcode. Moving it is not supported yet. You may scan a different barcode."
+                        ),
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.fillMaxWidth().testTag("inbound.barcode.unlinked.notice")
+                    )
                 }
 
                 // ---- 扫码查到的商品建议 ----
@@ -873,7 +886,10 @@ internal fun InboundScreen(
                                 "已有商品：${conflict.oldName}\n你改为：${conflict.newName}\n\n",
                                 "Existing item: ${conflict.oldName}\nYou changed it to: ${conflict.newName}\n\n"
                             ) +
-                                I18n.s("这个条码以后关联哪个商品？", "Which item should this barcode link to?"),
+                                I18n.s(
+                                    "请选择如何继续。新建另一件商品时，原条码仍关联旧商品。",
+                                    "Choose how to continue. A different new item will not take the original barcode."
+                                ),
                             fontSize = 13.sp,
                             color = MaterialTheme.colorScheme.onSurface
                         )
@@ -894,10 +910,10 @@ internal fun InboundScreen(
                             )
                         }
                         TextButton(
-                            onClick = { vm.resolveConflictAsNewItem() },
+                            onClick = { vm.resolveConflictAsNewItem(conflict) },
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Text(I18n.s("这是另一件商品，新建条目", "This is a different item, create new"), color = MaterialTheme.colorScheme.primary)
+                            Text(I18n.s("新建另一件商品（不转移条码）", "Create different item (keep old barcode)"), color = MaterialTheme.colorScheme.primary)
                         }
                         TextButton(
                             onClick = { vm.resolveConflictKeepOld() },

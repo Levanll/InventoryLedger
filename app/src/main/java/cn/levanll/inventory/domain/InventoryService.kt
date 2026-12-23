@@ -57,6 +57,15 @@ class InventoryService(private val db: AppDatabase) {
         }
 
         val (expEnabled, prodDate, shelfDays) = normalizeExpiry(input)
+        val blocked = input.blockedConflictBarcodes.map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+        fun rejectBlockedBarcode(barcode: String?) {
+            if (barcode != null && barcode.trim() in blocked) throw AppException(
+                ErrCode.UNLINKED_DRAFT_CONFLICT,
+                "本次要新建不绑定原条码的商品。请修改名称或规格，或取消后重新选择原商品。本次未入库。",
+                en = "This is a different item without the original barcode. Change its name or spec, or cancel and select the original item in a new entry. Nothing was added."
+            )
+        }
+        rejectBlockedBarcode(input.barcode)
 
         return db.withTransaction {
             val now = System.currentTimeMillis()
@@ -70,6 +79,9 @@ class InventoryService(private val db: AppDatabase) {
                         mapOf("itemId" to input.existingItemId),
                         en = "The item to append to does not exist"
                     )
+                // The chosen item's live barcode, not the draft's null barcode,
+                // determines whether an unlinked draft may append to this row.
+                rejectBlockedBarcode(item.barcode)
                 val before = item.quantity
                 val after = round2(before + input.qty)
                 if (after > Constants.QTY_MAX) {
@@ -108,6 +120,9 @@ class InventoryService(private val db: AppDatabase) {
             // ---- 冲突检测 / 复活空条目 ----
             if (!input.allowCreateSpec) {
                 val dup = itemDao.findByNameSpec(name, input.spec.trim())
+                // Fail before a duplicate prompt or silent revival of a zero-stock
+                // row when that actual row owns one of the draft's declined codes.
+                rejectBlockedBarcode(dup?.barcode)
                 if (dup != null && dup.quantity > 0) {
                     throw AppException(
                         ErrCode.DUPLICATE_ITEM,
