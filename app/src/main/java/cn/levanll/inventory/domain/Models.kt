@@ -14,6 +14,9 @@ object RecType {
 object ErrCode {
     const val DUPLICATE_ITEM = "DUPLICATE_ITEM"
     const val EXPIRY_BATCH_CONFLICT = "EXPIRY_BATCH_CONFLICT"
+    const val UNLINKED_DRAFT_CONFLICT = "UNLINKED_DRAFT_CONFLICT"
+    const val BARCODE_ALREADY_LINKED = "BARCODE_ALREADY_LINKED"
+    const val BARCODE_RENAME_SOURCE_CHANGED = "BARCODE_RENAME_SOURCE_CHANGED"
     const val INSUFFICIENT_STOCK = "INSUFFICIENT_STOCK"
     const val ITEM_NOT_FOUND = "ITEM_NOT_FOUND"
     const val ALREADY_REVERTED = "ALREADY_REVERTED"
@@ -59,7 +62,9 @@ data class InboundInput(
     // ---- 保质期 ----
     val expiryEnabled: Boolean = false,
     val productionDate: Long? = null,
-    val shelfLifeDays: Int? = null
+    val shelfLifeDays: Int? = null,
+    /** Codes this particular draft declined to move; never persisted. */
+    val blockedConflictBarcodes: Set<String> = emptySet()
 )
 
 data class InboundResult(

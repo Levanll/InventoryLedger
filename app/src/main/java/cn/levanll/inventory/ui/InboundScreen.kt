@@ -94,6 +94,10 @@ internal fun InboundScreen(
             InboundOpenError.PRESET_UNAVAILABLE -> I18n.s(
                 "这个商品已不可用。请返回后重新选择。", "This item is no longer available. Go back and select it again."
             )
+            InboundOpenError.BARCODE_REOPEN_REQUIRED -> I18n.s(
+                "原商品状态需要重新确认。请返回库存，重新选择原商品。",
+                "The original item needs to be checked again. Return to inventory and select it again."
+            )
             InboundOpenError.READ_FAILED -> I18n.s(
                 "无法打开入库表单。请返回后重试。", "Could not open stock entry. Go back and try again."
             )
@@ -154,7 +158,8 @@ internal fun InboundScreen(
                     modifier = Modifier.weight(1f)
                 )
                 val valid = s.name.trim().isNotEmpty() && s.qty > 0 && !s.saving && !s.selectingSuggestion &&
-                    thresholdValid && !productionDateMissing && !shelfLifeInvalid
+                    thresholdValid && !productionDateMissing && !shelfLifeInvalid &&
+                    s.nameConflict == null && (s.blockedConflictBarcodes.isEmpty() || !s.lookingUp)
                 Box(
                     modifier = Modifier
                         .height(48.dp)
@@ -217,6 +222,18 @@ internal fun InboundScreen(
                         }
                     }
                     Text("›", fontSize = 16.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+
+                if (s.blockedConflictBarcodes.isNotEmpty() && s.barcode == null) {
+                    Text(
+                        I18n.s(
+                            "此草稿不使用原条码；旧物品条码保留。暂不支持转移，可扫描其他条码。",
+                            "This draft does not use the original barcode. The old item keeps its barcode. Moving it is not supported yet. You may scan a different barcode."
+                        ),
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.fillMaxWidth().testTag("inbound.barcode.unlinked.notice")
+                    )
                 }
 
                 // ---- 扫码查到的商品建议 ----
@@ -376,8 +393,11 @@ internal fun InboundScreen(
                     }
                 }
 
+                // Capture the displayed attachment, not the delegated latest state
+                // at click time (a later form may look identical).
+                val displayedAttachment = s
                 // 追加模式提示
-                if (s.existingItemId != null) {
+                if (displayedAttachment.existingItemId != null) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -392,12 +412,13 @@ internal fun InboundScreen(
                             modifier = Modifier.weight(1f)
                         )
                         Text(
-                            I18n.s("改为新建", "Create new instead"),
+                            if (displayedAttachment.barcode.isNullOrBlank()) I18n.s("改为新建", "Create new instead")
+                            else I18n.s("另建商品（保留原条码归属）", "Create new instead (keep old barcode)"),
                             fontSize = 12.sp,
                             color = MaterialTheme.colorScheme.primary,
                             fontWeight = FontWeight.Medium,
                             modifier = Modifier
-                                .clickable { vm.exitAppendMode() }
+                                .clickable(enabled = canExitAppendMode(displayedAttachment)) { vm.exitAppendMode(displayedAttachment) }
                                 .padding(horizontal = 8.dp, vertical = 4.dp)
                         )
                     }
@@ -859,7 +880,8 @@ internal fun InboundScreen(
         val conflict = s.nameConflict
         if (conflict != null) {
             AlertDialog(
-                onDismissRequest = { vm.dismissNameConflict() },
+                onDismissRequest = { vm.dismissNameConflict(conflict) },
+                properties = DialogProperties(dismissOnBackPress = !s.saving, dismissOnClickOutside = !s.saving),
                 title = { Text(I18n.s("该条码已有记录", "This barcode already exists"), fontSize = 16.sp, fontWeight = FontWeight.Medium) },
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -873,7 +895,10 @@ internal fun InboundScreen(
                                 "已有商品：${conflict.oldName}\n你改为：${conflict.newName}\n\n",
                                 "Existing item: ${conflict.oldName}\nYou changed it to: ${conflict.newName}\n\n"
                             ) +
-                                I18n.s("这个条码以后关联哪个商品？", "Which item should this barcode link to?"),
+                                I18n.s(
+                                    "请选择如何继续。新建另一件商品时，原条码仍关联旧商品。",
+                                    "Choose how to continue. A different new item will not take the original barcode."
+                                ),
                             fontSize = 13.sp,
                             color = MaterialTheme.colorScheme.onSurface
                         )
@@ -885,7 +910,8 @@ internal fun InboundScreen(
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         TextButton(
-                            onClick = { vm.resolveConflictUseNew() },
+                            onClick = { vm.resolveConflictUseNew(conflict) },
+                            enabled = ownsBarcodeConflict(s, conflict),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Text(
@@ -894,13 +920,15 @@ internal fun InboundScreen(
                             )
                         }
                         TextButton(
-                            onClick = { vm.resolveConflictAsNewItem() },
+                            onClick = { vm.resolveConflictAsNewItem(conflict) },
+                            enabled = ownsBarcodeConflict(s, conflict),
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Text(I18n.s("这是另一件商品，新建条目", "This is a different item, create new"), color = MaterialTheme.colorScheme.primary)
+                            Text(I18n.s("新建另一件商品（不转移条码）", "Create different item (keep old barcode)"), color = MaterialTheme.colorScheme.primary)
                         }
                         TextButton(
-                            onClick = { vm.resolveConflictKeepOld() },
+                            onClick = { vm.resolveConflictKeepOld(conflict) },
+                            enabled = ownsBarcodeConflict(s, conflict),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Text(I18n.s("沿用原名", "Keep the old name"), color = MaterialTheme.colorScheme.onSurfaceVariant)

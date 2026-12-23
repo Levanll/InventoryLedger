@@ -57,6 +57,15 @@ class InventoryService(private val db: AppDatabase) {
         }
 
         val (expEnabled, prodDate, shelfDays) = normalizeExpiry(input)
+        val blocked = input.blockedConflictBarcodes.map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+        fun rejectBlockedBarcode(barcode: String?) {
+            if (barcode != null && barcode.trim() in blocked) throw AppException(
+                ErrCode.UNLINKED_DRAFT_CONFLICT,
+                "本次要新建不绑定原条码的商品。请修改名称或规格，或取消后重新选择原商品。本次未入库。",
+                en = "This is a different item without the original barcode. Change its name or spec, or cancel and select the original item in a new entry. Nothing was added."
+            )
+        }
+        rejectBlockedBarcode(input.barcode)
 
         return db.withTransaction {
             val now = System.currentTimeMillis()
@@ -70,6 +79,9 @@ class InventoryService(private val db: AppDatabase) {
                         mapOf("itemId" to input.existingItemId),
                         en = "The item to append to does not exist"
                     )
+                // The chosen item's live barcode, not the draft's null barcode,
+                // determines whether an unlinked draft may append to this row.
+                rejectBlockedBarcode(item.barcode)
                 val before = item.quantity
                 val after = round2(before + input.qty)
                 if (after > Constants.QTY_MAX) {
@@ -108,6 +120,9 @@ class InventoryService(private val db: AppDatabase) {
             // ---- 冲突检测 / 复活空条目 ----
             if (!input.allowCreateSpec) {
                 val dup = itemDao.findByNameSpec(name, input.spec.trim())
+                // Fail before a duplicate prompt or silent revival of a zero-stock
+                // row when that actual row owns one of the draft's declined codes.
+                rejectBlockedBarcode(dup?.barcode)
                 if (dup != null && dup.quantity > 0) {
                     throw AppException(
                         ErrCode.DUPLICATE_ITEM,
@@ -150,6 +165,16 @@ class InventoryService(private val db: AppDatabase) {
             }
 
             // ---- 新建 ----
+            // Recheck exact raw active ownership inside this write transaction,
+            // including zero/negative stock. allowCreateSpec never bypasses it.
+            val newBarcode = input.barcode
+            if (newBarcode != null && itemDao.hasActiveExactBarcode(newBarcode)) {
+                throw AppException(
+                    ErrCode.BARCODE_ALREADY_LINKED,
+                    "该条码已关联现有商品，本次未入库。请重新选择原商品，或另建不使用该条码的商品。",
+                    en = "This barcode is already linked to an existing item. Nothing was added. Select the original item in a new entry, or start a separate entry without that barcode."
+                )
+            }
             val newId = itemDao.insert(
                 ItemEntity(
                     name = name,
@@ -251,22 +276,37 @@ class InventoryService(private val db: AppDatabase) {
      */
     suspend fun renameItemAndMemo(
         itemId: Long,
+        expectedOldName: String,
         newName: String,
-        barcode: String,
-        categoryId: Long?
+        barcode: String
     ) {
+        val cleanName = newName.trim()
+        fun sourceChanged(): Nothing = throw AppException(
+            ErrCode.BARCODE_RENAME_SOURCE_CHANGED,
+            "原商品或条码归属已变化，未改名。请返回库存重新选择原商品。",
+            en = "The original item or barcode ownership changed. Nothing was renamed. Return to inventory and select the original item again."
+        )
+        if (itemId <= 0L || barcode.isBlank() || expectedOldName.isBlank() || cleanName.isBlank() ||
+            cleanName == expectedOldName) sourceChanged()
         db.withTransaction {
+            val item = itemDao.getById(itemId) ?: sourceChanged()
+            // Exact live raw ownership and displayed old name must still match
+            // before either the item or its memo changes. A duplicate owner,
+            // including zero/negative stock, is never picked or redirected.
+            val owners = itemDao.findActiveExactBarcodeOwnerIds(barcode)
+            if (item.barcode != barcode || item.name != expectedOldName ||
+                owners.size != 1 || owners.single() != itemId) sourceChanged()
             val now = System.currentTimeMillis()
-            val item = itemDao.getById(itemId) ?: return@withTransaction
-            itemDao.update(item.copy(name = newName, updatedAt = now))
+            itemDao.update(item.copy(name = cleanName, updatedAt = now))
 
             val memoDao = db.barcodeDao()
             if (memoDao.get(barcode) == null) {
                 memoDao.insert(
                     BarcodeMemoEntity(
                         barcode = barcode,
-                        name = newName,
-                        categoryId = categoryId,
+                        name = cleanName,
+                        spec = item.spec,
+                        categoryId = item.categoryId,
                         hitCount = 1,
                         source = "local",
                         updatedAt = now
@@ -275,10 +315,10 @@ class InventoryService(private val db: AppDatabase) {
             } else {
                 memoDao.update(
                     barcode = barcode,
-                    name = newName,
+                    name = cleanName,
                     brand = null,
-                    spec = null,
-                    categoryId = categoryId,
+                    spec = item.spec,
+                    categoryId = item.categoryId,
                     source = "local",
                     now = now
                 )
