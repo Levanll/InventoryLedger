@@ -227,6 +227,10 @@ interface ItemDao {
     @Query("UPDATE item SET quantity = :qty, updated_at = :now WHERE id = :id")
     suspend fun setQuantity(id: Long, qty: Double, now: Long)
 
+    /** Internal count service: only a still-active row matching its verified quantity/version. */
+    @Query("UPDATE item SET quantity = :qty, updated_at = :now WHERE id = :id AND deleted_at IS NULL AND quantity = :expectedQty AND updated_at = :expectedUpdatedAt")
+    suspend fun setPhysicalCountQuantity(id: Long, expectedQty: Double, expectedUpdatedAt: Long, qty: Double, now: Long): Int
+
     @Query("UPDATE item SET deleted_at = :now, updated_at = :now WHERE id = :id")
     suspend fun softDelete(id: Long, now: Long)
 
