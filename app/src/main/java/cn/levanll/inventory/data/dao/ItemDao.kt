@@ -80,6 +80,10 @@ interface ItemDao {
     @Query("SELECT * FROM item WHERE barcode = :barcode AND deleted_at IS NULL LIMIT 1")
     suspend fun findByBarcode(barcode: String): ItemEntity?
 
+    /** Count zero-stock and negative-stock rows as active owners; exact raw code only. */
+    @Query("SELECT EXISTS(SELECT 1 FROM item WHERE barcode COLLATE BINARY = :barcode AND deleted_at IS NULL LIMIT 1)")
+    suspend fun hasActiveExactBarcode(barcode: String): Boolean
+
     @Query("SELECT * FROM item WHERE name = :name AND spec = :spec AND deleted_at IS NULL LIMIT 1")
     suspend fun findByNameSpec(name: String, spec: String): ItemEntity?
 

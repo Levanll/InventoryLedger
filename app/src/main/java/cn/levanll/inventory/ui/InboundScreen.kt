@@ -389,8 +389,11 @@ internal fun InboundScreen(
                     }
                 }
 
+                // Capture the displayed attachment, not the delegated latest state
+                // at click time (a later form may look identical).
+                val displayedAttachment = s
                 // 追加模式提示
-                if (s.existingItemId != null) {
+                if (displayedAttachment.existingItemId != null) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -405,12 +408,13 @@ internal fun InboundScreen(
                             modifier = Modifier.weight(1f)
                         )
                         Text(
-                            I18n.s("改为新建", "Create new instead"),
+                            if (displayedAttachment.barcode.isNullOrBlank()) I18n.s("改为新建", "Create new instead")
+                            else I18n.s("另建商品（保留原条码归属）", "Create new instead (keep old barcode)"),
                             fontSize = 12.sp,
                             color = MaterialTheme.colorScheme.primary,
                             fontWeight = FontWeight.Medium,
                             modifier = Modifier
-                                .clickable { vm.exitAppendMode() }
+                                .clickable(enabled = canExitAppendMode(displayedAttachment)) { vm.exitAppendMode(displayedAttachment) }
                                 .padding(horizontal = 8.dp, vertical = 4.dp)
                         )
                     }

@@ -99,4 +99,56 @@ class UnlinkedBarcodeDraftTest {
         // A new/closed form is a separate, normal stock-entry flow.
         assertFalse(blocksConflictBarcode(InboundUiState(), "QA-OLD"))
     }
+
+    @Test fun createNewFromBarcodeAttachmentKeepsTypedFieldsWithoutOldCode() {
+        val original = state(conflict(" QA-OLD ")).copy(nameConflict = null, dupPayload = null,
+            expiryBatchConflict = false, blockedConflictBarcodes = setOf("EARLIER"))
+        assertTrue(canExitAppendMode(original))
+        val next = requireNotNull(stageExitAppendMode(original, original))
+        assertEquals(original.copy(existingItemId = null, barcode = null,
+            blockedConflictBarcodes = setOf("EARLIER", "QA-OLD"), suggests = emptyList(),
+            scanSuggestion = null), next)
+        assertTrue(blocksConflictBarcode(next, "QA-OLD"))
+        assertEquals(" QA-OLD ", original.barcode)
+        assertEquals(101L, original.existingItemId)
+        assertNull(stageExitAppendMode(next, original))
+    }
+
+    @Test fun createNewCannotActOnStaleEqualOrBusyAttachment() {
+        val original = state(conflict()).copy(nameConflict = null, dupPayload = null, expiryBatchConflict = false)
+        val equalLookingNewForm = original.copy()
+        assertEquals(original, equalLookingNewForm)
+        assertNotSame(original, equalLookingNewForm)
+        assertNull(stageExitAppendMode(equalLookingNewForm, original))
+        assertNull(stageExitAppendMode(original.copy(qty = 6.0), original))
+        for (busy in listOf(
+            original.copy(existingItemId = null), original.copy(existingItemId = 0L),
+            original.copy(initializing = true), original.copy(openError = InboundOpenError.READ_FAILED),
+            original.copy(saving = true), original.copy(lookingUp = true),
+            original.copy(showScanner = true), original.copy(selectingSuggestion = true),
+            original.copy(nameConflict = conflict()), original.copy(dupPayload = emptyMap()),
+            original.copy(expiryBatchConflict = true)
+        )) {
+            assertFalse(canExitAppendMode(busy))
+            assertNull(stageExitAppendMode(busy, busy))
+        }
+    }
+
+    @Test fun ordinaryNoCodeCreateNewRetainsExistingResetBehavior() {
+        val original = state(conflict()).copy(barcode = null, nameConflict = null, dupPayload = null,
+            expiryBatchConflict = false)
+        assertEquals(original.copy(existingItemId = null, spec = "", qty = 1.0, selectingSuggestion = false),
+            stageExitAppendMode(original, original))
+    }
+
+    @Test fun malformedBlankStoredCodeIsNotCopiedToNewDraftOrBlockedSet() {
+        val original = state(conflict()).copy(barcode = "  ", nameConflict = null,
+            dupPayload = null, expiryBatchConflict = false)
+        val next = requireNotNull(stageExitAppendMode(original, original))
+        assertNull(next.barcode)
+        assertNull(next.existingItemId)
+        assertTrue(next.blockedConflictBarcodes.isEmpty())
+        assertEquals(original.spec, next.spec)
+        assertEquals(original.qty, next.qty, 0.0)
+    }
 }

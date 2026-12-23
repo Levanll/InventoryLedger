@@ -804,12 +804,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _inbound.value = _inbound.value.copy(nameConflict = null)
     }
 
-    /** 退出追加模式，转为新建（保留条码，但不再累加到原商品） */
-    fun exitAppendMode() {
-        val current = _inbound.value
-        if (current.selectingSuggestion) inboundNameLookupGeneration++
-        _inbound.value = current.copy(existingItemId = null, spec = "", qty = 1.0, selectingSuggestion = false)
-        _toast.value = I18n.s("已切换为新建商品", "Switched to creating a new item")
+    /** 退出追加模式；条码仍保留在旧商品，草稿不使用原条码。 */
+    internal fun exitAppendMode(displayed: InboundUiState) {
+        val next = stageExitAppendMode(_inbound.value, displayed) ?: return
+        inboundNameLookupGeneration++
+        inboundBarcodeLookupGeneration++
+        inboundScanAdoptionGeneration++
+        _inbound.value = next
+        _toast.value = if (!displayed.barcode.isNullOrBlank()) I18n.s(
+            "此草稿不使用原条码；旧物品条码保留。",
+            "This draft does not use the original barcode. The old item keeps its barcode."
+        ) else I18n.s("已切换为新建商品", "Switched to creating a new item")
     }
 
     fun inboundSpecChanged(v: String) { _inbound.value = _inbound.value.copy(spec = v) }
@@ -962,6 +967,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     ErrCode.EXPIRY_BATCH_CONFLICT -> I18n.s(
                         "未入库「$submittedName」：已有库存与本次保质期设置不一致。",
                         "$submittedName was not added: the expiry settings conflict with existing stock."
+                    )
+                    ErrCode.BARCODE_ALREADY_LINKED -> I18n.s(
+                        "未入库「$submittedName」：该条码已关联现有商品，请重新选择原商品或另建不使用该条码的商品。",
+                        "$submittedName was not added: this barcode is already linked. Select the original item in a new entry or start a separate entry without it."
                     )
                     ErrCode.UNLINKED_DRAFT_CONFLICT -> I18n.s(
                         "未入库「$submittedName」：该草稿不转移原条码，请重新选择库存商品或另建规格。",

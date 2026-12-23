@@ -165,6 +165,16 @@ class InventoryService(private val db: AppDatabase) {
             }
 
             // ---- 新建 ----
+            // Recheck exact raw active ownership inside this write transaction,
+            // including zero/negative stock. allowCreateSpec never bypasses it.
+            val newBarcode = input.barcode
+            if (newBarcode != null && itemDao.hasActiveExactBarcode(newBarcode)) {
+                throw AppException(
+                    ErrCode.BARCODE_ALREADY_LINKED,
+                    "该条码已关联现有商品，本次未入库。请重新选择原商品，或另建不使用该条码的商品。",
+                    en = "This barcode is already linked to an existing item. Nothing was added. Select the original item in a new entry, or start a separate entry without that barcode."
+                )
+            }
             val newId = itemDao.insert(
                 ItemEntity(
                     name = name,
