@@ -1,6 +1,7 @@
 package cn.levanll.inventory
 
 import android.os.Build
+import android.content.pm.ApplicationInfo
 import androidx.room.Room
 import androidx.room.withTransaction
 import androidx.sqlite.db.SupportSQLiteDatabase
@@ -25,7 +26,9 @@ class RecoveryCaptureRoomTest {
     private fun disposableDb(): AppDatabase {
         val inst = InstrumentationRegistry.getInstrumentation()
         check(InstrumentationRegistry.getArguments().getString("disposableEmulator") == "true" &&
-            Build.FINGERPRINT.contains("sdk_gphone") && Build.VERSION.SDK_INT == 34)
+            Build.FINGERPRINT.contains("sdk_gphone") && Build.VERSION.SDK_INT == 34 &&
+            inst.targetContext.packageName == "cn.levanll.inventory.next" &&
+            (inst.targetContext.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0)
         return Room.inMemoryDatabaseBuilder(inst.targetContext, AppDatabase::class.java).build()
             .also { it.openHelper.writableDatabase } // Explicit synthetic open before capture.
     }

@@ -1,11 +1,15 @@
 package cn.levanll.inventory
 
 import android.os.Build
+import android.content.pm.ApplicationInfo
 import android.text.format.DateFormat
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.lifecycle.ViewModelProvider
+import cn.levanll.inventory.ui.MainViewModel
+import cn.levanll.inventory.ui.DownloadUiState
 import org.junit.Rule
 import org.junit.Test
 import java.time.LocalDate
@@ -23,8 +27,12 @@ class InboundDateActivityTest {
     @Test
     fun productionDateSurvivesSelectionReopeningAndCancel() {
         val args = InstrumentationRegistry.getArguments()
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
         check(args.getString("disposableEmulator") == "true" &&
-            Build.FINGERPRINT.contains("sdk_gphone") && Build.VERSION.SDK_INT == 34) {
+            Build.FINGERPRINT.contains("sdk_gphone") && Build.VERSION.SDK_INT == 34 &&
+            context.packageName == "cn.levanll.inventory.next" &&
+            (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0 &&
+            !context.getDatabasePath("inventory.db").exists()) {
             "Run only on a fresh disposable API 34 Google Android emulator"
         }
 
@@ -33,16 +41,35 @@ class InboundDateActivityTest {
         TimeZone.setDefault(TimeZone.getTimeZone(zone.id))
         try {
             ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                lateinit var vm: MainViewModel
                 scenario.onActivity {
                     check(it.resources.configuration.locales[0].toLanguageTag() == "en-US") {
                         "Use en-US device locale for stable calendar-day labels"
                     }
+                    vm = ViewModelProvider(it)[MainViewModel::class.java]
                 }
-                val decline = hasText("Don't allow") or hasText("不允许")
                 compose.waitUntil(15_000) {
-                    compose.onAllNodes(decline).fetchSemanticsNodes().size == 1
+                    vm.settings.value.consentLoaded && !vm.settings.value.updateChannelAvailable &&
+                        vm.settings.value.updateCheckEnabled == false
                 }
-                compose.onNode(decline).performClick()
+                compose.onAllNodes(hasText("Don't allow") or hasText("不允许")).assertCountEquals(0)
+                // Even direct stale UI callbacks must not enable, check, download or
+                // open installer permission while the Next channel is unconfigured.
+                scenario.onActivity {
+                    vm.setUpdateCheckEnabled(true)
+                    vm.checkForUpdateManually()
+                    vm.startUpdateDownload()
+                    vm.retryInstallAfterPermission()
+                    check(!vm.settings.value.updateChannelAvailable &&
+                        vm.settings.value.updateCheckEnabled == false &&
+                        !vm.settings.value.checking && vm.settings.value.newVersion == null &&
+                        vm.settings.value.lastCheckMessage != null &&
+                        vm.download.value == DownloadUiState.Idle)
+                }
+                compose.waitUntil(15_000) {
+                    compose.onAllNodes(hasContentDescription("Add Stock") or hasContentDescription("入库"))
+                        .fetchSemanticsNodes().size == 1
+                }
 
                 compose.onNode(hasContentDescription("Add Stock") or hasContentDescription("入库"))
                     .performClick()

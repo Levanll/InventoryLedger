@@ -5,7 +5,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class UpdatePackageIdentityTest {
-    private val name = "cn.levanll.inventory"
+    private val name = "cn.levanll.inventory.next"
     private val installed = UpdatePackageIdentity(name, 6L)
 
     @Test
@@ -15,6 +15,9 @@ class UpdatePackageIdentityTest {
             assertFalse(isExpectedNewerUpdate(name, installed, UpdatePackageIdentity(name, code)))
         }
         assertFalse(isExpectedNewerUpdate(name, installed, UpdatePackageIdentity("other.app", 7L)))
+        assertFalse(isExpectedNewerUpdate(name, installed, UpdatePackageIdentity("cn.levanll.inventory", 999L)))
+        assertFalse(isExpectedNewerUpdate(name, UpdatePackageIdentity("cn.levanll.inventory", 6L),
+            UpdatePackageIdentity(name, 7L)))
         assertFalse(isExpectedNewerUpdate(name, UpdatePackageIdentity("other.app", 6L),
             UpdatePackageIdentity(name, 7L)))
     }

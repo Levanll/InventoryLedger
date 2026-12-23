@@ -169,6 +169,7 @@ data class SettingsUiState(
      * 用 [consentLoaded] 区分：只有"已加载 且 仍为 null"才该弹。
      */
     val updateCheckEnabled: Boolean? = null,
+    val updateChannelAvailable: Boolean = false,
     /** 同意状态是否已从磁盘读出。false 表示还在加载，此时不应弹任何询问框 */
     val consentLoaded: Boolean = false,
     val checking: Boolean = false,
@@ -1419,6 +1420,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
         _settings.value = _settings.value.copy(
             updateCheckEnabled = updateChecker.consentState(),
+            updateChannelAvailable = updateChecker.channelAvailable,
             // 读完磁盘才允许 UI 决定是否弹询问框。放在同一 copy 里，
             // 保证"值"与"已加载"这两个字段不会出现一个更新一个没更新的中间态。
             consentLoaded = true,
@@ -1436,6 +1438,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** 首次启动询问用户是否允许检查更新 */
     fun setUpdateCheckEnabled(enabled: Boolean) {
+        if (!updateChecker.channelAvailable) return
         updateChecker.setEnabled(enabled)
         _settings.value = _settings.value.copy(
             updateCheckEnabled = enabled,
@@ -1449,7 +1452,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * 有新版就写进状态，由 UI 弹窗；查不到什么都不做。
      */
     private fun autoCheckForUpdate() {
-        if (updateChecker.consentState() != true) return
+        if (!updateChecker.channelAvailable || updateChecker.consentState() != true) return
         viewModelScope.launch {
             val info = updateChecker.check(force = false)
             if (info != null) {
@@ -1460,6 +1463,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** 设置面板里点版本行：强制检查，跳过 24 小时闸，并给明确反馈 */
     fun checkForUpdateManually() {
+        if (!updateChecker.channelAvailable) {
+            _settings.value = _settings.value.copy(
+                checking = false, newVersion = null,
+                lastCheckMessage = I18n.s("Next 更新渠道尚未配置。", "The Next update channel is not configured yet.")
+            )
+            return
+        }
         if (_settings.value.checking) return
         _settings.value = _settings.value.copy(checking = true, lastCheckMessage = null)
         viewModelScope.launch {
@@ -1488,6 +1498,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     // ---- 下载与安装 ----
 
     fun startUpdateDownload() {
+        if (!updateChecker.channelAvailable) return
         val info = _settings.value.newVersion ?: return
         if (_download.value is DownloadUiState.Running) return
 
@@ -1550,6 +1561,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** 用户从「安装未知应用」设置页回来后，重新走下载流程 */
     fun retryInstallAfterPermission() {
+        if (!updateChecker.channelAvailable) return
         // 先清掉「需要授权」状态，否则再进 startUpdateDownload 时
         // canInstall() 仍为 false，会立刻又被设回这个状态，形成死循环
         _download.value = DownloadUiState.Idle
