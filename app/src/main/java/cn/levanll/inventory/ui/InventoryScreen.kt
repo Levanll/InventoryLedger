@@ -5,6 +5,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.PaddingValues
@@ -49,6 +50,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -701,7 +703,8 @@ private fun CountQuantityButton(
     display: String,
     enabled: Boolean,
     onClick: () -> Unit,
-    tint: Color
+    tint: Color,
+    fullWidth: Boolean = false
 ) {
     val target = inventoryItemLabel(item)
     val recorded = "${fmtQty(item.quantity)} ${UnitNames.of(item.unit)}"
@@ -710,8 +713,8 @@ private fun CountQuantityButton(
         "Count physical stock: $target, recorded $recorded"
     ) else I18n.s("实盘盘点暂不可用：$target", "Physical count unavailable: $target")
     Column(
-        modifier = Modifier
-            .widthIn(min = 48.dp, max = 86.dp)
+        modifier = (if (fullWidth) Modifier.fillMaxWidth().widthIn(min = 48.dp)
+            else Modifier.widthIn(min = 48.dp, max = 86.dp))
             .heightIn(min = 48.dp)
             .clip(RoundedCornerShape(6.dp))
             .testTag("physical-count.entry.${item.id}")
@@ -1075,72 +1078,145 @@ private fun UsedUpRow(
     val spec = item.spec.trim()
     val target = if (spec.isEmpty()) item.name else "${item.name} ($spec)"
     val addAmount = "${fmtQty(USED_UP_ADD_QUANTITY)} ${UnitNames.of(item.unit)}"
-    Row(
+    // Width is the actual inner card constraint, after the original
+    // horizontal padding exactly once (not the screen-width estimate).
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 72.dp)
             .clip(RoundedCornerShape(12.dp))
             .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.55f))
             .padding(start = 14.dp, end = 10.dp),
-        verticalAlignment = Alignment.CenterVertically
+        contentAlignment = Alignment.CenterStart
     ) {
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            Text(
-                item.name,
-                fontSize = 15.sp,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            if (spec.isNotEmpty()) {
-                Text(
-                    spec,
-                    fontSize = 12.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+        val layout = usedUpResponsiveLayout(maxWidth.value, LocalDensity.current.fontScale)
+        if (layout == UsedUpResponsiveLayout.NORMAL) {
+            Row(
+                modifier = Modifier.fillMaxWidth().heightIn(min = 72.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                UsedUpItemIdentity(item, spec, compact = false, modifier = Modifier.weight(1f))
+                CountQuantityButton(
+                    item = item, display = "0", enabled = countEnabled,
+                    onClick = onCount, tint = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                Spacer(Modifier.width(4.dp))
+                UsedUpRestoreButton(addAmount, target, onRestore, compact = false)
+                UsedUpDeleteButton(target, onDelete, compact = false)
             }
+        } else {
+            // Keep the item identity in its own full-width line so name,
+            // specification and category cannot be squeezed by the actions.
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                UsedUpItemIdentity(item, spec, compact = true, modifier = Modifier.fillMaxWidth())
+                if (layout == UsedUpResponsiveLayout.STACKED) {
+                    CountQuantityButton(
+                        item = item, display = "0", enabled = countEnabled,
+                        onClick = onCount, tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fullWidth = true
+                    )
+                    UsedUpRestoreButton(addAmount, target, onRestore, compact = true)
+                    UsedUpDeleteButton(target, onDelete, compact = true)
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        CountQuantityButton(
+                            item = item, display = "0", enabled = countEnabled,
+                            onClick = onCount, tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            UsedUpRestoreButton(addAmount, target, onRestore, compact = true)
+                            UsedUpDeleteButton(target, onDelete, compact = true)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun UsedUpItemIdentity(
+    item: ItemWithCategory,
+    spec: String,
+    compact: Boolean,
+    modifier: Modifier
+) {
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(
+            item.name,
+            fontSize = 15.sp,
+            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),
+            maxLines = if (compact) Int.MAX_VALUE else 1,
+            overflow = if (compact) TextOverflow.Clip else TextOverflow.Ellipsis
+        )
+        if (spec.isNotEmpty()) {
+            Text(
+                spec,
+                fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = if (compact) Int.MAX_VALUE else 1,
+                overflow = if (compact) TextOverflow.Clip else TextOverflow.Ellipsis
+            )
+        }
+        if (compact) {
+            // The normal weighted single-line category layout remains intact.
+            // For compact cards a single localized path can wrap naturally.
+            if (item.catL1 != null) {
+                val path = listOfNotNull(item.catL1, item.catL2, item.catL3)
+                    .joinToString(" · ") { CategoryNames.of(it) }
+                Text(path, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        } else {
             CategoryPathLine(item)
         }
+    }
+}
 
-        CountQuantityButton(
-            item = item, display = "0", enabled = countEnabled,
-            onClick = onCount, tint = MaterialTheme.colorScheme.onSurfaceVariant
+@Composable
+private fun UsedUpRestoreButton(addAmount: String, target: String, onRestore: () -> Unit, compact: Boolean) {
+    TextButton(
+        onClick = onRestore,
+        contentPadding = PaddingValues(horizontal = 8.dp, vertical = if (compact) 6.dp else 0.dp),
+        modifier = (if (compact) Modifier.fillMaxWidth().heightIn(min = 48.dp)
+            else Modifier.height(32.dp)).semantics {
+            contentDescription = I18n.s("入库 $addAmount：$target", "Add $addAmount: $target")
+        }
+    ) {
+        Text(
+            I18n.s("入库 $addAmount", "Add $addAmount"),
+            modifier = if (compact) Modifier else Modifier.widthIn(max = 112.dp),
+            maxLines = if (compact) Int.MAX_VALUE else 1,
+            overflow = if (compact) TextOverflow.Clip else TextOverflow.Ellipsis,
+            fontSize = 12.sp,
+            color = MaterialTheme.colorScheme.primary
         )
-        Spacer(Modifier.width(4.dp))
+    }
+}
 
-        TextButton(
-            onClick = onRestore,
-            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-            modifier = Modifier.height(32.dp).semantics {
-                contentDescription = I18n.s("入库 $addAmount：$target", "Add $addAmount: $target")
-            }
-        ) {
-            Text(
-                I18n.s("入库 $addAmount", "Add $addAmount"),
-                modifier = Modifier.widthIn(max = 112.dp),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                fontSize = 12.sp,
-                color = MaterialTheme.colorScheme.primary
-            )
+@Composable
+private fun UsedUpDeleteButton(target: String, onDelete: () -> Unit, compact: Boolean) {
+    TextButton(
+        onClick = onDelete,
+        contentPadding = PaddingValues(horizontal = 8.dp, vertical = if (compact) 6.dp else 0.dp),
+        modifier = (if (compact) Modifier.fillMaxWidth().heightIn(min = 48.dp)
+            else Modifier.height(32.dp)).semantics {
+            contentDescription = I18n.s("删除已用完商品：$target", "Delete used-up item: $target")
         }
-        TextButton(
-            onClick = onDelete,
-            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-            modifier = Modifier.height(32.dp).semantics {
-                contentDescription = I18n.s("删除已用完商品：$target", "Delete used-up item: $target")
-            }
-        ) {
-            Text(
-                I18n.s("删除", "Delete"),
-                fontSize = 12.sp,
-                color = MaterialTheme.colorScheme.error
-            )
-        }
+    ) {
+        Text(
+            I18n.s("删除", "Delete"),
+            fontSize = 12.sp,
+            color = MaterialTheme.colorScheme.error
+        )
     }
 }
