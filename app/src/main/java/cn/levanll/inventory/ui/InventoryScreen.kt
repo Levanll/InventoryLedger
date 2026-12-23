@@ -1084,6 +1084,7 @@ private fun UsedUpRow(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 72.dp)
+            .testTag("used-up.card.${item.id}")
             .clip(RoundedCornerShape(12.dp))
             .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.55f))
             .padding(start = 14.dp, end = 10.dp),
