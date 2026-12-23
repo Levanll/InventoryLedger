@@ -1,0 +1,122 @@
+name: Inventory Next API24 official image observation only (branch only)
+
+on:
+  push:
+    branches: [qa/inventory-next-20261223-api24-observe-r1]
+
+permissions:
+  contents: read
+
+jobs:
+  observe-api24-no-app:
+    if: github.repository == 'Levanll/InventoryLedger'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Check out exact observation-only QA commit
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+          path: fixture
+      - name: Set up Java 17
+        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Verify exact product parent and observation-only delta
+        shell: bash
+        working-directory: fixture
+        run: |
+          set -euo pipefail
+          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
+          [[ "$(git rev-list --parents -n1 HEAD)" == "$GITHUB_SHA 90efe297972f1404f056bb3dee229b63155ae44d" ]]
+          [[ "$(git rev-parse 'HEAD^1^{tree}')" == f563ffc506c70c2a7ba2dbacf9d75d26b9d25922 ]]
+          [[ "$(git diff --name-status HEAD^1 HEAD)" == "$(printf 'A\t.github/workflows/hosted-inventory-next-api24-observe.yml')" ]]
+          [[ -z "$(git status --porcelain --untracked-files=all)" ]]
+      - name: Install official Android emulator and API 24 SDK system image
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk_root="${ANDROID_SDK_ROOT:-${ANDROID_HOME:?Android SDK is unavailable}}"
+          sdkmanager=""
+          for d in "$sdk_root/cmdline-tools/latest/bin" "$sdk_root/cmdline-tools/12.0/bin" "$sdk_root/tools/bin"; do
+            if [[ -x "$d/sdkmanager" && -x "$d/avdmanager" ]]; then sdkmanager="$d/sdkmanager"; break; fi
+          done
+          if [[ -z "$sdkmanager" ]]; then echo ANDROID_CMDLINE_TOOLS_MISSING; exit 1; fi
+          dirname -- "$sdkmanager" >> "$GITHUB_PATH"
+          timeout 8m "$sdkmanager" --sdk_root="$sdk_root" --install emulator platform-tools 'system-images;android-24;google_apis;x86_64' </dev/null
+      - name: Observe only the fresh disposable API24 official image identity (no app install)
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Grant only the runner identity temporary access to its KVM device.
+          # Never change device ownership, global modes or user groups.
+          sdk_root="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
+          if [[ ! -c /dev/kvm ]]; then echo KVM_DEVICE_MISSING; exit 1; fi
+          if [[ -z "$sdk_root" || ! -x "$sdk_root/emulator/emulator" ]]; then echo EMULATOR_BINARY_MISSING; exit 1; fi
+          if ! command -v setfacl >/dev/null || ! command -v getfacl >/dev/null; then echo ACL_TOOLS_MISSING; exit 1; fi
+          runner_user="$(id -un)"
+          [[ "$(id -u)" != 0 ]]
+          acl="$(mktemp)"
+          getfacl --absolute-names /dev/kvm > "$acl"
+          trap 'sudo -n setfacl --restore="$acl"; rm -f -- "$acl"' EXIT
+          sudo -n setfacl -m "u:$runner_user:rw" /dev/kvm
+          [[ -r /dev/kvm && -w /dev/kvm ]] || { echo KVM_ACCESS_UNAVAILABLE; exit 1; }
+          timeout 30s "$sdk_root/emulator/emulator" -accel-check
+          echo EMULATOR_ACCEL_CHECK=passed
+
+          scratch="$(mktemp -d "$RUNNER_TEMP/android-boot.XXXXXXXX")"
+          export ANDROID_USER_HOME="$scratch/user"
+          export ANDROID_AVD_HOME="$scratch/avd"
+          mkdir -p "$ANDROID_USER_HOME" "$ANDROID_AVD_HOME"
+          adb="$sdk_root/platform-tools/adb"
+          emulator="$sdk_root/emulator/emulator"
+          proc=""
+          cleanup() {
+            if [[ -n "$proc" ]]; then kill "$proc" 2>/dev/null || true; fi
+            sudo -n setfacl --restore="$acl"
+            rm -f -- "$acl"
+          }
+          trap cleanup EXIT
+          name="github_qa_avd_${GITHUB_RUN_ID}_${GITHUB_RUN_ATTEMPT}"
+          serial=emulator-5582
+          if timeout 15s "$adb" devices | grep -Eq "^$serial[[:space:]]"; then echo SERIAL_IN_USE; exit 1; fi
+          timeout 90s avdmanager create avd --name "$name" --package 'system-images;android-24;google_apis;x86_64' <<< no
+          "$emulator" -avd "$name" -port 5582 -accel on -no-window -no-snapshot -no-audio -no-boot-anim -gpu swiftshader > "$scratch/emulator.log" 2>&1 &
+          proc=$!
+          booted=0
+          deadline=$((SECONDS + 360))
+          while (( SECONDS < deadline )); do
+            if ! kill -0 "$proc" 2>/dev/null; then tail -n 30 "$scratch/emulator.log"; echo AVD_PROCESS_EXITED; exit 1; fi
+            ready="$(timeout 8s "$adb" -s "$serial" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)"
+            if [[ "$ready" == 1 ]] && timeout 8s "$adb" -s "$serial" shell pm path android >/dev/null 2>&1; then
+              details="$(timeout 8s "$adb" -s "$serial" emu avd name | tr -d '\r')"
+              api="$(timeout 8s "$adb" -s "$serial" shell getprop ro.build.version.sdk | tr -d '\r')"
+              [[ "$(printf '%s\n' "$details" | sed -n '1p')" == "$name" && "$api" == 24 ]]
+              booted=1
+              break
+            fi
+            sleep 3
+          done
+          if [[ "$booted" != 1 ]]; then
+            tail -n 30 "$scratch/emulator.log"
+            echo ANDROID_BOOT_TIMEOUT
+            exit 1
+          fi
+
+          fingerprint="$(timeout 8s "$adb" -s "$serial" shell getprop ro.build.fingerprint | tr -d '\r')"
+          hardware="$(timeout 8s "$adb" -s "$serial" shell getprop ro.hardware | tr -d '\r')"
+          model="$(timeout 8s "$adb" -s "$serial" shell getprop ro.product.model | tr -d '\r')"
+          [[ "$api" == 24 && "$hardware" == ranchu && "$model" == "Android SDK built for x86_64" && "$fingerprint" == *sdk* && "$fingerprint" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+:[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+:[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ && ${#fingerprint} -le 160 ]]
+          printf 'QA_ANDROID_API=%s\nQA_ANDROID_HARDWARE=%s\nQA_ANDROID_MODEL=%s\nQA_ANDROID_FINGERPRINT=%s\n' "$api" "$hardware" "$model" "$fingerprint"
+          echo ANDROID_API24_BOOT=passed
+
+          # Read package existence only. No app/test APKs are built, installed or launched.
+          for pkg in cn.levanll.inventory cn.levanll.inventory.test cn.levanll.inventory.next cn.levanll.inventory.next.test; do
+            existing="$(timeout 12s "$adb" -s "$serial" shell pm list packages "$pkg" | tr -d '\r')"
+            if grep -Fxq "package:$pkg" <<< "$existing"; then echo PACKAGE_ALREADY_PRESENT; exit 1; fi
+          done
+          echo FOUR_TARGET_PACKAGES_ABSENT=passed
+          echo INVENTORY_NEXT_API24_OBSERVATION_ONLY=passed_no_app_install_no_data
