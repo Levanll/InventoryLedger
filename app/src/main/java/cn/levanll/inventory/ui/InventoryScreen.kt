@@ -139,21 +139,6 @@ fun InventoryScreen(
         countDialog != CountDialogState.Closed, pendingDelete != null,
         pendingUsedUpDelete != null, state.expiredOnLaunch.isNotEmpty()
     )
-    val restockExpiryReason = when (state.launchExpiryDecision) {
-        LaunchExpiryDecision.PENDING -> I18n.s("补货清单：正在检查过期商品，暂不可用。", "Restock needs: checking expired items; temporarily unavailable.")
-        LaunchExpiryDecision.UNAVAILABLE -> I18n.s("补货清单：过期检查未完成，本次不可用。", "Restock needs: the expiry check did not complete; unavailable this session.")
-        LaunchExpiryDecision.RESOLVED -> null
-    }
-    val restockLabel = when (state.launchExpiryDecision) {
-        LaunchExpiryDecision.PENDING -> I18n.s("过期检查中", "Expiry check…")
-        LaunchExpiryDecision.UNAVAILABLE -> I18n.s("过期检查失败", "Expiry failed")
-        LaunchExpiryDecision.RESOLVED -> I18n.s("补货清单", "Restock")
-    }
-    val expiryReviewReason = when (state.launchExpiryDecision) {
-        LaunchExpiryDecision.PENDING -> I18n.s("临期清单：正在检查过期商品，暂不可用。", "Expiry review: checking expired items; temporarily unavailable.")
-        LaunchExpiryDecision.UNAVAILABLE -> I18n.s("临期清单：过期检查未完成，本次不可用。", "Expiry review: the startup expiry check did not complete; unavailable this session.")
-        LaunchExpiryDecision.RESOLVED -> null
-    }
     val reviewEntryEnabled = state.allowsRestockAfterExpiry && !inboundShowing &&
         priority == InventoryModalPriority.NONE && restockState === RestockDialogState.Closed
     val countEntryEnabled = priority == InventoryModalPriority.NONE &&
@@ -493,62 +478,13 @@ fun InventoryScreen(
             }
         }
 
-        // Separate footer: at least 64dp, but allow the full-size localized label
-        // to wrap/grow instead of clipping at larger system font scales.
-        // The weighted list above yields space; Add remains 56dp at end16.
-        Row(
-            modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 16.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            BoxWithConstraints(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-                val restockEntry: @Composable (Modifier) -> Unit = { modifier ->
-                    TextButton(
-                        modifier = modifier.heightIn(min = 48.dp).testTag("restock.open")
-                            .semantics { restockExpiryReason?.let { stateDescription = it } },
-                        enabled = reviewEntryEnabled,
-                        onClick = restock::open,
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
-                    ) {
-                        Text(restockLabel, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
-                    }
-                }
-                val expiryEntry: @Composable (Modifier) -> Unit = { modifier ->
-                    TextButton(
-                        modifier = modifier.heightIn(min = 48.dp).testTag("expiry.review.open")
-                            .semantics { expiryReviewReason?.let { stateDescription = it } },
-                        enabled = reviewEntryEnabled,
-                        onClick = restock::openExpiry,
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
-                    ) {
-                        Text(I18n.s("临期", "Expiry"), modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
-                    }
-                }
-                // Wide normal text can share a row; use the full left width for
-                // each label at narrow/large-font sizes. No fixed text height.
-                if (maxWidth >= 220.dp && LocalDensity.current.fontScale < 1.5f &&
-                    state.launchExpiryDecision == LaunchExpiryDecision.RESOLVED) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        restockEntry(Modifier.weight(3f))
-                        expiryEntry(Modifier.weight(2f))
-                    }
-                } else {
-                    Column(Modifier.fillMaxWidth()) {
-                        restockEntry(Modifier.fillMaxWidth())
-                        expiryEntry(Modifier.fillMaxWidth())
-                    }
-                }
-            }
-            Spacer(Modifier.width(8.dp))
-            Box(
-                modifier = Modifier
-                    .size(56.dp)
-                    .background(MaterialTheme.colorScheme.primary, CircleShape)
-                    .clickable { openInboundIfClosed(null) },
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(Icons.Default.Add, I18n.s("入库", "Add Stock"), tint = Color.White, modifier = Modifier.size(28.dp))
-            }
-        }
+        InventoryReviewFooter(
+            launchExpiryDecision = state.launchExpiryDecision,
+            reviewEntryEnabled = reviewEntryEnabled,
+            onRestock = restock::open,
+            onExpiry = restock::openExpiry,
+            onAdd = { openInboundIfClosed(null) }
+        )
     }
 
     // Render exactly one modal. If a higher-priority async decision arrives
@@ -696,6 +632,88 @@ fun InventoryScreen(
             is RestockDialogState.ExpiryLoading, is RestockDialogState.ExpiryTerminal -> ExpiryReviewDialog(
                 state = restockState, onRefresh = restock::refresh, onClose = restock::close
             )
+        }
+    }
+}
+
+/** Same production footer; pure inputs keep controlled-state geometry tests separate from startup IO. */
+@Composable
+internal fun InventoryReviewFooter(
+    launchExpiryDecision: LaunchExpiryDecision,
+    reviewEntryEnabled: Boolean,
+    onRestock: () -> Unit,
+    onExpiry: () -> Unit,
+    onAdd: () -> Unit
+) {
+    val restockExpiryReason = when (launchExpiryDecision) {
+        LaunchExpiryDecision.PENDING -> I18n.s("补货清单：正在检查过期商品，暂不可用。", "Restock needs: checking expired items; temporarily unavailable.")
+        LaunchExpiryDecision.UNAVAILABLE -> I18n.s("补货清单：过期检查未完成，本次不可用。", "Restock needs: the expiry check did not complete; unavailable this session.")
+        LaunchExpiryDecision.RESOLVED -> null
+    }
+    val restockLabel = when (launchExpiryDecision) {
+        LaunchExpiryDecision.PENDING -> I18n.s("过期检查中", "Expiry check…")
+        LaunchExpiryDecision.UNAVAILABLE -> I18n.s("过期检查失败", "Expiry failed")
+        LaunchExpiryDecision.RESOLVED -> I18n.s("补货清单", "Restock")
+    }
+    val expiryReviewReason = when (launchExpiryDecision) {
+        LaunchExpiryDecision.PENDING -> I18n.s("临期清单：正在检查过期商品，暂不可用。", "Expiry review: checking expired items; temporarily unavailable.")
+        LaunchExpiryDecision.UNAVAILABLE -> I18n.s("临期清单：过期检查未完成，本次不可用。", "Expiry review: the startup expiry check did not complete; unavailable this session.")
+        LaunchExpiryDecision.RESOLVED -> null
+    }
+    // Separate footer: at least 64dp, but allow the full-size localized label
+    // to wrap/grow instead of clipping at larger system font scales.
+    // The weighted list above yields space; Add remains 56dp at end16.
+    Row(
+        modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        BoxWithConstraints(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+            val restockEntry: @Composable (Modifier) -> Unit = { modifier ->
+                TextButton(
+                    modifier = modifier.heightIn(min = 48.dp).testTag("restock.open")
+                        .semantics { restockExpiryReason?.let { stateDescription = it } },
+                    enabled = reviewEntryEnabled,
+                    onClick = onRestock,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                ) {
+                    Text(restockLabel, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
+                }
+            }
+            val expiryEntry: @Composable (Modifier) -> Unit = { modifier ->
+                TextButton(
+                    modifier = modifier.heightIn(min = 48.dp).testTag("expiry.review.open")
+                        .semantics { expiryReviewReason?.let { stateDescription = it } },
+                    enabled = reviewEntryEnabled,
+                    onClick = onExpiry,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                ) {
+                    Text(I18n.s("临期", "Expiry"), modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
+                }
+            }
+            // Wide normal text can share a row; use the full left width for
+            // each label at narrow/large-font sizes. No fixed text height.
+            if (maxWidth >= 220.dp && LocalDensity.current.fontScale < 1.5f &&
+                launchExpiryDecision == LaunchExpiryDecision.RESOLVED) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    restockEntry(Modifier.weight(3f))
+                    expiryEntry(Modifier.weight(2f))
+                }
+            } else {
+                Column(Modifier.fillMaxWidth()) {
+                    restockEntry(Modifier.fillMaxWidth())
+                    expiryEntry(Modifier.fillMaxWidth())
+                }
+            }
+        }
+        Spacer(Modifier.width(8.dp))
+        Box(
+            modifier = Modifier
+                .size(56.dp)
+                .background(MaterialTheme.colorScheme.primary, CircleShape)
+                .clickable { onAdd() },
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(Icons.Default.Add, I18n.s("入库", "Add Stock"), tint = Color.White, modifier = Modifier.size(28.dp))
         }
     }
 }
