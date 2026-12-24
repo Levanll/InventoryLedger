@@ -88,6 +88,47 @@ import kotlinx.coroutines.flow.collect
 
 private const val USED_UP_ADD_QUANTITY = 1.0
 
+@Composable
+private fun InventoryWindowStatus(
+    presentation: InventoryWindowPresentation,
+    count: Int,
+    enabled: Boolean,
+    onMore: () -> Unit
+) {
+    val message = when (presentation) {
+        InventoryWindowPresentation.HIDDEN -> return
+        InventoryWindowPresentation.MORE -> I18n.s(
+            "已加载 ${count} 项有库存商品。读取时还有更多匹配项。",
+            "${count} in-stock entries loaded. More matches found in that read."
+        )
+        InventoryWindowPresentation.CAP -> I18n.s(
+            "已加载 ${count} 项有库存商品（显示上限）。读取时还有更多匹配项。请缩小搜索范围或分类筛选。",
+            "${count} in-stock entries loaded (limit). More matches found in that read. Refine search or category."
+        )
+    }
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Text(
+            message,
+            modifier = Modifier.fillMaxWidth(),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.bodyMedium
+        )
+        if (presentation == InventoryWindowPresentation.MORE) {
+            TextButton(
+                onClick = onMore,
+                enabled = enabled,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+            ) {
+                Text(
+                    I18n.s("显示更多", "Show more"),
+                    modifier = Modifier.fillMaxWidth(),
+                    textAlign = TextAlign.Center
+                )
+            }
+        }
+    }
+}
+
 /**
  * 库存总览
  *
@@ -100,9 +141,16 @@ private const val USED_UP_ADD_QUANTITY = 1.0
 fun InventoryScreen(
     vm: MainViewModel,
     onOpenInbound: (Long?) -> Unit,
-    isInboundShowing: () -> Boolean = { false }
+    isInboundShowing: () -> Boolean = { false },
+    isInventoryShowing: () -> Boolean = { true }
 ) {
     val state by vm.inventory.collectAsState()
+    val windowEntry = remember(vm) { InventoryWindowEntryLifetime() }
+    val inventoryVisibility = rememberUpdatedState(isInventoryShowing)
+    DisposableEffect(windowEntry) {
+        windowEntry.attach()
+        onDispose { windowEntry.dispose() }
+    }
     // Both surfaces describe the same moment for this inventory snapshot.
     val expiryAsOfMillis = remember(state.items, state.expiredOnLaunch) {
         System.currentTimeMillis()
@@ -344,6 +392,12 @@ fun InventoryScreen(
                     EmptyState(I18n.s("还没有商品", "No items yet"), I18n.s("立即入库", "Add now")) { openInboundIfClosed(null) }
                 else -> {
                     val listState = rememberLazyListState()
+                    // Capture the exact rendered snapshot, not the delegated live state
+                    // inside the asynchronous LazyColumn item content or its callback.
+                    val displayed = state
+                    val windowPresentation = inventoryWindowPresentation(displayed)
+                    val windowEntryEnabled = priority == InventoryModalPriority.NONE &&
+                        restockState === RestockDialogState.Closed && !inboundShowing && isInventoryShowing()
 
                     // items 已按分类树排好序（一级→二级→三级），
                     // groupBy 保持插入顺序，嵌套两层即得到正确的两级分组。
@@ -363,6 +417,23 @@ fun InventoryScreen(
                             // Only ordinary spacing is needed inside the list.
                             contentPadding = PaddingValues(top = 8.dp, bottom = 8.dp)
                         ) {
+                            if (windowPresentation != InventoryWindowPresentation.HIDDEN) {
+                                item(key = "inventory_window_status") {
+                                    InventoryWindowStatus(
+                                        presentation = windowPresentation,
+                                        count = displayed.items.size,
+                                        enabled = windowEntryEnabled,
+                                        onMore = {
+                                            windowEntry.requestMore(
+                                                displayed, vm.inventory.value,
+                                                inventoryVisibility.value(), canStartInventoryAction(),
+                                                vm::showMoreInventory
+                                            )
+                                        }
+                                    )
+                                }
+                            }
+
                             groups.forEach { (rootName, subGroups) ->
                                 val allRows = subGroups.values.flatten()
                                 val rootId = allRows.firstOrNull()?.catL1Id
