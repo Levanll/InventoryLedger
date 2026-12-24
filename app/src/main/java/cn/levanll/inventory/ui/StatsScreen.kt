@@ -560,7 +560,10 @@ private fun DetailScreen(
         TextButton(
             onClick = onBack,
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("stats.detail.back")
-        ) { Text(I18n.s("返回", "Back")) }
+        ) {
+            Text(I18n.s("返回", "Back"), modifier = Modifier.fillMaxWidth(),
+                textAlign = TextAlign.Center)
+        }
         LazyColumn(
             modifier = Modifier.weight(1f).fillMaxWidth().testTag("stats.detail.list"),
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
@@ -591,7 +594,10 @@ private fun DetailScreen(
                         TextButton(
                             onClick = { onRetry(detail) },
                             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("stats.detail.retry")
-                        ) { Text(I18n.s("重试", "Retry")) }
+                        ) {
+                            Text(I18n.s("重试", "Retry"), modifier = Modifier.fillMaxWidth(),
+                                textAlign = TextAlign.Center)
+                        }
                     }
                 }
                 is StatsDetailPhase.Ready -> {
