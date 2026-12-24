@@ -1,0 +1,154 @@
+package cn.levanll.inventory.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import cn.levanll.inventory.domain.RestockLevel
+import cn.levanll.inventory.domain.RestockNeed
+import cn.levanll.inventory.domain.RestockObservation
+import cn.levanll.inventory.i18n.I18n
+import cn.levanll.inventory.i18n.UnitNames
+
+@Composable
+internal fun RestockDialog(
+    state: RestockDialogState,
+    onRefresh: (RestockDialogState.Terminal) -> Unit,
+    onClose: (Any) -> Unit
+) {
+    val owner = when (state) {
+        RestockDialogState.Closed -> return
+        is RestockDialogState.Loading -> state.owner
+        is RestockDialogState.Terminal -> state.owner
+    }
+    val terminal = state as? RestockDialogState.Terminal
+    Dialog(
+        onDismissRequest = { onClose(owner) },
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            modifier = Modifier.fillMaxWidth(0.94f).fillMaxHeight(0.90f).testTag("restock.dialog"),
+            shape = MaterialTheme.shapes.large,
+            color = MaterialTheme.colorScheme.surface
+        ) {
+            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(I18n.s("补货清单", "Restock needs"), style = MaterialTheme.typography.titleLarge)
+                // Only list content scrolls. Close and Refresh stay outside the bounded viewport.
+                LazyColumn(
+                    modifier = Modifier.weight(1f).fillMaxWidth().testTag("restock.list"),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    item(key = "scope") {
+                        Text(
+                            I18n.s(
+                                "账面库存的本地快照，不受当前搜索或分类筛选影响。只检查未删除且启用正数阈值的商品，包括保留的已用完商品。不是采购建议。",
+                                "Local snapshot of recorded stock, independent of search or category filters. It checks non-deleted items with a positive threshold, including retained depleted items. Not purchasing advice."
+                            ),
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.testTag("restock.scope")
+                        )
+                    }
+                    when (val result = terminal?.result) {
+                        null -> item(key = "loading") {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                CircularProgressIndicator()
+                                Text(I18n.s("正在读取补货清单…", "Reading restock needs…"),
+                                    modifier = Modifier.testTag("restock.loading"))
+                            }
+                        }
+                        is RestockObservation.Ready -> {
+                            item(key = "ready") {
+                                Text(
+                                    if (result.needs.isEmpty()) I18n.s(
+                                        "没有商品处于已设置阈值或以下。",
+                                        "No items are at or below their configured thresholds."
+                                    ) else I18n.s("共 ${result.needs.size} 条商品记录", "${result.needs.size} item records"),
+                                    modifier = Modifier.testTag(if (result.needs.isEmpty()) "restock.empty" else "restock.ready")
+                                )
+                            }
+                            items(result.needs, key = { it.id }) { need -> RestockNeedRow(need) }
+                        }
+                        else -> item(key = "unavailable") {
+                            Text(restockUnavailable(result), color = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.testTag("restock.unavailable"))
+                        }
+                    }
+                }
+                if (terminal != null) {
+                    TextButton(
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("restock.refresh"),
+                        onClick = { onRefresh(terminal) }
+                    ) { Text(I18n.s("刷新", "Refresh")) }
+                }
+                TextButton(
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("restock.close"),
+                    onClick = { onClose(owner) }
+                ) { Text(I18n.s("关闭", "Close")) }
+            }
+        }
+    }
+}
+
+private fun restockUnavailable(result: RestockObservation): String = when (result) {
+    RestockObservation.TooManyConfigured -> I18n.s(
+        "未删除且配置了阈值或阈值异常的记录超过 500 条。无法完整显示清单。",
+        "More than 500 non-deleted records have a configured or invalid threshold. The complete list cannot be shown."
+    )
+    RestockObservation.TooMuchText -> I18n.s(
+        "商品文字数据超出安全读取上限。无法完整显示清单。",
+        "Item text exceeds the safe read limit. The complete list cannot be shown."
+    )
+    RestockObservation.Unsupported -> I18n.s(
+        "现有库存数据超限或无法识别。无法完整显示清单。",
+        "Current stock data contains unsupported values or exceeds safe limits. The complete list cannot be shown."
+    )
+    RestockObservation.ReadFailed -> I18n.s(
+        "无法读取补货清单。请手动刷新。",
+        "Could not read restock needs. Refresh manually."
+    )
+    is RestockObservation.Ready -> error("restock_not_unavailable")
+}
+
+@Composable
+private fun RestockNeedRow(need: RestockNeed) {
+    val unit = UnitNames.of(need.unit)
+    val quantity = fmtRestockCents(need.quantityCents)
+    val threshold = fmtRestockCents(need.thresholdCents)
+    val deficit = fmtRestockCents(need.differenceCents)
+    val level = when (need.level) {
+        RestockLevel.DEPLETED -> I18n.s("已用完", "Depleted")
+        RestockLevel.BELOW -> I18n.s("低于阈值", "Below threshold")
+        RestockLevel.AT_THRESHOLD -> I18n.s("达到阈值", "At threshold")
+    }
+    Column(
+        modifier = Modifier.fillMaxWidth().testTag("restock.item.${need.id}"),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Text(need.name, style = MaterialTheme.typography.titleMedium, modifier = Modifier.testTag("restock.name.${need.id}"))
+        if (need.spec.isNotEmpty()) {
+            Text(need.spec, modifier = Modifier.testTag("restock.spec.${need.id}"))
+        }
+        Text(level, modifier = Modifier.testTag("restock.level.${need.id}"))
+        Text(I18n.s("账面库存：$quantity $unit", "Recorded stock: $quantity $unit"),
+            modifier = Modifier.testTag("restock.quantity.${need.id}"))
+        Text(I18n.s("库存阈值：$threshold $unit", "Stock threshold: $threshold $unit"),
+            modifier = Modifier.testTag("restock.threshold.${need.id}"))
+        Text(I18n.s("与阈值差额：$deficit $unit", "Shortfall to threshold: $deficit $unit"),
+            modifier = Modifier.testTag("restock.difference.${need.id}"))
+    }
+}

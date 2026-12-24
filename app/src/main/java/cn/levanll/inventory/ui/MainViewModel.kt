@@ -22,6 +22,8 @@ import cn.levanll.inventory.domain.InventoryService
 import cn.levanll.inventory.domain.MonthItemRow
 import cn.levanll.inventory.domain.MonthOverview
 import cn.levanll.inventory.domain.PhysicalCountService
+import cn.levanll.inventory.domain.RestockObservation
+import cn.levanll.inventory.domain.RestockReader
 import cn.levanll.inventory.domain.StatsService
 import cn.levanll.inventory.domain.UpdateChecker
 import cn.levanll.inventory.domain.UpdateDownloader
@@ -280,6 +282,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     // ==========================================================
     // 库存页
     // ==========================================================
+
+    /** The caller owns this one read's lifecycle. No inventory refresh or write. */
+    internal suspend fun readRestockNeeds(): RestockObservation = withContext(Dispatchers.IO) {
+        RestockReader(db).observe()
+    }
 
     fun refreshInventory() {
         val request = beginInventoryRefresh()

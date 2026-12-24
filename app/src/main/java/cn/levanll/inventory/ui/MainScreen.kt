@@ -84,7 +84,8 @@ fun MainScreen(vm: MainViewModel) {
             when (currentTab) {
                 0 -> InventoryScreen(
                     vm = vm,
-                    onOpenInbound = { openInbound(it) }
+                    onOpenInbound = { openInbound(it) },
+                    isInboundShowing = { showInbound }
                 )
                 else -> {
                     // 每次切到统计页都重载本月数据。

@@ -40,6 +40,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -74,6 +78,7 @@ import cn.levanll.inventory.data.dao.CategoryStat
 import cn.levanll.inventory.data.dao.ItemWithCategory
 import cn.levanll.inventory.domain.Constants
 import cn.levanll.inventory.domain.ExpiryStatus
+import kotlinx.coroutines.flow.collect
 
 private const val USED_UP_ADD_QUANTITY = 1.0
 
@@ -88,7 +93,8 @@ private const val USED_UP_ADD_QUANTITY = 1.0
 @Composable
 fun InventoryScreen(
     vm: MainViewModel,
-    onOpenInbound: (Long?) -> Unit
+    onOpenInbound: (Long?) -> Unit,
+    isInboundShowing: () -> Boolean = { false }
 ) {
     val state by vm.inventory.collectAsState()
     // Both surfaces describe the same moment for this inventory snapshot.
@@ -100,9 +106,51 @@ fun InventoryScreen(
     var pendingDelete by remember { mutableStateOf<ItemWithCategory?>(null) }
     var pendingUsedUpDelete by remember { mutableStateOf<ItemWithCategory?>(null) }
     val countDialog by vm.physicalCountDialog.collectAsState()
-    val countIdle = countDialog == CountDialogState.Closed
-    val countEntryEnabled = countIdle && pendingDelete == null && pendingUsedUpDelete == null &&
-        state.ownsVisibleRows && state.expiredOnLaunch.isEmpty()
+    val restockScope = rememberCoroutineScope()
+    val inboundVisibility = rememberUpdatedState(isInboundShowing)
+    val restock = remember(vm, restockScope) {
+        RestockDialogController(restockScope, vm::readRestockNeeds) {
+            !inboundVisibility.value() && inventoryModalPriority(
+                vm.physicalCountDialog.value != CountDialogState.Closed,
+                pendingDelete != null, pendingUsedUpDelete != null,
+                vm.inventory.value.expiredOnLaunch.isNotEmpty()
+            ) == InventoryModalPriority.NONE
+        }
+    }
+    val restockState by restock.state.collectAsState()
+    val inboundShowing = isInboundShowing()
+    DisposableEffect(restock) { onDispose { restock.dispose() } }
+    LaunchedEffect(restock, inboundShowing) {
+        if (isInboundShowing()) restock.preempt()
+    }
+    // Observe the actual VM state, not just the last composed value.
+    LaunchedEffect(vm, restock) {
+        vm.inventory.collect { if (vm.inventory.value.expiredOnLaunch.isNotEmpty()) restock.preempt() }
+    }
+    LaunchedEffect(vm, restock) {
+        vm.physicalCountDialog.collect { if (vm.physicalCountDialog.value != CountDialogState.Closed) restock.preempt() }
+    }
+    val priority = inventoryModalPriority(
+        countDialog != CountDialogState.Closed, pendingDelete != null,
+        pendingUsedUpDelete != null, state.expiredOnLaunch.isNotEmpty()
+    )
+    val countEntryEnabled = priority == InventoryModalPriority.NONE &&
+        restockState === RestockDialogState.Closed && state.ownsVisibleRows && !inboundShowing
+    // Direct callbacks are not already-authorized asynchronous stock outcomes.
+    // Re-read every modal/overlay gate at the callback, not a composed boolean.
+    fun canStartInventoryAction(): Boolean =
+        restock.isClosed() && !isInboundShowing() && inventoryModalPriority(
+            vm.physicalCountDialog.value != CountDialogState.Closed,
+            pendingDelete != null, pendingUsedUpDelete != null,
+            vm.inventory.value.expiredOnLaunch.isNotEmpty()
+        ) == InventoryModalPriority.NONE
+
+    fun openInboundIfClosed(id: Long?) {
+        if (canStartInventoryAction()) onOpenInbound(id)
+    }
+    fun openCountIfClosed(item: ItemWithCategory) {
+        if (canStartInventoryAction()) vm.openPhysicalCount(item)
+    }
 
     Column(modifier = Modifier.fillMaxSize()) {
         // Keep the scrolling/header area separate from the fixed Add action.
@@ -237,7 +285,7 @@ fun InventoryScreen(
                                 .padding(start = 8.dp)
                                 .widthIn(max = 180.dp)
                                 .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(10.dp))
-                                .clickable { onOpenInbound(r.id) }
+                                .clickable { openInboundIfClosed(r.id) }
                                 .padding(horizontal = 8.dp, vertical = 4.dp)
                         )
                     }
@@ -279,7 +327,7 @@ fun InventoryScreen(
                     }
                 }
                 emptyPresentation == InventoryEmptyPresentation.FIRST_ITEM ->
-                    EmptyState(I18n.s("还没有商品", "No items yet"), I18n.s("立即入库", "Add now")) { onOpenInbound(null) }
+                    EmptyState(I18n.s("还没有商品", "No items yet"), I18n.s("立即入库", "Add now")) { openInboundIfClosed(null) }
                 else -> {
                     val listState = rememberLazyListState()
 
@@ -348,16 +396,24 @@ fun InventoryScreen(
                                                     ItemRowWithStepper(
                                                         item = item,
                                                         expiryAsOfMillis = expiryAsOfMillis,
-                                                        onOpen = { onOpenInbound(item.id) },
+                                                        onOpen = { openInboundIfClosed(item.id) },
                                                         onMinus = { amount ->
-                                                            vm.adjustQty(item.id, -amount) { zero -> pendingDelete = zero }
+                                                            if (canStartInventoryAction()) {
+                                                                vm.adjustQty(item.id, -amount) { zero ->
+                                                                    // This async result belongs to an already
+                                                                    // committed authorized stock action.
+                                                                    // Establish priority before cancelling Restock.
+                                                                    pendingDelete = zero
+                                                                    restock.preempt()
+                                                                }
+                                                            }
                                                         },
                                                         onPlus = {
                                                             val step = Constants.stepOfUnit(item.unit)
-                                                            vm.adjustQty(item.id, step)
+                                                            if (canStartInventoryAction()) vm.adjustQty(item.id, step)
                                                         },
                                                         countEnabled = countEntryEnabled && item.quantity.isFinite() && item.quantity >= 0.0,
-                                                        onCount = { vm.openPhysicalCount(item) }
+                                                        onCount = { openCountIfClosed(item) }
                                                     )
                                                 }
                                             }
@@ -384,11 +440,13 @@ fun InventoryScreen(
                                             UsedUpRow(
                                                 item = item,
                                                 onRestore = {
-                                                    vm.restoreUsedUp(item.id, item.name, USED_UP_ADD_QUANTITY)
+                                                    if (canStartInventoryAction()) vm.restoreUsedUp(item.id, item.name, USED_UP_ADD_QUANTITY)
                                                 },
-                                                onDelete = { pendingUsedUpDelete = item },
+                                                onDelete = {
+                                                    if (canStartInventoryAction()) pendingUsedUpDelete = item
+                                                },
                                                 countEnabled = countEntryEnabled && item.quantity == 0.0,
-                                                onCount = { vm.openPhysicalCount(item) }
+                                                onCount = { openCountIfClosed(item) }
                                             )
                                         }
                                     }
@@ -413,17 +471,26 @@ fun InventoryScreen(
             }
         }
 
-        // Fixed non-overlapping 64dp footer: 4dp + 56dp action + 4dp.
-        // The content above is weighted and clipped to its own viewport.
-        Box(
-            modifier = Modifier.fillMaxWidth().height(64.dp).padding(end = 16.dp),
-            contentAlignment = Alignment.CenterEnd
+        // Fixed non-overlapping 64dp footer. The Add target stays at end16,
+        // 56dp; the read-only Restock action uses only the bounded left area.
+        Row(
+            modifier = Modifier.fillMaxWidth().height(64.dp).padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
+            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                TextButton(
+                    modifier = Modifier.widthIn(min = 48.dp).heightIn(min = 48.dp).testTag("restock.open"),
+                    enabled = !inboundShowing && priority == InventoryModalPriority.NONE &&
+                        restockState === RestockDialogState.Closed,
+                    onClick = restock::open
+                ) { Text(I18n.s("补货清单", "Restock")) }
+            }
+            Spacer(Modifier.width(8.dp))
             Box(
                 modifier = Modifier
                     .size(56.dp)
                     .background(MaterialTheme.colorScheme.primary, CircleShape)
-                    .clickable { onOpenInbound(null) },
+                    .clickable { openInboundIfClosed(null) },
                 contentAlignment = Alignment.Center
             ) {
                 Icon(Icons.Default.Add, I18n.s("入库", "Add Stock"), tint = Color.White, modifier = Modifier.size(28.dp))
@@ -431,134 +498,147 @@ fun InventoryScreen(
         }
     }
 
-    // 归零删除确认
-    val target = pendingDelete
-    if (target != null && countIdle) {
-        val name = inventoryItemLabel(target)
-        AlertDialog(
-            onDismissRequest = { pendingDelete = null },
-            title = { Text(I18n.s("删除「$name」？", "Delete $name?"), fontSize = 16.sp, fontWeight = FontWeight.Medium) },
-            text = {
-                Text(
-                    I18n.s(
-                        "数量已为 0。保留的商品归入「已用完」。\n是否删除该商品？\n\n",
-                        "Quantity is 0. If kept, this item goes to Used up.\nDelete this item?\n\n"
-                    ) +
-                        I18n.s("删除后仍可在「统计 → 月度明细」的历史记录中查到它。", "It still appears in Stats -> Monthly details."),
-                    fontSize = 13.sp
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    vm.deleteZeroItem(target.id, target.name)
-                    pendingDelete = null
-                }) { Text(I18n.s("删除", "Delete"), color = MaterialTheme.colorScheme.error) }
-            },
-            dismissButton = {
-                TextButton(onClick = {
-                    // 归零写入发生在 adjustQty 的 refreshInventory() 之后，
-                    // 那一刻 usedUp 还查不到这条。保留记录必须再刷一次，
-                    // 否则用户点了「保留」却看不到任何东西。
-                    vm.refreshInventory()
-                    pendingDelete = null
-                }) { Text(I18n.s("保留记录", "Keep record")) }
-            }
-        )
-    }
-
-    pendingUsedUpDelete?.takeIf { countIdle }?.let { target ->
-        val live = state.usedUp.firstOrNull { it.id == target.id }
-        val available = state.ownsVisibleRows && sameUsedUpDeleteTarget(target, live)
-        val name = inventoryItemLabel(target)
-        AlertDialog(
-            onDismissRequest = { pendingUsedUpDelete = null },
-            title = { Text(I18n.s("删除「$name」？", "Delete $name?")) },
-            text = {
-                Text(
-                    if (available) I18n.s(
-                        "要从「已用完」列表删除此商品吗？现有库存流水会保留。",
-                        "Delete this item from the Used up list? Existing stock records are kept."
-                    ) else I18n.s(
-                        "此商品已变更或不再可见。请关闭此对话框并重新查看列表。",
-                        "This item changed or is no longer visible. Close this dialog and check the list again."
+    // Render exactly one modal. If a higher-priority async decision arrives
+    // before the observer cancels Restock, hide Restock immediately and let
+    // cancellation/invalidation finish before rendering the existing decision.
+    if ((priority != InventoryModalPriority.NONE || inboundShowing) && restockState !== RestockDialogState.Closed) {
+        LaunchedEffect(restock, priority, inboundShowing) {
+            if (isInboundShowing() || inventoryModalPriority(
+                    vm.physicalCountDialog.value != CountDialogState.Closed,
+                    pendingDelete != null, pendingUsedUpDelete != null,
+                    vm.inventory.value.expiredOnLaunch.isNotEmpty()
+                ) != InventoryModalPriority.NONE) restock.preempt()
+        }
+    } else when (priority) {
+        InventoryModalPriority.ZERO_DELETE -> pendingDelete?.let { target ->
+            val name = inventoryItemLabel(target)
+            AlertDialog(
+                onDismissRequest = { pendingDelete = null },
+                title = { Text(I18n.s("删除「$name」？", "Delete $name?"), fontSize = 16.sp, fontWeight = FontWeight.Medium) },
+                text = {
+                    Text(
+                        I18n.s(
+                            "数量已为 0。保留的商品归入「已用完」。\n是否删除该商品？\n\n",
+                            "Quantity is 0. If kept, this item goes to Used up.\nDelete this item?\n\n"
+                        ) +
+                            I18n.s("删除后仍可在「统计 → 月度明细」的历史记录中查到它。", "It still appears in Stats -> Monthly details."),
+                        fontSize = 13.sp
                     )
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    enabled = available,
-                    onClick = {
-                        val current = vm.inventory.value
-                        val latest = current.usedUp.firstOrNull { it.id == target.id }
-                        if (current.ownsVisibleRows && sameUsedUpDeleteTarget(target, latest)) {
-                            pendingUsedUpDelete = null
-                            vm.deleteZeroItem(target.id, target.name)
-                        }
-                    }
-                ) { Text(I18n.s("删除", "Delete")) }
-            },
-            dismissButton = {
-                TextButton(onClick = { pendingUsedUpDelete = null }) { Text(I18n.s("取消", "Cancel")) }
-            }
-        )
-    }
-
-    // 进入应用时的已过期提醒
-    val expired = state.expiredOnLaunch
-    if (expired.isNotEmpty() && countIdle) {
-        AlertDialog(
-            onDismissRequest = { vm.dismissExpiredDialog() },
-            title = {
-                Text(I18n.s("有 ${expired.size} 件商品已过期", "${expired.size} items expired"), fontSize = 16.sp, fontWeight = FontWeight.Medium)
-            },
-            text = {
-                Column(
-                    modifier = Modifier
-                        .heightIn(max = 360.dp)
-                        .verticalScroll(rememberScrollState())
-                ) {
-                    expired.forEach { it ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    it.name,
-                                    fontSize = 14.sp,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                if (it.categoryPath().isNotEmpty()) {
-                                    Text(
-                                        CategoryNames.ofPath(it.categoryPath()),
-                                        fontSize = 11.sp,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            }
-                            Text(
-                                expiryPresentation(it.expiryAt, expiryAsOfMillis).label(),
-                                fontSize = 12.sp,
-                                color = MaterialTheme.colorScheme.error,
-                                fontWeight = FontWeight.Medium
-                            )
-                        }
-                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        vm.deleteZeroItem(target.id, target.name)
+                        pendingDelete = null
+                    }) { Text(I18n.s("删除", "Delete"), color = MaterialTheme.colorScheme.error) }
+                },
+                dismissButton = {
+                    TextButton(onClick = {
+                        // 归零写入发生在 adjustQty 的 refreshInventory() 之后，
+                        // 那一刻 usedUp 还查不到这条。保留记录必须再刷一次，
+                        // 否则用户点了「保留」却看不到任何东西。
+                        vm.refreshInventory()
+                        pendingDelete = null
+                    }) { Text(I18n.s("保留记录", "Keep record")) }
                 }
-            },
-            confirmButton = {
-                TextButton(onClick = { vm.dismissExpiredDialog() }) { Text(I18n.s("知道了", "Got it")) }
-            }
+            )
+        }
+
+        InventoryModalPriority.USED_DELETE -> pendingUsedUpDelete?.let { target ->
+            val live = state.usedUp.firstOrNull { it.id == target.id }
+            val available = state.ownsVisibleRows && sameUsedUpDeleteTarget(target, live)
+            val name = inventoryItemLabel(target)
+            AlertDialog(
+                onDismissRequest = { pendingUsedUpDelete = null },
+                title = { Text(I18n.s("删除「$name」？", "Delete $name?")) },
+                text = {
+                    Text(
+                        if (available) I18n.s(
+                            "要从「已用完」列表删除此商品吗？现有库存流水会保留。",
+                            "Delete this item from the Used up list? Existing stock records are kept."
+                        ) else I18n.s(
+                            "此商品已变更或不再可见。请关闭此对话框并重新查看列表。",
+                            "This item changed or is no longer visible. Close this dialog and check the list again."
+                        )
+                    )
+                },
+                confirmButton = {
+                    TextButton(
+                        enabled = available,
+                        onClick = {
+                            val current = vm.inventory.value
+                            val latest = current.usedUp.firstOrNull { it.id == target.id }
+                            if (current.ownsVisibleRows && sameUsedUpDeleteTarget(target, latest)) {
+                                pendingUsedUpDelete = null
+                                vm.deleteZeroItem(target.id, target.name)
+                            }
+                        }
+                    ) { Text(I18n.s("删除", "Delete")) }
+                },
+                dismissButton = {
+                    TextButton(onClick = { pendingUsedUpDelete = null }) { Text(I18n.s("取消", "Cancel")) }
+                }
+            )
+        }
+
+        InventoryModalPriority.EXPIRED -> {
+            val expired = state.expiredOnLaunch
+            AlertDialog(
+                onDismissRequest = { vm.dismissExpiredDialog() },
+                title = {
+                    Text(I18n.s("有 ${expired.size} 件商品已过期", "${expired.size} items expired"), fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                },
+                text = {
+                    Column(
+                        modifier = Modifier
+                            .heightIn(max = 360.dp)
+                            .verticalScroll(rememberScrollState())
+                    ) {
+                        expired.forEach { it ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        it.name,
+                                        fontSize = 14.sp,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    if (it.categoryPath().isNotEmpty()) {
+                                        Text(
+                                            CategoryNames.ofPath(it.categoryPath()),
+                                            fontSize = 11.sp,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                                Text(
+                                    expiryPresentation(it.expiryAt, expiryAsOfMillis).label(),
+                                    fontSize = 12.sp,
+                                    color = MaterialTheme.colorScheme.error,
+                                    fontWeight = FontWeight.Medium
+                                )
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = { vm.dismissExpiredDialog() }) { Text(I18n.s("知道了", "Got it")) }
+                }
+            )
+        }
+        InventoryModalPriority.COUNT -> PhysicalCountDialog(
+            state = countDialog,
+            onEdit = vm::editPhysicalCount,
+            onConfirm = vm::confirmPhysicalCount,
+            onRecheck = vm::recheckPhysicalCount,
+            onRefresh = vm::refreshPhysicalCount,
+            onClose = vm::closePhysicalCount
+        )
+        InventoryModalPriority.NONE -> RestockDialog(
+            state = restockState, onRefresh = restock::refresh, onClose = restock::close
         )
     }
-    PhysicalCountDialog(
-        state = countDialog,
-        onEdit = vm::editPhysicalCount,
-        onConfirm = vm::confirmPhysicalCount,
-        onRecheck = vm::recheckPhysicalCount,
-        onRefresh = vm::refreshPhysicalCount,
-        onClose = vm::closePhysicalCount
-    )
 }
 
 private fun inventoryItemLabel(item: ItemWithCategory): String {
