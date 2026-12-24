@@ -212,7 +212,7 @@ fun InventoryScreen(
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp)
                     .height(52.dp),
-                placeholder = { Text(I18n.s("搜索名称或规格", "Search name or spec"), fontSize = 14.sp) },
+                placeholder = { Text(I18n.s("名称/规格/完整条码", "Name/spec/full barcode"), fontSize = 14.sp) },
                 leadingIcon = { Icon(Icons.Default.Search, null, modifier = Modifier.size(18.dp)) },
                 trailingIcon = {
                     if (state.keyword.isNotEmpty()) {

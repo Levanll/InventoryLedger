@@ -162,7 +162,8 @@ interface ItemDao {
         WHERE i.deleted_at IS NULL AND i.quantity > 0
           AND (:escapedKeyword = ''
                OR i.name LIKE ('%' || :escapedKeyword || '%') ESCAPE '!'
-               OR i.spec LIKE ('%' || :escapedKeyword || '%') ESCAPE '!')
+               OR i.spec LIKE ('%' || :escapedKeyword || '%') ESCAPE '!'
+               OR i.barcode COLLATE BINARY = :barcodeKeyword)
           AND (:filterCat = 0 OR i.category_id IN (:categoryIds))
         ORDER BY
           IFNULL(CASE WHEN c1.id IS NOT NULL THEN c1.sort WHEN c2.id IS NOT NULL THEN c2.sort ELSE c3.sort END, 9999) ASC,
@@ -180,6 +181,7 @@ interface ItemDao {
     )
     suspend fun search(
         escapedKeyword: String,
+        barcodeKeyword: String?,
         filterCat: Int,
         categoryIds: List<Long>,
         now: Long,
@@ -337,7 +339,8 @@ interface ItemDao {
         WHERE i.deleted_at IS NULL AND i.quantity <= 0
           AND (:escapedKeyword = ''
                OR i.name LIKE ('%' || :escapedKeyword || '%') ESCAPE '!'
-               OR i.spec LIKE ('%' || :escapedKeyword || '%') ESCAPE '!')
+               OR i.spec LIKE ('%' || :escapedKeyword || '%') ESCAPE '!'
+               OR i.barcode COLLATE BINARY = :barcodeKeyword)
           AND (:filterCat = 0 OR i.category_id IN (:categoryIds))
         ORDER BY
           IFNULL(c1.sort, 9999) ASC,
@@ -349,6 +352,7 @@ interface ItemDao {
     )
     suspend fun listUsedUp(
         escapedKeyword: String,
+        barcodeKeyword: String?,
         filterCat: Int,
         categoryIds: List<Long>,
         now: Long
