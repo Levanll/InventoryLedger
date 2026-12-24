@@ -63,6 +63,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import cn.levanll.inventory.i18n.I18n
@@ -485,20 +486,29 @@ fun InventoryScreen(
             }
         }
 
-        // Fixed non-overlapping 64dp footer. The Add target stays at end16,
-        // 56dp; the read-only Restock action uses only the bounded left area.
+        // Separate footer: at least 64dp, but allow the full-size localized label
+        // to wrap/grow instead of clipping at larger system font scales.
+        // The weighted list above yields space; Add remains 56dp at end16.
         Row(
-            modifier = Modifier.fillMaxWidth().height(64.dp).padding(horizontal = 16.dp),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 16.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                 TextButton(
-                    modifier = Modifier.widthIn(min = 48.dp).heightIn(min = 48.dp).testTag("restock.open")
+                    modifier = Modifier.fillMaxWidth().widthIn(min = 48.dp).heightIn(min = 48.dp)
+                        .testTag("restock.open")
                         .semantics { restockExpiryReason?.let { stateDescription = it } },
                     enabled = state.allowsRestockAfterExpiry && !inboundShowing && priority == InventoryModalPriority.NONE &&
                         restockState === RestockDialogState.Closed,
-                    onClick = restock::open
-                ) { Text(restockLabel) }
+                    onClick = restock::open,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                ) {
+                    Text(
+                        restockLabel,
+                        modifier = Modifier.fillMaxWidth(),
+                        textAlign = TextAlign.Center
+                    )
+                }
             }
             Spacer(Modifier.width(8.dp))
             Box(
