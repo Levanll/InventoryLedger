@@ -156,12 +156,12 @@ data class StatsUiState(
     val rows: List<MonthItemRow> = emptyList(),
     val loading: Boolean = true,
     val outboundRecordMoMPercent: Double? = null,
-    val detailItemId: Long? = null,
-    val detailItemName: String = "",
-    val detailRows: List<DetailRow> = emptyList(),
-    val showAllDetails: Boolean = false,
+    val detail: StatsDetailPhase = StatsDetailPhase.Closed(),
     val overviewLoadFailed: Boolean = false
-)
+) {
+    // Retain the existing read-only detail row accessor used by count regression tests.
+    val detailRows: List<DetailRow> get() = (detail as? StatsDetailPhase.Ready)?.rows.orEmpty()
+}
 
 /** 分类管理页状态（三级分类增删改） */
 data class CategoryManageState(
@@ -236,6 +236,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private val _stats = MutableStateFlow(StatsUiState())
     val statsState: StateFlow<StatsUiState> = _stats.asStateFlow()
+    private val statsDetailController = StatsDetailController(
+        scope = viewModelScope,
+        current = { _stats.value },
+        publish = { phase -> _stats.value = _stats.value.copy(detail = phase) },
+        read = { request ->
+            withContext(Dispatchers.IO) {
+                when (val target = request.target) {
+                    StatsDetailTarget.WholeMonth -> stats.detailOfMonth(request.month)
+                    is StatsDetailTarget.Item -> stats.detailOfItem(target.id, request.month)
+                }
+            }
+        }
+    )
 
     private val _catManage = MutableStateFlow(CategoryManageState())
     val catManage: StateFlow<CategoryManageState> = _catManage.asStateFlow()
@@ -1227,7 +1240,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     // ==========================================================
 
     private var statsOverviewGeneration = 0L
-    private var statsDetailGeneration = 0L
 
     private fun ownsStatsOverviewScope(generation: Long, requested: StatsUiState, current: StatsUiState): Boolean =
         generation == statsOverviewGeneration && requested.month == current.month && requested.tab == current.tab
@@ -1256,14 +1268,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun loadMonth(ym: YearMonth, tab: StatsTab, months: List<YearMonth>? = null) {
-        statsDetailGeneration++
         val generation = ++statsOverviewGeneration
+        // Invalidate the old detail and publish the new selected scope atomically.
+        statsDetailController.reset { closed ->
+            _stats.value = _stats.value.copy(
+                month = ym, tab = tab, loading = true, overviewLoadFailed = false, detail = closed
+            )
+        }
         viewModelScope.launch {
             if (generation != statsOverviewGeneration) return@launch
-            _stats.value = _stats.value.copy(
-                month = ym, tab = tab, loading = true, overviewLoadFailed = false,
-                detailItemId = null, detailItemName = "", detailRows = emptyList(), showAllDetails = false
-            )
             try {
                 val avail = months ?: withContext(Dispatchers.IO) { stats.availableMonths() }
                     .let { (listOf(YearMonth.now()) + it).distinct().sortedDescending() }
@@ -1282,10 +1295,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     rows = rows,
                     outboundRecordMoMPercent = mom,
                     loading = false,
-                    overviewLoadFailed = false,
-                    detailItemId = null,
-                    detailRows = emptyList(),
-                    showAllDetails = false
+                    overviewLoadFailed = false
                 )
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
@@ -1323,53 +1333,26 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         loadMonth(s.month.next(), s.tab, s.availableMonths)
     }
 
-    fun openItemDetail(itemId: Long, itemName: String) {
-        val s = _stats.value
-        if (s.loading || s.overviewLoadFailed) return
-        val generation = ++statsDetailGeneration
-        viewModelScope.launch {
-            val rows = withContext(Dispatchers.IO) { stats.detailOfItem(itemId, s.month) }
-            val current = _stats.value
-            if (!canOpenStatsDetail(generation, s, current)) return@launch
-            _stats.value = current.copy(
-                detailItemId = itemId,
-                detailItemName = itemName,
-                detailRows = rows,
-                showAllDetails = false
-            )
-        }
-    }
+    internal fun attachStatsDetail(token: Any, resumed: () -> Boolean) =
+        statsDetailController.attach(token, resumed)
 
-    fun openMonthDetails() {
-        val s = _stats.value
-        if (s.loading || s.overviewLoadFailed) return
-        val generation = ++statsDetailGeneration
-        viewModelScope.launch {
-            val rows = withContext(Dispatchers.IO) { stats.detailOfMonth(s.month) }
-            val current = _stats.value
-            if (!canOpenStatsDetail(generation, s, current)) return@launch
-            _stats.value = current.copy(
-                detailItemId = null,
-                detailItemName = I18n.s(
-                    "${s.month.label()}全部流水",
-                    "All records in ${s.month.label()}"
-                ),
-                detailRows = rows,
-                showAllDetails = true
-            )
-        }
-    }
+    internal fun detachStatsDetail(token: Any) = statsDetailController.detach(token)
 
-    private fun canOpenStatsDetail(generation: Long, requested: StatsUiState, current: StatsUiState): Boolean =
-        generation == statsDetailGeneration && !current.loading && !current.overviewLoadFailed &&
-            requested.month == current.month && requested.tab == current.tab
+    internal fun preemptStatsDetail(token: Any) = statsDetailController.preempt(token)
 
-    fun closeDetail() {
-        statsDetailGeneration++
-        _stats.value = _stats.value.copy(
-            detailItemId = null, detailItemName = "", detailRows = emptyList(), showAllDetails = false
-        )
-    }
+    internal fun preemptStatsDetailForTabExit() = statsDetailController.reset()
+
+    internal fun openItemDetail(token: Any, displayed: StatsUiState, itemId: Long) =
+        statsDetailController.open(token, displayed, itemId)
+
+    internal fun openMonthDetails(token: Any, displayed: StatsUiState) =
+        statsDetailController.open(token, displayed, null)
+
+    internal fun retryStatsDetail(token: Any, displayed: StatsDetailPhase.Unavailable) =
+        statsDetailController.retry(token, displayed)
+
+    internal fun closeDetail(token: Any, request: StatsDetailRequest) =
+        statsDetailController.close(token, request)
 
     // Count-only awaited reads. A committed correction remains committed if any
     // cache refresh fails or is superseded. No count confirmation is called here.
@@ -1379,13 +1362,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         // newer selection or detail request after the dialog detaches.
         val s = _stats.value
         val generation = statsOverviewGeneration
-        val detailGeneration = statsDetailGeneration
+        val detailGeneration = statsDetailController.generation
         fun ownsStatsRefresh(): Boolean {
             val current = _stats.value
             return ownsPhase() && ownsStatsOverviewScope(generation, s, current) &&
-                statsDetailGeneration == detailGeneration &&
-                s.detailItemId == current.detailItemId && s.showAllDetails == current.showAllDetails &&
-                s.detailRows === current.detailRows
+                statsDetailController.generation == detailGeneration && s.detail === current.detail
         }
         return refreshCountOwnedReads(
             isCurrent = ::ownsStatsRefresh,
@@ -1404,11 +1385,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 // synchronous main-thread publication. Only now invalidate
                 // still-in-flight reads from the captured generation.
                 statsOverviewGeneration++
-                statsDetailGeneration++
-                _stats.value = _stats.value.copy(loading = false, overviewLoadFailed = false,
-                    overview = result.first, rows = result.second,
-                    outboundRecordMoMPercent = result.third.first, availableMonths = result.third.second,
-                    detailItemId = null, detailItemName = "", detailRows = emptyList(), showAllDetails = false)
+                statsDetailController.reset { closed ->
+                    _stats.value = _stats.value.copy(loading = false, overviewLoadFailed = false,
+                        overview = result.first, rows = result.second,
+                        outboundRecordMoMPercent = result.third.first, availableMonths = result.third.second,
+                        detail = closed)
+                }
             },
             onCurrentFailure = { showCountReadWarning() }
         )
@@ -1435,12 +1417,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             if (!ownsStatsOverviewScope(generation, s, current) || current.loading || current.overviewLoadFailed) {
                 return@launch
             }
-            _stats.value = current.copy(
-                overview = ov,
-                rows = rows,
-                outboundRecordMoMPercent = mom,
-                availableMonths = (listOf(YearMonth.now()) + months).distinct().sortedDescending()
-            )
+            // This newer current-month overview invalidates the old history snapshot.
+            // Publish both changes atomically, without ordering or adding any overview read.
+            statsDetailController.reset { closed ->
+                _stats.value = current.copy(
+                    overview = ov,
+                    rows = rows,
+                    outboundRecordMoMPercent = mom,
+                    availableMonths = (listOf(YearMonth.now()) + months).distinct().sortedDescending(),
+                    detail = closed
+                )
+            }
         }
     }
 

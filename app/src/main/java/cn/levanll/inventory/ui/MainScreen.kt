@@ -70,7 +70,10 @@ fun MainScreen(vm: MainViewModel) {
         snackbarHost = { if (!showInbound) SnackbarHost(snackbar) },
         bottomBar = {
             if (!showInbound) {
-                BottomTabBar(currentTab) { currentTab = it }
+                BottomTabBar(currentTab) {
+                    if (currentTab == 1 && it != 1) vm.preemptStatsDetailForTabExit()
+                    currentTab = it
+                }
             }
         },
         containerColor = MaterialTheme.colorScheme.background

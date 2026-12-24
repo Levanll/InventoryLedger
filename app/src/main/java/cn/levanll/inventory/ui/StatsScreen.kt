@@ -33,6 +33,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -42,6 +43,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.platform.testTag
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -75,7 +80,23 @@ import java.util.Locale
  */
 @Composable
 fun StatsScreen(vm: MainViewModel) {
-    val s by vm.statsState.collectAsState()
+    // Capture the exact overview rendered now, not a late delegated getter.
+    val s = vm.statsState.collectAsState().value
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val detailOwner = remember(vm, lifecycle) { Any() }
+    DisposableEffect(vm, detailOwner, lifecycle) {
+        vm.attachStatsDetail(detailOwner) { lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) }
+        val observer = LifecycleEventObserver { _, _ ->
+            if (!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                vm.preemptStatsDetail(detailOwner)
+            }
+        }
+        lifecycle.addObserver(observer)
+        onDispose {
+            lifecycle.removeObserver(observer)
+            vm.detachStatsDetail(detailOwner)
+        }
+    }
     var showMonthPicker by remember { mutableStateOf(false) }
     var showCatManage by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
@@ -91,12 +112,12 @@ fun StatsScreen(vm: MainViewModel) {
     }
 
     // 下钻页优先
-    if (s.detailRows.isNotEmpty() || s.showAllDetails) {
+    val detail = s.detail
+    if (detail is StatsDetailPhase.Open) {
         DetailScreen(
-            title = s.detailItemName,
-            month = s.month,
-            rows = s.detailRows,
-            onBack = { vm.closeDetail() }
+            detail = detail,
+            onBack = { vm.closeDetail(detailOwner, detail.request) },
+            onRetry = { failed -> vm.retryStatsDetail(detailOwner, failed) }
         )
         return
     }
@@ -133,6 +154,8 @@ fun StatsScreen(vm: MainViewModel) {
                 color = MaterialTheme.colorScheme.primary,
                 modifier = Modifier
                     .clickable {
+                        if (vm.statsState.value !== s) return@clickable
+                        vm.preemptStatsDetail(detailOwner)
                         vm.loadCategoryManage()
                         showCatManage = true
                     }
@@ -146,7 +169,11 @@ fun StatsScreen(vm: MainViewModel) {
                 color = MaterialTheme.colorScheme.primary,
                 modifier = Modifier
                     .semantics { contentDescription = settingsLabel }
-                    .clickable(role = Role.Button) { showSettings = true }
+                    .clickable(role = Role.Button) {
+                        if (vm.statsState.value !== s) return@clickable
+                        vm.preemptStatsDetail(detailOwner)
+                        showSettings = true
+                    }
                     .padding(horizontal = 8.dp, vertical = 4.dp)
             )
         }
@@ -238,7 +265,7 @@ fun StatsScreen(vm: MainViewModel) {
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             item {
-                OverviewCard(s, onOpenAll = { vm.openMonthDetails() })
+                OverviewCard(s, onOpenAll = { vm.openMonthDetails(detailOwner, s) })
             }
 
             if (s.rows.isEmpty()) {
@@ -276,7 +303,7 @@ fun StatsScreen(vm: MainViewModel) {
                     s.rows,
                     key = { "${it.itemId}_${s.month.year}_${s.month.month}_${s.tab}" }
                 ) { r ->
-                    MonthRow(r, s.tab) { vm.openItemDetail(r.itemId, monthItemTitle(r)) }
+                    MonthRow(r, s.tab) { vm.openItemDetail(detailOwner, s, r.itemId) }
                 }
             }
         }
@@ -514,61 +541,72 @@ private fun MonthPickerDialog(
 /** 明细页：某商品在某月的全部流水，或某月全部流水 */
 @Composable
 private fun DetailScreen(
-    title: String,
-    month: YearMonth,
-    rows: List<DetailRow>,
-    onBack: () -> Unit
+    detail: StatsDetailPhase.Open,
+    onBack: () -> Unit,
+    onRetry: (StatsDetailPhase.Unavailable) -> Unit
 ) {
+    val request = detail.request
+    val title = when (val target = request.target) {
+        StatsDetailTarget.WholeMonth -> I18n.s(
+            "${request.month.label()}全部流水", "All records in ${request.month.label()}"
+        )
+        is StatsDetailTarget.Item -> {
+            val spec = target.spec.trim()
+            if (spec.isEmpty()) target.name else I18n.s("${target.name}（$spec）", "${target.name} ($spec)")
+        }
+    }
     BackHandler(onBack = onBack)
-    Column(modifier = Modifier.fillMaxSize()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(56.dp)
-                .padding(horizontal = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                "‹",
-                fontSize = 26.sp,
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier
-                    .clickable { onBack() }
-                    .padding(horizontal = 12.dp)
-            )
-            Column {
-                Text(
-                    title,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Text(
-                    month.label(),
-                    fontSize = 11.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
-
-        if (rows.isEmpty()) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text(
-                    I18n.s("该月没有记录", "No records for this month"),
-                    fontSize = 14.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            return
-        }
-
+    Column(Modifier.fillMaxSize().testTag("stats.detail.screen")) {
+        TextButton(
+            onClick = onBack,
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("stats.detail.back")
+        ) { Text(I18n.s("返回", "Back")) }
         LazyColumn(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.weight(1f).fillMaxWidth().testTag("stats.detail.list"),
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            items(rows, key = { it.id }) { d ->
-                DetailRowItem(d)
+            item(key = "title") {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(title, fontSize = 16.sp, fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.fillMaxWidth().testTag("stats.detail.title"))
+                    Text(request.month.label(), fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.fillMaxWidth().testTag("stats.detail.month"))
+                }
+            }
+            when (detail) {
+                is StatsDetailPhase.Loading -> item(key = "loading") {
+                    Text(I18n.s("正在读取所选流水…", "Reading selected records…"),
+                        modifier = Modifier.fillMaxWidth().testTag("stats.detail.loading"))
+                }
+                is StatsDetailPhase.Unavailable -> {
+                    item(key = "unavailable") {
+                        Text(I18n.s("无法读取所选流水。可手动重试。",
+                            "Could not read the selected records. You can retry manually."),
+                            modifier = Modifier.fillMaxWidth().testTag("stats.detail.unavailable"))
+                    }
+                    item(key = "retry") {
+                        TextButton(
+                            onClick = { onRetry(detail) },
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("stats.detail.retry")
+                        ) { Text(I18n.s("重试", "Retry")) }
+                    }
+                }
+                is StatsDetailPhase.Ready -> {
+                    if (detail.rows.isEmpty()) {
+                        item(key = "empty") {
+                            val message = when (request.target) {
+                                StatsDetailTarget.WholeMonth -> I18n.s("该月没有记录", "No records for this month")
+                                is StatsDetailTarget.Item -> I18n.s("所选商品在该月没有记录", "No records for the selected item this month")
+                            }
+                            Text(message, modifier = Modifier.fillMaxWidth().testTag("stats.detail.empty"))
+                        }
+                    } else {
+                        items(detail.rows, key = { it.id }) { d -> DetailRowItem(d) }
+                    }
+                }
             }
         }
     }
