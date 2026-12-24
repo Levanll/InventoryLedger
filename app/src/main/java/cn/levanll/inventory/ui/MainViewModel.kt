@@ -19,6 +19,8 @@ import cn.levanll.inventory.domain.ErrCode
 import cn.levanll.inventory.domain.InboundInput
 import cn.levanll.inventory.domain.InboundResult
 import cn.levanll.inventory.domain.InventoryService
+import cn.levanll.inventory.domain.InventorySearchWindow
+import cn.levanll.inventory.domain.InventoryWindowLimits
 import cn.levanll.inventory.domain.MonthItemRow
 import cn.levanll.inventory.domain.MonthOverview
 import cn.levanll.inventory.domain.PhysicalCountService
@@ -58,7 +60,11 @@ internal sealed interface InboundSaveCompletion {
 
 enum class LaunchExpiryDecision { PENDING, RESOLVED, UNAVAILABLE }
 
-data class InventoryFilterScope(val keyword: String, val categoryId: Long?)
+data class InventoryFilterScope(
+    val keyword: String,
+    val categoryId: Long?,
+    val windowLimit: Int = InventoryWindowLimits.INITIAL
+)
 
 /** 库存页 UI 状态 */
 data class InventoryUiState(
@@ -71,6 +77,8 @@ data class InventoryUiState(
     val inStockKinds: Int = 0,
     val keyword: String = "",
     val selectedCat: Long? = null,
+    val requestedWindowLimit: Int = InventoryWindowLimits.INITIAL,
+    val hasMoreInStockMatches: Boolean = false,
     val loading: Boolean = true,
     /** 启动时的已过期清单，非空则弹窗 */
     val expiredOnLaunch: List<ItemWithCategory> = emptyList(),
@@ -97,7 +105,7 @@ data class InventoryUiState(
     // An empty list is not a successful expiry decision until the first read returns.
     val launchExpiryDecision: LaunchExpiryDecision = LaunchExpiryDecision.PENDING
 ) {
-    val ownsVisibleRows: Boolean get() = visibleRowsScope == InventoryFilterScope(keyword, selectedCat)
+    val ownsVisibleRows: Boolean get() = visibleRowsScope == InventoryFilterScope(keyword, selectedCat, requestedWindowLimit)
     internal val allowsRestockAfterExpiry: Boolean get() =
         launchExpiryDecision == LaunchExpiryDecision.RESOLVED && expiredDialogShown && expiredOnLaunch.isEmpty()
 }
@@ -353,7 +361,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun beginInventoryRefresh(): InventoryRefreshGate.Request {
         val filter = _inventory.value
-        val request = inventoryRefresh.begin(filter.keyword, filter.selectedCat)
+        val request = inventoryRefresh.begin(filter.keyword, filter.selectedCat, filter.requestedWindowLimit)
         if (!filter.ownsVisibleRows && (!filter.loading || filter.filterLoadFailed)) {
             _inventory.value = filter.copy(loading = true, filterLoadFailed = false)
         }
@@ -365,7 +373,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         try {
                 val r = withContext(Dispatchers.IO) {
                     Quad(
-                        inv.search(request.keyword, request.categoryId, 0),
+                        inv.searchWindow(request.keyword, request.categoryId, request.windowLimit),
                         db.categoryDao().listRootStats(),
                         inv.listRecentUsed(),
                         inv.countLowStock(),
@@ -380,7 +388,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     // 关键：在赋值的那一刻重新读取最新状态，而不是用协程启动前的快照。
                     // 否则会覆盖掉并发写入的 expiredOnLaunch 等字段。
                     _inventory.value = _inventory.value.copy(
-                        items = r.items,
+                        items = r.window.rows,
+                        hasMoreInStockMatches = r.window.hasMore,
                         cats = r.cats,
                         recent = r.recent,
                         lowCount = r.low,
@@ -388,7 +397,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         inStockKinds = r.kinds,
                         expiringCount = r.expiring,
                         usedUp = r.usedUp,
-                        visibleRowsScope = InventoryFilterScope(request.keyword, request.categoryId),
+                        visibleRowsScope = InventoryFilterScope(request.keyword, request.categoryId, request.windowLimit),
                         loading = false,
                         filterLoadFailed = false
                     )
@@ -414,7 +423,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private data class Quad(
-        val items: List<ItemWithCategory>,
+        val window: InventorySearchWindow<ItemWithCategory>,
         val cats: List<CategoryStat>,
         val recent: List<ItemWithCategory>,
         val low: Int,
@@ -446,19 +455,20 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setKeyword(kw: String) {
         val current = _inventory.value
-        if (kw == current.keyword) return
-        _inventory.value = current.copy(
-            keyword = kw, visibleRowsScope = null, loading = true, filterLoadFailed = false
-        )
+        _inventory.value = changedInventoryFilter(current, kw, current.selectedCat) ?: return
         refreshInventory()
     }
 
     fun setCategory(id: Long?) {
         val current = _inventory.value
-        if (id == current.selectedCat) return
-        _inventory.value = current.copy(
-            selectedCat = id, visibleRowsScope = null, loading = true, filterLoadFailed = false
-        )
+        _inventory.value = changedInventoryFilter(current, current.keyword, id) ?: return
+        refreshInventory()
+    }
+
+    /** Only the currently rendered, successful window can request one expansion. */
+    internal fun showMoreInventory(displayed: InventoryUiState) {
+        val current = _inventory.value
+        _inventory.value = expandedInventoryWindow(displayed, current) ?: return
         refreshInventory()
     }
 
