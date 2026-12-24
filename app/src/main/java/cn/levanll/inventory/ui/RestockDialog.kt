@@ -34,7 +34,7 @@ internal fun RestockDialog(
     onClose: (Any) -> Unit
 ) {
     val owner = when (state) {
-        RestockDialogState.Closed -> return
+        RestockDialogState.Closed, is RestockDialogState.ExpiryLoading, is RestockDialogState.ExpiryTerminal -> return
         is RestockDialogState.Loading -> state.owner
         is RestockDialogState.Terminal -> state.owner
     }
