@@ -1,0 +1,679 @@
+name: Inventory Next exact API34 expiry-global (V4 measured footer branch only)
+
+on:
+  push:
+    branches: [qa/inventory-next-expiry-review-runtime-20261224-expiry-global-r2-measured-footer]
+
+permissions:
+  contents: read
+
+jobs:
+  next-expiry-expiry-global:
+    if: github.repository == 'Levanll/InventoryLedger'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Check out exact Next-only QA commit
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+          path: next
+      - name: Set up Java 17
+        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Set up Gradle 8.9
+        uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a
+        with:
+          gradle-version: '8.9'
+          cache-disabled: true
+      - name: Verify exact accepted compile parent and unchanged regression/expiry review fixture paths
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "${GITHUB_RUN_ATTEMPT:?missing attempt}" == 1 ]] || { echo FIRST_ATTEMPT_ONLY; exit 1; }
+          [[ "$(git -C next rev-parse HEAD)" == "$GITHUB_SHA" ]]
+          [[ "$(git -C next rev-list --parents -n1 HEAD)" == "$GITHUB_SHA e9c42579c0989a241c3492f4a4289fdd96549fc0" ]]
+          [[ "$(git -C next rev-parse 'HEAD^1^{tree}')" == 3c23256b8c43b3c0de8db3c0b43954dd00341f15 ]]
+          [[ "$(git -C next diff --name-status HEAD^1 HEAD)" == "$(printf 'A\t.github/workflows/hosted-inventory-next-expiry-review-runtime.yml')" ]]
+          [[ -z "$(git -C next status --porcelain --untracked-files=all)" ]]
+          [[ ! -e next/keystore/keystore.properties && ! -L next/keystore/keystore.properties ]]
+          [[ "$(git -C next hash-object app/src/main/java/cn/levanll/inventory/data/dao/ItemDao.kt)" == 53457b8b570e3028037285dd548e408df726f6c6 ]]
+          [[ "$(git -C next hash-object app/src/main/java/cn/levanll/inventory/domain/InventoryService.kt)" == 81ecccd29aa531be1bfb440845bb531eb935ef76 ]]
+          [[ "$(git -C next hash-object app/src/test/java/cn/levanll/inventory/domain/PhysicalCountInputTest.kt)" == 62c6bd8221657a7042b69395c0004de2b4fbe7b8 ]]
+          [[ "$(git -C next hash-object app/src/androidTest/java/cn/levanll/inventory/domain/PhysicalCountServiceRoomTest.kt)" == 3dd2f91599caf34c53ffe4463b22abbaa4727f1c ]]
+          [[ "$(git -C next hash-object app/src/main/java/cn/levanll/inventory/ui/PhysicalCountUiController.kt)" == a8d724073c893383257f605065090eda2703c38e ]]
+          [[ "$(git -C next hash-object app/src/main/java/cn/levanll/inventory/ui/PhysicalCountDialog.kt)" == eef6731b852ae80ee1cfde2874c63272e38938ae ]]
+          [[ "$(git -C next hash-object app/src/main/java/cn/levanll/inventory/ui/MainViewModel.kt)" == 04a12904bd27e14cdcdf6b45852437bdb2428740 ]]
+          [[ "$(git -C next hash-object app/src/main/java/cn/levanll/inventory/ui/InventoryScreen.kt)" == 97331904f7a7b6a5517241179db0742cb849d507 ]]
+          [[ "$(git -C next hash-object app/src/main/java/cn/levanll/inventory/data/dao/RecordDao.kt)" == 803ccd23f13f63cad0d52eee041da95c19caf0d0 ]]
+          [[ "$(git -C next hash-object app/src/main/java/cn/levanll/inventory/domain/Models.kt)" == 328a0bb3bae55ae38d89aff8e8b09d4bdeea42cf ]]
+          [[ "$(git -C next hash-object app/src/main/java/cn/levanll/inventory/domain/StatsService.kt)" == afc414aa540a7d71526966b9d7f45f9b20f7dd4d ]]
+          [[ "$(git -C next hash-object app/src/main/java/cn/levanll/inventory/ui/StatsScreen.kt)" == cc50d0a2918710cd8357a6fe111ad7e4a1bbcf96 ]]
+          [[ "$(git -C next hash-object app/src/main/java/cn/levanll/inventory/i18n/RecordNotes.kt)" == 1b3a976a959793ca3b1564f13fb028c3b9128403 ]]
+          [[ "$(git -C next hash-object app/src/test/java/cn/levanll/inventory/ui/PhysicalCountUiControllerTest.kt)" == 4a006b9c631238b30399f2d18cc8108534259b17 ]]
+          [[ "$(git -C next hash-object app/src/androidTest/java/cn/levanll/inventory/PhysicalCountActivityTest.kt)" == 623c071b61b07d2c74f6ffa3cc9fa35397ea2fcf ]]
+          [[ "$(git -C next hash-object app/src/androidTest/java/cn/levanll/inventory/domain/PhysicalCountStatsRoomTest.kt)" == f836d0f18e7b91b6a882da81c56f4bba17fa7c27 ]]
+          [[ "$(git -C next hash-object app/src/main/java/cn/levanll/inventory/domain/PhysicalCountService.kt)" == ce1ca01fd1428f89a3b013248e7f0670b7ebbc27 ]]
+          [[ "$(git -C next hash-object app/src/androidTest/java/cn/levanll/inventory/UsedUpResponsiveBranchGeometryTest.kt)" == c85da232940468ba21c160d6a1fe3ee97e757027 ]]
+          [[ "$(git -C next hash-object app/src/main/java/cn/levanll/inventory/ui/UsedUpResponsiveLayout.kt)" == 59a14eda3b48d4f004611d009ae15117b491669e ]]
+          [[ "$(git -C next hash-object app/src/test/java/cn/levanll/inventory/ui/UsedUpResponsiveLayoutTest.kt)" == ca3658237989fe6915cb0cddf28190713715ae63 ]]
+          [[ "$(git -C next hash-object app/src/androidTest/java/cn/levanll/inventory/CompactFontScaleRestorationProbeTest.kt)" == a4a96ef149f95eb3a76d5dd71424d5fc912457ef ]]
+          printf 'NEXT_COMPILE_QA_PARENT=%s\n' "$(git -C next rev-parse HEAD^1)"
+          [[ "$(git -C next hash-object app/src/androidTest/java/cn/levanll/inventory/PhysicalCountCompactLayoutTest.kt)" == c1fc5f11e340551cde2424132f6ff0ecbff4e2ac ]]
+          [[ "$(git -C next hash-object app/src/main/java/cn/levanll/inventory/ui/MainScreen.kt)" == baa029248ff39de637b09902d0df0f0a5617e9ab ]]
+          [[ "$(git -C next hash-object app/src/main/java/cn/levanll/inventory/ui/InboundScreen.kt)" == d6ea6cb234e848d692bf3ae028c4b54bac9a390b ]]
+          [[ "$(git -C next hash-object app/src/main/java/cn/levanll/inventory/ui/RestockDialogController.kt)" == e6488e7122d66e5023224a1495c643e7511473ec ]]
+          [[ "$(git -C next hash-object app/src/main/java/cn/levanll/inventory/ui/RestockDialog.kt)" == 2bdd76bce50f483ac68a7c868ae4d3f81b54164d ]]
+          [[ "$(git -C next hash-object app/src/test/java/cn/levanll/inventory/ui/RestockDialogControllerTest.kt)" == f542259a718ab4f90405dbf9b0a8c99fd392e75b ]]
+          [[ "$(git -C next hash-object app/src/androidTest/java/cn/levanll/inventory/RestockUiGeometryTest.kt)" == d73ded11e7e5e085deca5c5c135ba236b54795d0 ]]
+          [[ "$(git -C next hash-object app/src/androidTest/java/cn/levanll/inventory/RestockUiGlobalFilterTest.kt)" == 33ae954c480c5c5ad4ff115da8f904648efefd9d ]]
+          [[ "$(git -C next hash-object app/src/androidTest/java/cn/levanll/inventory/RestockUiUnavailableTest.kt)" == e21b16320f5f3960c5bc44de76a4a7c0e2a25124 ]]
+          [[ "$(git -C next hash-object app/src/androidTest/java/cn/levanll/inventory/RestockUiPriorityTest.kt)" == 14ebf4e1f6994b59021b1e1e195905fbae1869c1 ]]
+          [[ "$(git -C next hash-object app/src/main/java/cn/levanll/inventory/ui/LaunchExpiryClaim.kt)" == 23e95e703815795ce5bb0941cfa1af3a8a9b4833 ]]
+          [[ "$(git -C next hash-object app/src/test/java/cn/levanll/inventory/ui/LaunchExpiryClaimTest.kt)" == a749b6a6d850bbd739e2001617050067326e0c66 ]]
+          [[ "$(git -C next hash-object app/src/androidTest/java/cn/levanll/inventory/RestockUiStartupExpiryTest.kt)" == eb6ff916c4a7d2441aee15e67e358703249118ec ]]
+          [[ "$(git -C next hash-object .github/workflows/hosted-inventory-next-expiry-review-ui.yml)" == 0483f9ab78aefb636a3f21ed196c8546fd4c5652 ]]
+          [[ "$(git -C next hash-object app/src/androidTest/java/cn/levanll/inventory/ExpiryReviewControlledFooterGeometryTest.kt)" == 2f4fb29b71195a30168bfb7088d643a8c0cdfbde ]]
+          [[ "$(git -C next hash-object app/src/androidTest/java/cn/levanll/inventory/ExpiryReviewGeometryUiTest.kt)" == 70f309f318ae729a48f0bb4b47d98d6ec458729f ]]
+          [[ "$(git -C next hash-object app/src/androidTest/java/cn/levanll/inventory/ExpiryReviewGlobalUiTest.kt)" == 473d0baa59a319bcbfbc858aecc7166eafdcd0b0 ]]
+          [[ "$(git -C next hash-object app/src/androidTest/java/cn/levanll/inventory/ExpiryReviewPriorityUiTest.kt)" == 14967caa95f90637e3d72f076b51d3e03989a6c7 ]]
+          [[ "$(git -C next hash-object app/src/androidTest/java/cn/levanll/inventory/ExpiryReviewStartupUiTest.kt)" == 10c2e50e596785656686b7301e37884f68718dbc ]]
+          [[ "$(git -C next hash-object app/src/androidTest/java/cn/levanll/inventory/ExpiryReviewUnavailableUiTest.kt)" == 7259567c142e64d5be705f2d294d43166b5fc1e1 ]]
+          [[ "$(git -C next hash-object app/src/main/java/cn/levanll/inventory/domain/ExpiryReviewReader.kt)" == 15abc005513f200a85aa581b3ae11eb7d366de4f ]]
+          [[ "$(git -C next hash-object app/src/main/java/cn/levanll/inventory/ui/ExpiryReviewDialog.kt)" == 9682419c48124ff1c94c4e48ad75ff37fc4ea3ed ]]
+          [[ "$(git -C next hash-object app/src/test/java/cn/levanll/inventory/domain/ExpiryReviewTimingTest.kt)" == b02a0fd8ed5d27c0a08b20b35d38240434f93376 ]]
+          [[ "$(git -C next hash-object app/src/test/java/cn/levanll/inventory/ui/ExpiryReviewDialogTest.kt)" == 20c0966f7c1fb4ca6a7448fb5fc2c0a2b1f2ea52 ]]
+          [[ "$(git -C next hash-object app/src/main/java/cn/levanll/inventory/ui/InventoryReviewFooterLayout.kt)" == 0bcc1fe842f586fc6ec86edd5f4867c8ee398a5c ]]
+          [[ "$(git -C next hash-object app/src/test/java/cn/levanll/inventory/ui/InventoryReviewFooterLayoutTest.kt)" == 7fefc33fb63c7b792677ea580e139d9ab80f6372 ]]
+      - name: Compile Next debug app, all exact restock and geometry fixtures and JVM tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk_root="${ANDROID_SDK_ROOT:-${ANDROID_HOME:?Android SDK unavailable}}"
+          test -f "$sdk_root/platforms/android-34/android.jar"
+          test -x "$sdk_root/build-tools/34.0.0/aapt"
+          test -x "$sdk_root/build-tools/34.0.0/apksigner"
+          test -x "$sdk_root/cmdline-tools/latest/bin/apkanalyzer"
+          for edition in next; do
+            echo "BUILD_DEBUG_START=$edition"
+            (cd "$edition" && timeout 17m gradle --no-daemon --stacktrace :app:assembleDebug :app:assembleDebugAndroidTest :app:testDebugUnitTest)
+            test -s "$edition/app/build/outputs/apk/debug/app-debug.apk"
+            test -s "$edition/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk"
+            echo "BUILD_DEBUG_SUCCESS=$edition"
+          done
+      - name: Check actual Next app/test APK manifests and debug signer and byte digests
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk_root="${ANDROID_SDK_ROOT:-${ANDROID_HOME:?Android SDK unavailable}}"
+          tools="$sdk_root/build-tools/34.0.0"
+          analyzer="$sdk_root/cmdline-tools/latest/bin/apkanalyzer"
+          reports="$(mktemp -d "$RUNNER_TEMP/inv-next-compile.XXXXXX")"
+          signer() {
+            local report digest
+            report="$(timeout 60s "$tools/apksigner" verify --verbose --print-certs "$1")" || return
+            [[ "$(grep -Fxc 'Number of signers: 1' <<< "$report")" == 1 ]] || return 1
+            digest="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' <<< "$report")"
+            [[ "$digest" =~ ^[a-f0-9]{64}$ ]] || return 1
+            printf '%s' "$digest"
+          }
+          for edition in next; do
+            app="$edition/app/build/outputs/apk/debug/app-debug.apk"
+            test_apk="$edition/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk"
+            timeout 60s "$tools/aapt" dump badging "$app" > "$reports/$edition-app.badging"
+            timeout 60s "$tools/aapt" dump badging "$test_apk" > "$reports/$edition-test.badging"
+            timeout 60s "$analyzer" manifest print "$app" > "$reports/$edition-app.xml"
+            timeout 60s "$analyzer" manifest print "$test_apk" > "$reports/$edition-test.xml"
+            app_signer="$(signer "$app")"
+            test_signer="$(signer "$test_apk")"
+            [[ "$app_signer" == "$test_signer" ]]
+            printf '%s_DEBUG_APP_TEST_SIGNER_SHA256=%s\n' "$edition" "$app_signer"
+            sha256sum -- "$app" "$test_apk"
+          done
+          python3 - "$reports" <<'PY'
+          import pathlib, re, sys, xml.etree.ElementTree as ET
+          root = pathlib.Path(sys.argv[1])
+          A = "{http://schemas.android.com/apk/res/android}"
+          def check(ok, msg):
+              if not ok:
+                  raise RuntimeError(msg)
+          def unique(lines, prefix):
+              result = [line for line in lines if line.startswith(prefix)]
+              check(len(result) == 1, "missing or duplicate badging field: " + prefix)
+              return result[0]
+          def app_permission_manifest(manifest, pkg):
+              # Compare the fully merged app permissions, allowing only package-owned
+              # generated names to differ. Do not infer the permission list from source.
+              def normalize(value):
+                  return value.replace(pkg + ".", "$OWN.") if value is not None else None
+              return sorted((e.tag, sorted((k, normalize(v)) for k, v in e.attrib.items()))
+                            for e in manifest if e.tag in ("uses-permission", "uses-permission-sdk-23", "permission"))
+          permissions = []
+          for edition, pkg in (("next", "cn.levanll.inventory.next"),):
+              app_lines = (root / (edition + "-app.badging")).read_text(encoding="utf-8").splitlines()
+              test_lines = (root / (edition + "-test.badging")).read_text(encoding="utf-8").splitlines()
+              app_pkg = unique(app_lines, "package: ")
+              test_pkg = unique(test_lines, "package: ")
+              check(app_pkg.startswith(f"package: name='{pkg}' versionCode='6' versionName='1.4.0'"), "app identity/version")
+              check(test_pkg.startswith(f"package: name='{pkg}.test' "), "test identity")
+              check(unique(app_lines, "sdkVersion:") == "sdkVersion:'24'", "app min SDK")
+              check(unique(app_lines, "targetSdkVersion:") == "targetSdkVersion:'34'", "app target SDK")
+              expected_zh = "库存盘点" if edition == "legacy" else "库存盘点 Next"
+              expected_en = "库存盘点" if edition == "legacy" else "InventoryLedger Next"
+              check(unique(app_lines, "application-label:") == f"application-label:'{expected_zh}'", "default label")
+              en = [line for line in app_lines if line.startswith("application-label-en:")]
+              check(en == [f"application-label-en:'{expected_en}'"] or (edition == "legacy" and not en),
+                    "English label")
+              launcher = unique(app_lines, "launchable-activity: ")
+              check(launcher.startswith("launchable-activity: name='cn.levanll.inventory.MainActivity' "), "launcher")
+              app = ET.parse(root / (edition + "-app.xml")).getroot()
+              test = ET.parse(root / (edition + "-test.xml")).getroot()
+              check(app.get("package") == pkg and test.get("package") == pkg + ".test", "manifest package")
+              check(app.get(A + "sharedUserId") is None and test.get(A + "sharedUserId") is None, "shared user ID")
+              aa = app.findall("application")
+              ta = test.findall("application")
+              check(len(aa) == 1 and len(ta) == 1, "unique applications")
+              check(aa[0].get(A + "debuggable") == "true" and ta[0].get(A + "debuggable") == "true", "actual debug flags")
+              check(aa[0].get(A + "allowBackup") == "false", "private backup policy")
+              activity = [e for e in aa[0].findall("activity") if e.get(A + "name") == "cn.levanll.inventory.MainActivity"]
+              check(len(activity) == 1 and activity[0].get(A + "exported") == "true", "MainActivity")
+              check(any(any(a.get(A + "name") == "android.intent.action.MAIN" for a in x.findall("action"))
+                        and any(c.get(A + "name") == "android.intent.category.LAUNCHER" for c in x.findall("category"))
+                        for x in activity[0].findall("intent-filter")), "actual launcher filter")
+              provider = [e for e in aa[0].findall("provider") if e.get(A + "name") == "androidx.core.content.FileProvider"]
+              check(len(provider) == 1 and provider[0].get(A + "authorities") == pkg + ".fileprovider"
+                    and provider[0].get(A + "exported") == "false"
+                    and provider[0].get(A + "grantUriPermissions") == "true", "own FileProvider")
+              runner = test.findall("instrumentation")
+              check(len(runner) == 1 and runner[0].get(A + "name") == "androidx.test.runner.AndroidJUnitRunner"
+                    and runner[0].get(A + "targetPackage") == pkg, "actual test runner and target")
+              permissions.append(app_permission_manifest(app, pkg))
+              print(f"APK_IDENTITY_VERIFIED={edition}:{pkg}:{pkg}.test:code6:min24:target34")
+              print(f"APK_PROVIDER_VERIFIED={edition}:{pkg}.fileprovider")
+              print(f"APK_DEFAULT_LABEL_VERIFIED={edition}:{expected_zh}")
+              print(f"APK_EN_LABEL_VERIFIED={edition}:{expected_en}:{'explicit' if en else 'default_fallback'}")
+          PY
+          echo INVENTORY_NEXT_EXPIRY_REVIEW_RUNTIME_COMPILE_PRECHECK=passed
+      - name: Install official Android emulator and API 34 SDK system image
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk_root="${ANDROID_SDK_ROOT:-${ANDROID_HOME:?Android SDK is unavailable}}"
+          sdkmanager=""
+          for d in "$sdk_root/cmdline-tools/latest/bin" "$sdk_root/cmdline-tools/12.0/bin" "$sdk_root/tools/bin"; do
+            if [[ -x "$d/sdkmanager" && -x "$d/avdmanager" ]]; then sdkmanager="$d/sdkmanager"; break; fi
+          done
+          if [[ -z "$sdkmanager" ]]; then echo ANDROID_CMDLINE_TOOLS_MISSING; exit 1; fi
+          dirname -- "$sdkmanager" >> "$GITHUB_PATH"
+          timeout 8m "$sdkmanager" --sdk_root="$sdk_root" --install emulator platform-tools 'system-images;android-34;google_apis;x86_64' </dev/null
+      - name: Run exact restock case and mandatory font/WM probes
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Grant only the runner identity temporary access to its KVM device.
+          # Never change device ownership, global modes or user groups.
+          sdk_root="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
+          if [[ ! -c /dev/kvm ]]; then echo KVM_DEVICE_MISSING; exit 1; fi
+          if [[ -z "$sdk_root" || ! -x "$sdk_root/emulator/emulator" ]]; then echo EMULATOR_BINARY_MISSING; exit 1; fi
+          if ! command -v setfacl >/dev/null || ! command -v getfacl >/dev/null; then echo ACL_TOOLS_MISSING; exit 1; fi
+          runner_user="$(id -un)"
+          [[ "$(id -u)" != 0 ]]
+          acl="$(mktemp)"
+          getfacl --absolute-names /dev/kvm > "$acl"
+          trap 'sudo -n setfacl --restore="$acl"; rm -f -- "$acl"' EXIT
+          sudo -n setfacl -m "u:$runner_user:rw" /dev/kvm
+          [[ -r /dev/kvm && -w /dev/kvm ]] || { echo KVM_ACCESS_UNAVAILABLE; exit 1; }
+          timeout 30s "$sdk_root/emulator/emulator" -accel-check
+          echo EMULATOR_ACCEL_CHECK=passed
+
+          scratch="$(mktemp -d "$RUNNER_TEMP/android-boot.XXXXXXXX")"
+          export ANDROID_USER_HOME="$scratch/user"
+          export ANDROID_AVD_HOME="$scratch/avd"
+          mkdir -p "$ANDROID_USER_HOME" "$ANDROID_AVD_HOME"
+          adb="$sdk_root/platform-tools/adb"
+          emulator="$sdk_root/emulator/emulator"
+          proc=""
+          geometry_armed=0
+          original_size=""
+          original_density=""
+          original_font_class=""
+          original_font_shell=""
+          font_probe() {
+            PYTHONDONTWRITEBYTECODE=1 python3 "$probe_script" "$adb" "$serial" "$1" "$2"
+          }
+          cleanup() {
+            local rc=$? restored=1 current_name=""
+            local size_after="" density_after="" font_after="" final=""
+            local size_ok density_ok font_ok reads_ok settle_until
+            trap - EXIT
+            cleanup_fail() {
+              printf 'QA_RESPONSIVE_CLEANUP_FAIL=%s\n' "$1"
+              restored=0
+            }
+            if (( geometry_armed )); then
+              if [[ -z "$proc" ]] || ! kill -0 "$proc" 2>/dev/null; then
+                cleanup_fail process_not_live
+              elif ! current_name="$(timeout 8s "$adb" -s "$serial" emu avd name 2>/dev/null | tr -d '\r' | sed -n '1p')"; then
+                cleanup_fail identity_command
+              elif [[ "$current_name" != "$name" ]]; then
+                cleanup_fail identity_mismatch
+              else
+                # Only WM overrides were changed. Exact one reset each, no font setter.
+                timeout 15s "$adb" -s "$serial" shell wm size reset >/dev/null 2>&1 || cleanup_fail size_reset_command
+                timeout 15s "$adb" -s "$serial" shell wm density reset >/dev/null 2>&1 || cleanup_fail density_reset_command
+                # Bounded read-only settling, exact physical and raw-shell
+                # readback. Shell "null" alone is not proof of absence: final
+                # probe below uses nullable raw Android Settings.getString.
+                settle_until=$((SECONDS + 8))
+                while :; do
+                  reads_ok=1 size_ok=0 density_ok=0 font_ok=0
+                  if size_after="$(timeout 3s "$adb" -s "$serial" shell wm size 2>/dev/null | tr -d '\r')"; then
+                    if [[ "$size_after" == "$original_size" ]]; then size_ok=1; fi
+                  else
+                    cleanup_fail size_read_command
+                    reads_ok=0
+                  fi
+                  if density_after="$(timeout 3s "$adb" -s "$serial" shell wm density 2>/dev/null | tr -d '\r')"; then
+                    if [[ "$density_after" == "$original_density" ]]; then density_ok=1; fi
+                  else
+                    cleanup_fail density_read_command
+                    reads_ok=0
+                  fi
+                  if font_after="$(timeout 3s "$adb" -s "$serial" shell settings get system font_scale 2>/dev/null | tr -d '\r')"; then
+                    if [[ "$font_after" == "$original_font_shell" ]]; then font_ok=1; fi
+                  else
+                    cleanup_fail font_read_command
+                    reads_ok=0
+                  fi
+                  if (( ! reads_ok )); then break; fi
+                  if (( size_ok && density_ok && font_ok )); then break; fi
+                  if (( SECONDS >= settle_until )); then
+                    if (( ! size_ok )); then cleanup_fail size_mismatch; fi
+                    if (( ! density_ok )); then cleanup_fail density_mismatch; fi
+                    if (( ! font_ok )); then cleanup_fail font_raw_shell_mismatch; fi
+                    break
+                  fi
+                  sleep 1
+                done
+                if final="$(font_probe final "$original_font_class")" &&
+                   [[ "$final" == "QA_FONT_PROBE_RESULT=final:$original_font_class:3f800000:start1:pass0:exit0:runner-1:OK1" ]]; then
+                  printf '%s\n' "$final"
+                  # Recheck *all* restored settings after the actual final
+                  # configuration probe; exact original size/density and raw
+                  # shell font are mandatory along with its nullable raw evidence.
+                  if size_after="$(timeout 3s "$adb" -s "$serial" shell wm size 2>/dev/null | tr -d '\r')"; then
+                    if [[ "$size_after" != "$original_size" ]]; then cleanup_fail final_size_mismatch; fi
+                  else
+                    cleanup_fail final_size_read_command
+                  fi
+                  if density_after="$(timeout 3s "$adb" -s "$serial" shell wm density 2>/dev/null | tr -d '\r')"; then
+                    if [[ "$density_after" != "$original_density" ]]; then cleanup_fail final_density_mismatch; fi
+                  else
+                    cleanup_fail final_density_read_command
+                  fi
+                  if font_after="$(timeout 3s "$adb" -s "$serial" shell settings get system font_scale 2>/dev/null | tr -d '\r')"; then
+                    if [[ "$font_after" != "$original_font_shell" ]]; then cleanup_fail final_font_shell_mismatch; fi
+                  else
+                    cleanup_fail final_font_read_command
+                  fi
+                else
+                  cleanup_fail font_final_probe
+                fi
+              fi
+              if (( restored )); then
+                echo QA_BRANCH_GEOMETRY_BASELINE_RESTORED=passed
+              else
+                echo QA_BRANCH_GEOMETRY_BASELINE_RESTORE_FAILED
+                rc=1
+              fi
+            fi
+            if [[ -n "$proc" ]]; then kill "$proc" 2>/dev/null || true; fi
+            if ! sudo -n setfacl --restore="$acl" >/dev/null 2>&1; then
+              echo QA_RESPONSIVE_CLEANUP_FAIL=kvm_acl_restore
+              rc=1
+            fi
+            rm -f -- "$acl" || rc=1
+            exit "$rc"
+          }
+          trap cleanup EXIT
+          name="github_qa_avd_${GITHUB_RUN_ID}_${GITHUB_RUN_ATTEMPT}"
+          serial=emulator-5582
+          if timeout 15s "$adb" devices | grep -Eq "^$serial[[:space:]]"; then echo SERIAL_IN_USE; exit 1; fi
+          timeout 90s avdmanager create avd --name "$name" --package 'system-images;android-34;google_apis;x86_64' <<< no
+          "$emulator" -avd "$name" -port 5582 -accel on -no-window -no-snapshot -no-audio -no-boot-anim -gpu swiftshader > "$scratch/emulator.log" 2>&1 &
+          proc=$!
+          booted=0
+          deadline=$((SECONDS + 360))
+          while (( SECONDS < deadline )); do
+            if ! kill -0 "$proc" 2>/dev/null; then tail -n 30 "$scratch/emulator.log"; echo AVD_PROCESS_EXITED; exit 1; fi
+            ready="$(timeout 8s "$adb" -s "$serial" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)"
+            if [[ "$ready" == 1 ]] && timeout 8s "$adb" -s "$serial" shell pm path android >/dev/null 2>&1; then
+              details="$(timeout 8s "$adb" -s "$serial" emu avd name | tr -d '\r')"
+              api="$(timeout 8s "$adb" -s "$serial" shell getprop ro.build.version.sdk | tr -d '\r')"
+              [[ "$(printf '%s\n' "$details" | sed -n '1p')" == "$name" && "$api" == 34 ]]
+              booted=1
+              break
+            fi
+            sleep 3
+          done
+          if [[ "$booted" != 1 ]]; then
+            tail -n 30 "$scratch/emulator.log"
+            echo ANDROID_BOOT_TIMEOUT
+            exit 1
+          fi
+
+          fingerprint="$(timeout 8s "$adb" -s "$serial" shell getprop ro.build.fingerprint | tr -d '\r')"
+          hardware="$(timeout 8s "$adb" -s "$serial" shell getprop ro.hardware | tr -d '\r')"
+          model="$(timeout 8s "$adb" -s "$serial" shell getprop ro.product.model | tr -d '\r')"
+          [[ "$api" == 34 && "$hardware" == ranchu && "$model" == sdk_gphone64_x86_64 && "$fingerprint" == "google/sdk_gphone64_x86_64/emu64xa:14/UE1A.230829.050/12077443:userdebug/dev-keys" ]]
+          printf 'QA_ANDROID_API=%s\nQA_ANDROID_HARDWARE=%s\nQA_ANDROID_MODEL=%s\nQA_ANDROID_FINGERPRINT=%s\n' "$api" "$hardware" "$model" "$fingerprint"
+          echo ANDROID_API34_BOOT=passed
+
+          # Observe the same en-US system locale; never change locale or clear/reinitialize an install.
+          locale="$(timeout 8s "$adb" -s "$serial" shell getprop persist.sys.locale | tr -d '\r')"
+          if [[ -z "$locale" ]]; then
+            locale="$(timeout 8s "$adb" -s "$serial" shell getprop ro.product.locale | tr -d '\r')"
+          fi
+          [[ "$locale" == en-US ]]
+          echo QA_ANDROID_LOCALE=en-US
+          for pkg in cn.levanll.inventory cn.levanll.inventory.test cn.levanll.inventory.next cn.levanll.inventory.next.test; do
+            existing="$(timeout 12s "$adb" -s "$serial" shell pm list packages "$pkg" | tr -d '\r')"
+            if grep -Fxq "package:$pkg" <<< "$existing"; then echo PACKAGE_ALREADY_PRESENT; exit 1; fi
+          done
+          install_exact() {
+            local output
+            output="$(timeout 60s "$adb" -s "$serial" install "$@" | tr -d '\r')"
+            [[ "$(grep -Fxc Success <<< "$output")" == 1 ]] || return 1
+          }
+          install_exact next/app/build/outputs/apk/debug/app-debug.apk
+          install_exact -t next/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+          verify_installed() {
+            local pkg listed
+            for pkg in cn.levanll.inventory.next cn.levanll.inventory.next.test; do
+              listed="$(timeout 12s "$adb" -s "$serial" shell pm list packages "$pkg" | tr -d '\r')"
+              [[ "$(grep -Fxc "package:$pkg" <<< "$listed")" == 1 ]]
+            done
+            for pkg in cn.levanll.inventory cn.levanll.inventory.test; do
+              listed="$(timeout 12s "$adb" -s "$serial" shell pm list packages "$pkg" | tr -d '\r')"
+              if grep -Fxq "package:$pkg" <<< "$listed"; then return 1; fi
+            done
+            local runner
+            runner="$(timeout 12s "$adb" -s "$serial" shell pm list instrumentation cn.levanll.inventory.next | tr -d '\r')"
+            [[ "$runner" == "instrumentation:cn.levanll.inventory.next.test/androidx.test.runner.AndroidJUnitRunner (target=cn.levanll.inventory.next)" ]]
+          }
+          verify_installed
+          echo NEXT_ONLY_DEBUG_APP_TEST_PAIR_INSTALLED=passed
+
+          # Install the exact fresh package pair FIRST to use a dedicated read-only
+          # target-process baseline probe before any device setting or seed mutation.
+          # The probe checks virgin DB sidecars before and after its observation.
+          probe_script="$scratch/font_probe.py"
+          cat > "$probe_script" <<'FONTPROBE'
+          import os
+          import selectors
+          import subprocess
+          import sys
+          import time
+
+          adb, serial, phase, expected = sys.argv[1:]
+          allowed = {"ABSENT", "ONE", "CANONICAL", "TWO_DECIMALS"}
+          def require(ok, stage):
+              if not ok:
+                  raise SystemExit("QA_FONT_PROBE_FAIL=" + phase + ":" + stage)
+          require(phase in ("baseline", "effective", "final"), "phase")
+          require((phase == "baseline" and expected == "") or
+                  (phase == "effective" and expected == "CANONICAL") or
+                  (phase == "final" and expected in allowed), "expected")
+          identity = "cn.levanll.inventory.CompactFontScaleRestorationProbeTest"
+          method = "observeActualDefaultFontScaleAndRawKeyPresence"
+          runner = "cn.levanll.inventory.next.test/androidx.test.runner.AndroidJUnitRunner"
+          command = [adb, "-s", serial, "shell", "am", "instrument", "-w", "-r",
+                     "-e", "class", identity + "#" + method, "-e", "disposableEmulator", "true",
+                     "-e", "fontProbePhase", phase]
+          if phase != "baseline":
+              command += ["-e", "expectedFontRawClass", expected]
+          command += [runner]
+          bundle = {}
+          started = False
+          passed = False
+          classification = None
+          result_codes = []
+          ok_lines = 0
+          output_bytes = 0
+          pending = b""
+          deadline = time.monotonic() + 90
+          def handle(raw_line):
+              global bundle, started, passed, classification, ok_lines
+              line = raw_line.decode("utf-8", errors="strict").rstrip("\r")
+              if line.startswith(("INSTRUMENTATION_FAILED:", "INSTRUMENTATION_ABORTED:",
+                                  "INSTRUMENTATION_RESULT: shortMsg=", "INSTRUMENTATION_RESULT: longMsg=")):
+                  require(False, "aborted")
+              if line.startswith("INSTRUMENTATION_STATUS: "):
+                  key, sep, value = line.removeprefix("INSTRUMENTATION_STATUS: ").partition("=")
+                  require(sep and key not in bundle, "malformed_bundle")
+                  bundle[key] = value
+              elif line.startswith("INSTRUMENTATION_STATUS_CODE: "):
+                  code = line.rsplit(" ", 1)[-1]
+                  if code == "2":
+                      require(started and not passed and classification is None, "custom_order")
+                      require(set(bundle) == {"qa_font_phase", "qa_font_raw_class", "qa_font_effective_bits"}
+                              and bundle["qa_font_phase"] == phase and bundle["qa_font_raw_class"] in allowed
+                              and bundle["qa_font_effective_bits"] == "3f800000", "custom_bundle")
+                      classification = bundle["qa_font_raw_class"]
+                      require(phase == "baseline" or classification == expected, "raw_class_mismatch")
+                  elif code in ("1", "0"):
+                      require(bundle.get("class") == identity and bundle.get("test") == method
+                              and bundle.get("current") == "1" and bundle.get("numtests") == "1",
+                              "method_identity")
+                      if code == "1":
+                          require(not started and not passed and classification is None, "start_order")
+                          started = True
+                      else:
+                          require(started and not passed and classification is not None, "pass_order")
+                          passed = True
+                  else:
+                      require(False, "method_failed_or_skipped")
+                  bundle = {}
+              elif line.startswith("INSTRUMENTATION_CODE: "):
+                  result_codes.append(line.rsplit(" ", 1)[-1])
+              elif line == "OK (1 test)":
+                  ok_lines += 1
+
+          proc = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+          selector = selectors.DefaultSelector()
+          try:
+              selector.register(proc.stdout, selectors.EVENT_READ)
+              while True:
+                  remaining = deadline - time.monotonic()
+                  require(remaining > 0, "watchdog")
+                  if not selector.select(min(remaining, 1)):
+                      continue
+                  chunk = os.read(proc.stdout.fileno(), 8192)
+                  if not chunk:
+                      break
+                  output_bytes += len(chunk)
+                  require(output_bytes <= 64 * 1024, "output_limit")
+                  pending += chunk
+                  while b"\n" in pending:
+                      raw_line, pending = pending.split(b"\n", 1)
+                      handle(raw_line)
+              if pending:
+                  handle(pending)
+              require(proc.wait(timeout=max(0.01, deadline-time.monotonic())) == 0, "adb_exit")
+          finally:
+              selector.close()
+              if proc.poll() is None:
+                  proc.kill()
+                  proc.wait(timeout=5)
+              proc.stdout.close()
+          require(started and passed and classification in allowed and not bundle and
+                  result_codes == ["-1"] and ok_lines == 1, "completion")
+          print(f"QA_FONT_PROBE_RESULT={phase}:{classification}:3f800000:start1:pass0:exit0:runner-1:OK1")
+          FONTPROBE
+          original_size="$(timeout 8s "$adb" -s "$serial" shell wm size | tr -d '\r')"
+          original_density="$(timeout 8s "$adb" -s "$serial" shell wm density | tr -d '\r')"
+          [[ "$original_size" =~ ^Physical\ size:\ [0-9]+x[0-9]+$ ]]
+          [[ "$original_density" =~ ^Physical\ density:\ [0-9]+$ ]]
+          baseline="$(font_probe baseline "")"
+          case "$baseline" in
+            "QA_FONT_PROBE_RESULT=baseline:ABSENT:3f800000:start1:pass0:exit0:runner-1:OK1")
+              original_font_class=ABSENT; original_font_shell=null ;;
+            "QA_FONT_PROBE_RESULT=baseline:ONE:3f800000:start1:pass0:exit0:runner-1:OK1")
+              original_font_class=ONE; original_font_shell=1 ;;
+            "QA_FONT_PROBE_RESULT=baseline:CANONICAL:3f800000:start1:pass0:exit0:runner-1:OK1")
+              original_font_class=CANONICAL; original_font_shell=1.0 ;;
+            "QA_FONT_PROBE_RESULT=baseline:TWO_DECIMALS:3f800000:start1:pass0:exit0:runner-1:OK1")
+              original_font_class=TWO_DECIMALS; original_font_shell=1.00 ;;
+            *) echo QA_RESPONSIVE_BASELINE_INVALID; exit 1 ;;
+          esac
+          printf '%s\n' "$baseline"
+          [[ "$(timeout 8s "$adb" -s "$serial" shell settings get system font_scale | tr -d '\r')" == "$original_font_shell" ]]
+          [[ -n "$proc" ]] && kill -0 "$proc" 2>/dev/null
+          if ! pre_mutation_name="$(timeout 8s "$adb" -s "$serial" emu avd name 2>/dev/null | tr -d '\r' | sed -n '1p')"; then
+            echo QA_RESPONSIVE_PREMUTATION_IDENTITY_COMMAND_FAILED
+            exit 1
+          fi
+          if [[ "$pre_mutation_name" != "$name" ]]; then
+            echo QA_RESPONSIVE_PREMUTATION_IDENTITY_MISMATCH
+            exit 1
+          fi
+          # Arm restoration before first WM mutation, including partial failure. Never change font.
+          geometry_armed=1
+          timeout 15s "$adb" -s "$serial" shell wm size 800x1280 >/dev/null
+          timeout 15s "$adb" -s "$serial" shell wm density 320 >/dev/null
+          sleep 3
+          size_now="$(timeout 8s "$adb" -s "$serial" shell wm size | tr -d '\r')"
+          density_now="$(timeout 8s "$adb" -s "$serial" shell wm density | tr -d '\r')"
+          font_now="$(timeout 8s "$adb" -s "$serial" shell settings get system font_scale | tr -d '\r')"
+          [[ "$size_now" == "$original_size"$'\n''Override size: 800x1280' ]]
+          [[ "$density_now" == "$original_density"$'\n''Override density: 320' ]]
+          [[ "$font_now" == "$original_font_shell" ]]
+          echo QA_BRANCH_GEOMETRY_HOST=normal:800x1280:density320:font1.0
+          # Fixed mode, portrait/font1, virgin private DB before synthetic seed.
+          # One exact restock method in the virgin private synthetic DB; no reinstall or pm clear.
+          PYTHONDONTWRITEBYTECODE=1 python3 - "$adb" "$serial" <<'PY'
+          import os
+          import re
+          import selectors
+          import subprocess
+          import sys
+          import time
+
+          adb, serial = sys.argv[1:]
+          base = [adb, "-s", serial]
+          runner = "cn.levanll.inventory.next.test/androidx.test.runner.AndroidJUnitRunner"
+          MAX_STATUS_BYTES = 256 * 1024
+          global_deadline = time.monotonic() + 480
+
+          def require(ok, reason):
+              if not ok:
+                  raise SystemExit(reason)
+
+          def instrument(identity, methods, seconds):
+              expected = set(methods)
+              require(len(expected) == len(methods) and len(expected) > 0, "invalid fixed method list")
+              selector = identity + "#" + methods[0] if len(methods) == 1 else identity
+              # All selector tokens are fixed class/method literals from the pinned source.
+              command = base + ["shell", "am", "instrument", "-w", "-r",
+                                "-e", "class", selector,
+                                "-e", "disposableEmulator", "true", "-e", "responsiveGeometryMode", "normal", runner]
+              bundle = {}
+              seen = set()
+              active = None
+              result_codes = []
+              fixture_frames = []
+              ok_lines = 0
+              started = time.monotonic()
+              total_deadline = min(started + seconds, global_deadline)
+              deadline = min(started + 45, total_deadline)
+              output_bytes = 0
+              pending = b""
+              count = len(expected)
+              ok = "OK (1 test)" if count == 1 else f"OK ({count} tests)"
+
+              def handle(raw_line):
+                  nonlocal bundle, deadline, ok_lines, active
+                  line = raw_line.decode("utf-8", errors="strict").rstrip("\r")
+                  # Failure diagnostics: only fixed QA class source line numbers,
+                  # never stack messages, UI dumps or arbitrary output.
+                  frame = re.search(r"\bExpiryReviewGlobalUiTest\.kt:(\d{1,3})\)", line)
+                  if frame and len(fixture_frames) < 5:
+                      fixture_frames.append(int(frame.group(1)))
+                  if line.startswith(("INSTRUMENTATION_FAILED:", "INSTRUMENTATION_ABORTED:",
+                                      "INSTRUMENTATION_RESULT: shortMsg=", "INSTRUMENTATION_RESULT: longMsg=")):
+                      raise SystemExit("instrumentation aborted: " + identity)
+                  if line.startswith("INSTRUMENTATION_STATUS: "):
+                      key, sep, value = line.removeprefix("INSTRUMENTATION_STATUS: ").partition("=")
+                      require(sep and key not in bundle, "duplicate/malformed instrumentation field")
+                      bundle[key] = value
+                  elif line.startswith("INSTRUMENTATION_STATUS_CODE: "):
+                      code = line.rsplit(" ", 1)[-1]
+                      method = bundle.get("test")
+                      if code not in ("1", "0"):
+                          if fixture_frames:
+                              print("QA_BRANCH_GEOMETRY_ASSERTION_LINES=" + ",".join(map(str, fixture_frames)), flush=True)
+                          raise SystemExit("JUnit method failed or skipped: " + identity)
+                      require(bundle.get("class") == identity and method in expected and
+                              bundle.get("numtests") == str(count) and
+                              bundle.get("current") == str(len(seen) + 1), "unexpected JUnit identity/count")
+                      if code == "1":
+                          require(active is None and method not in seen, "unexpected START/order")
+                          active = method
+                          deadline = total_deadline
+                      else:
+                          require(active == method and method not in seen, "unexpected PASS/order")
+                          seen.add(method)
+                          active = None
+                          deadline = min(total_deadline, time.monotonic() + (15 if len(seen) == count else 45))
+                      print(f"QA_TEST_STATUS={identity}#{method}:{code}", flush=True)
+                      bundle = {}
+                  elif line.startswith("INSTRUMENTATION_CODE: "):
+                      result_codes.append(line.rsplit(" ", 1)[-1])
+                  elif line == ok:
+                      ok_lines += 1
+
+              print(f"QA_BEGIN_CLASS={identity}:expected={count}", flush=True)
+              proc = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+              sel = selectors.DefaultSelector()
+              try:
+                  sel.register(proc.stdout, selectors.EVENT_READ)
+                  while True:
+                      remaining = min(deadline, total_deadline) - time.monotonic()
+                      require(remaining > 0, "QA watchdog: " + identity)
+                      events = sel.select(min(remaining, 1.0))
+                      if not events:
+                          continue
+                      chunk = os.read(proc.stdout.fileno(), 8192)
+                      if not chunk:
+                          break
+                      output_bytes += len(chunk)
+                      require(output_bytes <= MAX_STATUS_BYTES, "instrumentation output limit")
+                      pending += chunk
+                      while b"\n" in pending:
+                          raw_line, pending = pending.split(b"\n", 1)
+                          handle(raw_line)
+                  if pending:
+                      handle(pending)
+                  require(proc.wait(timeout=max(0.01, min(deadline, total_deadline) - time.monotonic())) == 0,
+                          "instrumentation process failed")
+              finally:
+                  sel.close()
+                  if proc.poll() is None:
+                      proc.kill()
+                      proc.wait(timeout=5)
+                  proc.stdout.close()
+              require(not bundle and active is None and seen == expected and result_codes == ["-1"] and
+                      ok_lines == 1, "incomplete/incorrect JUnit completion: " + identity)
+              print(f"QA_PASSED_CLASS={identity}:methods={count}:exit0", flush=True)
+
+          instrument("cn.levanll.inventory.ExpiryReviewGlobalUiTest", (
+              "expiryReviewGlobalAcrossPaginationAndFilters",
+          ), 420)
+          print("INVENTORY_NEXT_EXPIRY_REVIEW_GLOBAL_TEST=passed; 1 exact method; zero skipped", flush=True)
+          PY
+          verify_installed
+          echo INVENTORY_NEXT_EXPIRY_REVIEW_GLOBAL_API34=passed
