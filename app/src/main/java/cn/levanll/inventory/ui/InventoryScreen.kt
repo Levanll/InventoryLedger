@@ -57,6 +57,9 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -174,6 +177,50 @@ fun InventoryScreen(
     }
     val restockState by restock.state.collectAsState()
     val inboundShowing = isInboundShowing()
+    val inventoryShowing = isInventoryShowing()
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    var journalResumed by remember(lifecycle) {
+        mutableStateOf(lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
+    }
+    val journal = remember(vm, restockScope, restock, lifecycle) {
+        ItemJournalUiController(restockScope, vm::readItemJournal, { vm.inventory.value }) {
+            lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
+                inventoryVisibility.value() && !inboundVisibility.value() &&
+                vm.inventory.value.allowsRestockAfterExpiry && restock.isClosed() &&
+                inventoryModalPriority(
+                    vm.physicalCountDialog.value != CountDialogState.Closed,
+                    pendingDelete != null, pendingUsedUpDelete != null,
+                    vm.inventory.value.expiredOnLaunch.isNotEmpty()
+                ) == InventoryModalPriority.NONE
+        }
+    }
+    val journalState by journal.state.collectAsState()
+    var journalEpoch by remember(journal) { mutableStateOf<Any?>(null) }
+    DisposableEffect(journal, lifecycle) {
+        journal.attach()
+        fun syncJournalLifecycle() {
+            val resumed = lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+            if (resumed) {
+                journalEpoch = journal.resume()
+                journalResumed = true
+            } else {
+                journal.pause()
+                journalEpoch = null
+                journalResumed = false
+            }
+        }
+        val observer = LifecycleEventObserver { _, _ -> syncJournalLifecycle() }
+        syncJournalLifecycle()
+        lifecycle.addObserver(observer)
+        onDispose {
+            lifecycle.removeObserver(observer)
+            journal.dispose()
+        }
+    }
+    // Fresh owner checks, including updates that arrive independently of clicks.
+    LaunchedEffect(vm, journal) { vm.inventory.collect { journal.preemptIfIneligible() } }
+    LaunchedEffect(vm, journal) { vm.physicalCountDialog.collect { journal.preemptIfIneligible() } }
+    LaunchedEffect(restock, journal) { restock.state.collect { journal.preemptIfIneligible() } }
     DisposableEffect(restock) { onDispose { restock.dispose() } }
     LaunchedEffect(restock, inboundShowing) {
         if (isInboundShowing()) restock.preempt()
@@ -191,18 +238,48 @@ fun InventoryScreen(
         countDialog != CountDialogState.Closed, pendingDelete != null,
         pendingUsedUpDelete != null, state.expiredOnLaunch.isNotEmpty()
     )
+    LaunchedEffect(journal, priority, inboundShowing, inventoryShowing, journalResumed, journalEpoch) {
+        journal.preemptIfIneligible()
+    }
     val reviewEntryEnabled = state.allowsRestockAfterExpiry && !inboundShowing &&
-        priority == InventoryModalPriority.NONE && restockState === RestockDialogState.Closed
+        priority == InventoryModalPriority.NONE && restockState === RestockDialogState.Closed &&
+        journalState === ItemJournalUiState.Closed
     val countEntryEnabled = priority == InventoryModalPriority.NONE &&
-        restockState === RestockDialogState.Closed && state.ownsVisibleRows && !inboundShowing
+        restockState === RestockDialogState.Closed && state.ownsVisibleRows && !inboundShowing &&
+        journalState === ItemJournalUiState.Closed
+    val journalEntryEnabled = reviewEntryEnabled && state.ownsVisibleRows &&
+        !state.loading && !state.filterLoadFailed && inventoryShowing && journalResumed && journalEpoch != null
     // Direct callbacks are not already-authorized asynchronous stock outcomes.
     // Re-read every modal/overlay gate at the callback, not a composed boolean.
     fun canStartInventoryAction(): Boolean =
-        restock.isClosed() && !isInboundShowing() && inventoryModalPriority(
+        journal.isClosed() && restock.isClosed() && !isInboundShowing() && inventoryModalPriority(
             vm.physicalCountDialog.value != CountDialogState.Closed,
             pendingDelete != null, pendingUsedUpDelete != null,
             vm.inventory.value.expiredOnLaunch.isNotEmpty()
         ) == InventoryModalPriority.NONE
+
+    // A retained old confirmation callback cannot act under the new journal.
+    // A genuine higher-priority current decision may first preempt it; keep
+    // all pre-existing decision behavior when the journal is already closed.
+    fun journalAllowsExistingDecision(expected: InventoryModalPriority, target: ItemWithCategory): Boolean {
+        if (journal.isClosed()) return true
+        fun currentDecision(): Boolean {
+            val currentPriority = inventoryModalPriority(
+                vm.physicalCountDialog.value != CountDialogState.Closed,
+                pendingDelete != null, pendingUsedUpDelete != null,
+                vm.inventory.value.expiredOnLaunch.isNotEmpty()
+            )
+            val currentTarget = when (expected) {
+                InventoryModalPriority.ZERO_DELETE -> pendingDelete
+                InventoryModalPriority.USED_DELETE -> pendingUsedUpDelete
+                else -> null
+            }
+            return currentPriority == expected && currentTarget === target
+        }
+        if (!currentDecision()) return false
+        journal.preemptIfIneligible()
+        return journal.isClosed() && currentDecision()
+    }
 
     fun openInboundIfClosed(id: Long?) {
         if (canStartInventoryAction()) onOpenInbound(id)
@@ -395,9 +472,11 @@ fun InventoryScreen(
                     // Capture the exact rendered snapshot, not the delegated live state
                     // inside the asynchronous LazyColumn item content or its callback.
                     val displayed = state
+                    val displayedJournalEpoch = journalEpoch
                     val windowPresentation = inventoryWindowPresentation(displayed)
                     val windowEntryEnabled = priority == InventoryModalPriority.NONE &&
-                        restockState === RestockDialogState.Closed && !inboundShowing && isInventoryShowing()
+                        restockState === RestockDialogState.Closed && !inboundShowing && isInventoryShowing() &&
+                        journalState === ItemJournalUiState.Closed
 
                     // items 已按分类树排好序（一级→二级→三级），
                     // groupBy 保持插入顺序，嵌套两层即得到正确的两级分组。
@@ -475,8 +554,8 @@ fun InventoryScreen(
                                                 // 不缩进会让商品卡片与一级标题左对齐，
                                                 // 看起来像是「属于整个数码配件」而不是「属于线材」，
                                                 // 层级关系就断了。
-                                                Box(
-                                                    modifier = Modifier.padding(start = 14.dp)
+                                                Column(
+                                                    modifier = Modifier.fillMaxWidth().padding(start = 14.dp)
                                                 ) {
                                                     ItemRowWithStepper(
                                                         item = item,
@@ -490,6 +569,7 @@ fun InventoryScreen(
                                                                     // Establish priority before cancelling Restock.
                                                                     pendingDelete = zero
                                                                     restock.preempt()
+                                                                    journal.preemptIfIneligible()
                                                                 }
                                                             }
                                                         },
@@ -500,6 +580,10 @@ fun InventoryScreen(
                                                         countEnabled = countEntryEnabled && item.quantity.isFinite() && item.quantity >= 0.0,
                                                         onCount = { openCountIfClosed(item) }
                                                     )
+                                                    val journalEntry = journalEntryForRenderedRow(displayed, item, JournalRowSource.ACTIVE, displayedJournalEpoch)
+                                                    ItemJournalEntryButton(item, journalEntryEnabled && journalEntry != null) {
+                                                        journalEntry?.let(journal::open)
+                                                    }
                                                 }
                                             }
                                         }
@@ -521,7 +605,7 @@ fun InventoryScreen(
                                 }
                                 if (state.usedUpExpanded) {
                                     items(state.usedUp, key = { "used_${it.id}" }) { item ->
-                                        Box(modifier = Modifier.padding(start = 14.dp)) {
+                                        Column(modifier = Modifier.fillMaxWidth().padding(start = 14.dp)) {
                                             UsedUpRow(
                                                 item = item,
                                                 onRestore = {
@@ -533,6 +617,10 @@ fun InventoryScreen(
                                                 countEnabled = countEntryEnabled && item.quantity == 0.0,
                                                 onCount = { openCountIfClosed(item) }
                                             )
+                                            val journalEntry = journalEntryForRenderedRow(displayed, item, JournalRowSource.USED_UP, displayedJournalEpoch)
+                                            ItemJournalEntryButton(item, journalEntryEnabled && journalEntry != null) {
+                                                journalEntry?.let(journal::open)
+                                            }
                                         }
                                     }
                                 }
@@ -559,8 +647,8 @@ fun InventoryScreen(
         InventoryReviewFooter(
             launchExpiryDecision = state.launchExpiryDecision,
             reviewEntryEnabled = reviewEntryEnabled,
-            onRestock = restock::open,
-            onExpiry = restock::openExpiry,
+            onRestock = { if (journal.isClosed()) restock.open() },
+            onExpiry = { if (journal.isClosed()) restock.openExpiry() },
             onAdd = { openInboundIfClosed(null) }
         )
     }
@@ -594,17 +682,21 @@ fun InventoryScreen(
                 },
                 confirmButton = {
                     TextButton(onClick = {
-                        vm.deleteZeroItem(target.id, target.name)
-                        pendingDelete = null
+                        if (journalAllowsExistingDecision(InventoryModalPriority.ZERO_DELETE, target)) {
+                            vm.deleteZeroItem(target.id, target.name)
+                            pendingDelete = null
+                        }
                     }) { Text(I18n.s("删除", "Delete"), color = MaterialTheme.colorScheme.error) }
                 },
                 dismissButton = {
                     TextButton(onClick = {
-                        // 归零写入发生在 adjustQty 的 refreshInventory() 之后，
-                        // 那一刻 usedUp 还查不到这条。保留记录必须再刷一次，
-                        // 否则用户点了「保留」却看不到任何东西。
-                        vm.refreshInventory()
-                        pendingDelete = null
+                        if (journalAllowsExistingDecision(InventoryModalPriority.ZERO_DELETE, target)) {
+                            // 归零写入发生在 adjustQty 的 refreshInventory() 之后，
+                            // 那一刻 usedUp 还查不到这条。保留记录必须再刷一次，
+                            // 否则用户点了「保留」却看不到任何东西。
+                            vm.refreshInventory()
+                            pendingDelete = null
+                        }
                     }) { Text(I18n.s("保留记录", "Keep record")) }
                 }
             )
@@ -632,11 +724,13 @@ fun InventoryScreen(
                     TextButton(
                         enabled = available,
                         onClick = {
-                            val current = vm.inventory.value
-                            val latest = current.usedUp.firstOrNull { it.id == target.id }
-                            if (current.ownsVisibleRows && sameUsedUpDeleteTarget(target, latest)) {
-                                pendingUsedUpDelete = null
-                                vm.deleteZeroItem(target.id, target.name)
+                            if (journalAllowsExistingDecision(InventoryModalPriority.USED_DELETE, target)) {
+                                val current = vm.inventory.value
+                                val latest = current.usedUp.firstOrNull { it.id == target.id }
+                                if (current.ownsVisibleRows && sameUsedUpDeleteTarget(target, latest)) {
+                                    pendingUsedUpDelete = null
+                                    vm.deleteZeroItem(target.id, target.name)
+                                }
                             }
                         }
                     ) { Text(I18n.s("删除", "Delete")) }
@@ -703,7 +797,12 @@ fun InventoryScreen(
             onClose = vm::closePhysicalCount
         )
         InventoryModalPriority.NONE -> when (restockState) {
-            RestockDialogState.Closed -> Unit
+            RestockDialogState.Closed -> {
+                val owned = journalState as? ItemJournalUiState.Owned
+                if (owned != null && journal.isRenderable(owned)) {
+                    ItemJournalDialog(owned, onReread = journal::reread, onClose = journal::close)
+                }
+            }
             is RestockDialogState.Loading, is RestockDialogState.Terminal -> RestockDialog(
                 state = restockState, onRefresh = restock::refresh, onClose = restock::close
             )
