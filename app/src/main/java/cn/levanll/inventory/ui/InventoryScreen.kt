@@ -34,6 +34,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -211,17 +212,20 @@ fun InventoryScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp)
-                    .height(52.dp),
-                placeholder = { Text(I18n.s("搜索名称或规格", "Search name or spec"), fontSize = 14.sp) },
+                    .heightIn(min = 52.dp),
+                placeholder = {
+                    Text(
+                        I18n.s("名称/规格/完整条码", "Name/spec/full barcode"),
+                        modifier = Modifier.fillMaxWidth(),
+                        fontSize = 14.sp
+                    )
+                },
                 leadingIcon = { Icon(Icons.Default.Search, null, modifier = Modifier.size(18.dp)) },
                 trailingIcon = {
                     if (state.keyword.isNotEmpty()) {
-                        Icon(
-                            Icons.Default.Close, I18n.s("清空", "Clear"),
-                            modifier = Modifier
-                                .size(18.dp)
-                                .clickable { vm.setKeyword("") }
-                        )
+                        IconButton(onClick = { vm.setKeyword("") }, modifier = Modifier.size(48.dp)) {
+                            Icon(Icons.Default.Close, I18n.s("清空", "Clear"), modifier = Modifier.size(18.dp))
+                        }
                     }
                 },
                 singleLine = true,

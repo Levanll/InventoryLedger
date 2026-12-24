@@ -476,12 +476,14 @@ class InventoryService(private val db: AppDatabase) {
      */
     suspend fun search(kw: String, categoryId: Long?, offset: Int = 0): List<ItemWithCategory> {
         val escapedKeyword = escapeStockSearchLiteral(kw)
+        // Match the stored item barcode verbatim, not escaped LIKE text or a memo lookup.
+        val barcodeKeyword = kw.takeUnless { it.isBlank() }
         val now = System.currentTimeMillis()
         return if (categoryId == null) {
-            itemDao.search(escapedKeyword, 0, listOf(-1L), now, Constants.PAGE_SIZE, offset)
+            itemDao.search(escapedKeyword, barcodeKeyword, 0, listOf(-1L), now, Constants.PAGE_SIZE, offset)
         } else {
             val ids = catDao.listDescendantIds(categoryId)
-            itemDao.search(escapedKeyword, 1, ids.ifEmpty { listOf(-1L) }, now, Constants.PAGE_SIZE, offset)
+            itemDao.search(escapedKeyword, barcodeKeyword, 1, ids.ifEmpty { listOf(-1L) }, now, Constants.PAGE_SIZE, offset)
         }
     }
 
@@ -493,12 +495,14 @@ class InventoryService(private val db: AppDatabase) {
      */
     suspend fun listUsedUp(kw: String, categoryId: Long?): List<ItemWithCategory> {
         val escapedKeyword = escapeStockSearchLiteral(kw)
+        // Match the stored item barcode verbatim, not escaped LIKE text or a memo lookup.
+        val barcodeKeyword = kw.takeUnless { it.isBlank() }
         val now = System.currentTimeMillis()
         return if (categoryId == null) {
-            itemDao.listUsedUp(escapedKeyword, 0, listOf(-1L), now)
+            itemDao.listUsedUp(escapedKeyword, barcodeKeyword, 0, listOf(-1L), now)
         } else {
             val ids = catDao.listDescendantIds(categoryId)
-            itemDao.listUsedUp(escapedKeyword, 1, ids.ifEmpty { listOf(-1L) }, now)
+            itemDao.listUsedUp(escapedKeyword, barcodeKeyword, 1, ids.ifEmpty { listOf(-1L) }, now)
         }
     }
 
