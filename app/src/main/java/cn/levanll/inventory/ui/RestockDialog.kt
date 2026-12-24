@@ -2,6 +2,7 @@ package cn.levanll.inventory.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -16,6 +17,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -47,8 +49,14 @@ internal fun RestockDialog(
             color = MaterialTheme.colorScheme.surface
         ) {
             Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(I18n.s("补货清单", "Restock needs"), style = MaterialTheme.typography.titleLarge)
+                Text(
+                    I18n.s("补货清单", "Restock needs"),
+                    modifier = Modifier.fillMaxWidth(),
+                    style = MaterialTheme.typography.titleLarge
+                )
                 // Only list content scrolls. Close and Refresh stay outside the bounded viewport.
+                // Give every label its actual available width rather than shrink-wrapping
+                // the text measurement; preserve natural wrapping and font scale.
                 LazyColumn(
                     modifier = Modifier.weight(1f).fillMaxWidth().testTag("restock.list"),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -60,15 +68,18 @@ internal fun RestockDialog(
                                 "Local snapshot of recorded stock, independent of search or category filters. It checks non-deleted items with a positive threshold, including retained depleted items. Not purchasing advice."
                             ),
                             style = MaterialTheme.typography.bodyMedium,
-                            modifier = Modifier.testTag("restock.scope")
+                            modifier = Modifier.fillMaxWidth().testTag("restock.scope")
                         )
                     }
                     when (val result = terminal?.result) {
                         null -> item(key = "loading") {
-                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
                                 CircularProgressIndicator()
                                 Text(I18n.s("正在读取补货清单…", "Reading restock needs…"),
-                                    modifier = Modifier.testTag("restock.loading"))
+                                    modifier = Modifier.fillMaxWidth().testTag("restock.loading"))
                             }
                         }
                         is RestockObservation.Ready -> {
@@ -78,27 +89,33 @@ internal fun RestockDialog(
                                         "没有商品处于已设置阈值或以下。",
                                         "No items are at or below their configured thresholds."
                                     ) else I18n.s("共 ${result.needs.size} 条商品记录", "${result.needs.size} item records"),
-                                    modifier = Modifier.testTag(if (result.needs.isEmpty()) "restock.empty" else "restock.ready")
+                                    modifier = Modifier.fillMaxWidth().testTag(if (result.needs.isEmpty()) "restock.empty" else "restock.ready")
                                 )
                             }
                             items(result.needs, key = { it.id }) { need -> RestockNeedRow(need) }
                         }
                         else -> item(key = "unavailable") {
                             Text(restockUnavailable(result), color = MaterialTheme.colorScheme.error,
-                                modifier = Modifier.testTag("restock.unavailable"))
+                                modifier = Modifier.fillMaxWidth().testTag("restock.unavailable"))
                         }
                     }
                 }
                 if (terminal != null) {
                     TextButton(
                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("restock.refresh"),
-                        onClick = { onRefresh(terminal) }
-                    ) { Text(I18n.s("刷新", "Refresh")) }
+                        onClick = { onRefresh(terminal) },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                    ) {
+                        Text(I18n.s("刷新", "Refresh"), modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
+                    }
                 }
                 TextButton(
                     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("restock.close"),
-                    onClick = { onClose(owner) }
-                ) { Text(I18n.s("关闭", "Close")) }
+                    onClick = { onClose(owner) },
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                ) {
+                    Text(I18n.s("关闭", "Close"), modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
+                }
             }
         }
     }
@@ -139,16 +156,16 @@ private fun RestockNeedRow(need: RestockNeed) {
         modifier = Modifier.fillMaxWidth().testTag("restock.item.${need.id}"),
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        Text(need.name, style = MaterialTheme.typography.titleMedium, modifier = Modifier.testTag("restock.name.${need.id}"))
+        Text(need.name, style = MaterialTheme.typography.titleMedium, modifier = Modifier.fillMaxWidth().testTag("restock.name.${need.id}"))
         if (need.spec.isNotEmpty()) {
-            Text(need.spec, modifier = Modifier.testTag("restock.spec.${need.id}"))
+            Text(need.spec, modifier = Modifier.fillMaxWidth().testTag("restock.spec.${need.id}"))
         }
-        Text(level, modifier = Modifier.testTag("restock.level.${need.id}"))
+        Text(level, modifier = Modifier.fillMaxWidth().testTag("restock.level.${need.id}"))
         Text(I18n.s("账面库存：$quantity $unit", "Recorded stock: $quantity $unit"),
-            modifier = Modifier.testTag("restock.quantity.${need.id}"))
+            modifier = Modifier.fillMaxWidth().testTag("restock.quantity.${need.id}"))
         Text(I18n.s("库存阈值：$threshold $unit", "Stock threshold: $threshold $unit"),
-            modifier = Modifier.testTag("restock.threshold.${need.id}"))
+            modifier = Modifier.fillMaxWidth().testTag("restock.threshold.${need.id}"))
         Text(I18n.s("与阈值差额：$deficit $unit", "Shortfall to threshold: $deficit $unit"),
-            modifier = Modifier.testTag("restock.difference.${need.id}"))
+            modifier = Modifier.fillMaxWidth().testTag("restock.difference.${need.id}"))
     }
 }
