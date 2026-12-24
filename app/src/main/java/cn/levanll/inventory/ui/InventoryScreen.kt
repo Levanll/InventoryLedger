@@ -60,6 +60,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -110,7 +111,8 @@ fun InventoryScreen(
     val inboundVisibility = rememberUpdatedState(isInboundShowing)
     val restock = remember(vm, restockScope) {
         RestockDialogController(restockScope, vm::readRestockNeeds) {
-            !inboundVisibility.value() && inventoryModalPriority(
+            vm.inventory.value.allowsRestockAfterExpiry &&
+                !inboundVisibility.value() && inventoryModalPriority(
                 vm.physicalCountDialog.value != CountDialogState.Closed,
                 pendingDelete != null, pendingUsedUpDelete != null,
                 vm.inventory.value.expiredOnLaunch.isNotEmpty()
@@ -125,7 +127,9 @@ fun InventoryScreen(
     }
     // Observe the actual VM state, not just the last composed value.
     LaunchedEffect(vm, restock) {
-        vm.inventory.collect { if (vm.inventory.value.expiredOnLaunch.isNotEmpty()) restock.preempt() }
+        vm.inventory.collect {
+            if (!vm.inventory.value.allowsRestockAfterExpiry && !restock.isClosed()) restock.preempt()
+        }
     }
     LaunchedEffect(vm, restock) {
         vm.physicalCountDialog.collect { if (vm.physicalCountDialog.value != CountDialogState.Closed) restock.preempt() }
@@ -134,6 +138,16 @@ fun InventoryScreen(
         countDialog != CountDialogState.Closed, pendingDelete != null,
         pendingUsedUpDelete != null, state.expiredOnLaunch.isNotEmpty()
     )
+    val restockExpiryReason = when (state.launchExpiryDecision) {
+        LaunchExpiryDecision.PENDING -> I18n.s("补货清单：正在检查过期商品，暂不可用。", "Restock needs: checking expired items; temporarily unavailable.")
+        LaunchExpiryDecision.UNAVAILABLE -> I18n.s("补货清单：过期检查未完成，本次不可用。", "Restock needs: the expiry check did not complete; unavailable this session.")
+        LaunchExpiryDecision.RESOLVED -> null
+    }
+    val restockLabel = when (state.launchExpiryDecision) {
+        LaunchExpiryDecision.PENDING -> I18n.s("过期检查中", "Expiry check…")
+        LaunchExpiryDecision.UNAVAILABLE -> I18n.s("过期检查失败", "Expiry failed")
+        LaunchExpiryDecision.RESOLVED -> I18n.s("补货清单", "Restock")
+    }
     val countEntryEnabled = priority == InventoryModalPriority.NONE &&
         restockState === RestockDialogState.Closed && state.ownsVisibleRows && !inboundShowing
     // Direct callbacks are not already-authorized asynchronous stock outcomes.
@@ -479,11 +493,12 @@ fun InventoryScreen(
         ) {
             Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                 TextButton(
-                    modifier = Modifier.widthIn(min = 48.dp).heightIn(min = 48.dp).testTag("restock.open"),
-                    enabled = !inboundShowing && priority == InventoryModalPriority.NONE &&
+                    modifier = Modifier.widthIn(min = 48.dp).heightIn(min = 48.dp).testTag("restock.open")
+                        .semantics { restockExpiryReason?.let { stateDescription = it } },
+                    enabled = state.allowsRestockAfterExpiry && !inboundShowing && priority == InventoryModalPriority.NONE &&
                         restockState === RestockDialogState.Closed,
                     onClick = restock::open
-                ) { Text(I18n.s("补货清单", "Restock")) }
+                ) { Text(restockLabel) }
             }
             Spacer(Modifier.width(8.dp))
             Box(
