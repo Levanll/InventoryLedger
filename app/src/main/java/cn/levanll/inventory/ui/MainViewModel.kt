@@ -22,12 +22,17 @@ import cn.levanll.inventory.domain.InventoryService
 import cn.levanll.inventory.domain.MonthItemRow
 import cn.levanll.inventory.domain.MonthOverview
 import cn.levanll.inventory.domain.PhysicalCountService
+import cn.levanll.inventory.domain.RestockObservation
+import cn.levanll.inventory.domain.RestockReader
 import cn.levanll.inventory.domain.StatsService
 import cn.levanll.inventory.domain.UpdateChecker
 import cn.levanll.inventory.domain.UpdateDownloader
 import cn.levanll.inventory.domain.UpdateInfo
 import cn.levanll.inventory.domain.YearMonth
 import cn.levanll.inventory.domain.startOfDay
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -46,6 +51,8 @@ internal sealed interface InboundSaveCompletion {
 
     data class DetachedFailure(val message: String) : InboundSaveCompletion
 }
+
+enum class LaunchExpiryDecision { PENDING, RESOLVED, UNAVAILABLE }
 
 data class InventoryFilterScope(val keyword: String, val categoryId: Long?)
 
@@ -82,9 +89,13 @@ data class InventoryUiState(
     /** 「已用完」分区是否展开，默认折叠，不打扰主列表 */
     val usedUpExpanded: Boolean = false,
     val visibleRowsScope: InventoryFilterScope? = null,
-    val filterLoadFailed: Boolean = false
+    val filterLoadFailed: Boolean = false,
+    // An empty list is not a successful expiry decision until the first read returns.
+    val launchExpiryDecision: LaunchExpiryDecision = LaunchExpiryDecision.PENDING
 ) {
     val ownsVisibleRows: Boolean get() = visibleRowsScope == InventoryFilterScope(keyword, selectedCat)
+    internal val allowsRestockAfterExpiry: Boolean get() =
+        launchExpiryDecision == LaunchExpiryDecision.RESOLVED && expiredDialogShown && expiredOnLaunch.isEmpty()
 }
 
 /** 条码改名冲突：让用户决定这个条码从此关联谁 */
@@ -240,6 +251,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun showToast(msg: String) { _toast.value = msg }
     fun clearToast() { _toast.value = null }
 
+    private val launchExpiryClaim = LaunchExpiryClaim()
+
     init {
         viewModelScope.launch {
             // 种子：全新安装补全三级分类；从旧版升级补齐缺失的三级
@@ -262,14 +275,32 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * 启动时检查已过期商品。
      * 只在应用首次进入时弹一次，避免每次回前台都打扰。
      */
-    fun checkExpiredOnLaunch() {
-        if (_inventory.value.expiredDialogShown) return
+    private fun checkExpiredOnLaunch() {
+        val owner = launchExpiryClaim.claim() ?: return
         viewModelScope.launch {
-            val expired = withContext(Dispatchers.IO) { inv.listExpired() }
-            _inventory.value = _inventory.value.copy(
-                expiredOnLaunch = expired,
-                expiredDialogShown = true
-            )
+            try {
+                val expired = withContext(Dispatchers.IO) { inv.listExpired() }
+                currentCoroutineContext().ensureActive()
+                val live = currentCoroutineContext().isActive && viewModelScope.isActive
+                launchExpiryClaim.resolved(owner, live, _inventory.value, expired)?.let {
+                    _inventory.value = it
+                }
+            } catch (e: CancellationException) {
+                // A cancelled owner must not publish. A local CE from an otherwise
+                // active operation remains unavailable, never an empty success.
+                val live = currentCoroutineContext().isActive && viewModelScope.isActive
+                launchExpiryClaim.unavailable(owner, live, _inventory.value)?.let {
+                    _inventory.value = it
+                }
+                throw e
+            } catch (e: Exception) {
+                val live = currentCoroutineContext().isActive && viewModelScope.isActive
+                launchExpiryClaim.unavailable(owner, live, _inventory.value)?.let {
+                    _inventory.value = it
+                }
+                // Preserve existing startup error propagation; do not retry.
+                throw e
+            }
         }
     }
 
@@ -280,6 +311,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     // ==========================================================
     // 库存页
     // ==========================================================
+
+    /** The caller owns this one read's lifecycle. No inventory refresh or write. */
+    internal suspend fun readRestockNeeds(): RestockObservation = withContext(Dispatchers.IO) {
+        RestockReader(db).observe()
+    }
 
     fun refreshInventory() {
         val request = beginInventoryRefresh()
