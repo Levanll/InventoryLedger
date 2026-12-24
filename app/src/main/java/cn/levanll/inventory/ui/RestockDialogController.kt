@@ -1,6 +1,7 @@
 package cn.levanll.inventory.ui
 
 import cn.levanll.inventory.domain.RestockObservation
+import cn.levanll.inventory.domain.ExpiryReviewObservation
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -27,16 +28,24 @@ internal fun inventoryModalPriority(
 
 internal sealed interface RestockDialogState {
     data object Closed : RestockDialogState
-    class Loading(val owner: Any) : RestockDialogState
-    class Terminal(val owner: Any, val result: RestockObservation) : RestockDialogState
+    sealed interface Owned : RestockDialogState { val owner: Any }
+    sealed interface Pending : Owned
+    class Loading(override val owner: Any) : Pending
+    class Terminal(override val owner: Any, val result: RestockObservation) : Owned
+    class ExpiryLoading(override val owner: Any) : Pending
+    class ExpiryTerminal(override val owner: Any, val result: ExpiryReviewObservation) : Owned
 }
 
 /** UI-dispatcher confined, composition-owned. Only the current request may publish. */
 internal class RestockDialogController(
     private val scope: CoroutineScope,
     private val read: suspend () -> RestockObservation,
+    private val readExpiry: (suspend () -> ExpiryReviewObservation)?,
     private val canContinue: () -> Boolean
 ) {
+    // Preserve the original Restock-only constructor and callback contract.
+    constructor(scope: CoroutineScope, read: suspend () -> RestockObservation,
+        canContinue: () -> Boolean) : this(scope, read, null, canContinue)
     private val _state = MutableStateFlow<RestockDialogState>(RestockDialogState.Closed)
     val state = _state.asStateFlow()
     private var job: Job? = null
@@ -47,7 +56,7 @@ internal class RestockDialogController(
     fun open() {
         if (disposed || !scope.isActive || !isClosed()) return
         if (!canContinue() || disposed || !scope.isActive || !isClosed()) return
-        begin(Any())
+        beginRestock(Any())
     }
 
     fun refresh(expected: RestockDialogState.Terminal) {
@@ -57,15 +66,32 @@ internal class RestockDialogController(
             return
         }
         if (disposed || !scope.isActive || _state.value !== expected) return
-        begin(expected.owner)
+        beginRestock(expected.owner)
+    }
+
+    fun openExpiry() {
+        val expiryReader = readExpiry ?: return
+        if (disposed || !scope.isActive || !isClosed()) return
+        if (!canContinue() || disposed || !scope.isActive || !isClosed()) return
+        beginExpiry(Any(), expiryReader)
+    }
+
+    fun refresh(expected: RestockDialogState.ExpiryTerminal) {
+        val expiryReader = readExpiry ?: return
+        if (disposed || !scope.isActive || _state.value !== expected) return
+        if (!canContinue()) {
+            if (_state.value === expected) preempt()
+            return
+        }
+        if (disposed || !scope.isActive || _state.value !== expected) return
+        beginExpiry(expected.owner, expiryReader)
     }
 
     /** A delayed Close for the same open dialog is valid across its read phases. */
     fun close(owner: Any) {
         val currentOwner = when (val current = _state.value) {
             RestockDialogState.Closed -> return
-            is RestockDialogState.Loading -> current.owner
-            is RestockDialogState.Terminal -> current.owner
+            is RestockDialogState.Owned -> current.owner
         }
         if (currentOwner === owner) preempt()
     }
@@ -85,8 +111,24 @@ internal class RestockDialogController(
         preempt()
     }
 
-    private fun begin(owner: Any) {
-        val loading = RestockDialogState.Loading(owner)
+    private fun beginRestock(owner: Any) = begin(
+        RestockDialogState.Loading(owner),
+        { RestockDialogState.Terminal(owner, read()) },
+        RestockDialogState.Terminal(owner, RestockObservation.ReadFailed)
+    )
+
+    private fun beginExpiry(owner: Any, expiryReader: suspend () -> ExpiryReviewObservation) = begin(
+        RestockDialogState.ExpiryLoading(owner),
+        { RestockDialogState.ExpiryTerminal(owner, expiryReader()) },
+        RestockDialogState.ExpiryTerminal(owner, ExpiryReviewObservation.ReadFailed)
+    )
+
+    // Exactly one current owner/Job, not a guarantee that cancelled physical IO has finished.
+    private fun begin(
+        loading: RestockDialogState.Pending,
+        readTerminal: suspend () -> RestockDialogState.Owned,
+        failure: RestockDialogState.Owned
+    ) {
         // Invalidate the previous request/rows before cancelling any old Job.
         val previous = job
         job = null
@@ -95,19 +137,19 @@ internal class RestockDialogController(
         if (!ownsAllowedRequest(loading)) return
         val next = scope.launch(start = CoroutineStart.LAZY) {
             try {
-                val result = read()
+                val result = readTerminal()
                 currentCoroutineContext().ensureActive()
                 publishIfCurrent(loading, result)
             } catch (e: CancellationException) {
                 // A local operation can throw CE while both originating jobs
                 // remain active. Only that owned request gets a retryable state.
                 if (currentCoroutineContext().isActive) {
-                    publishIfCurrent(loading, RestockObservation.ReadFailed)
+                    publishIfCurrent(loading, failure)
                 }
                 throw e
             } catch (_: Exception) {
                 currentCoroutineContext().ensureActive()
-                publishIfCurrent(loading, RestockObservation.ReadFailed)
+                publishIfCurrent(loading, failure)
             }
         }
         // Creating a child or evaluating the current modal gate can reenter.
@@ -120,7 +162,7 @@ internal class RestockDialogController(
         next.start() // no state/job assignment after a potentially reentrant start
     }
 
-    private fun ownsAllowedRequest(loading: RestockDialogState.Loading): Boolean {
+    private fun ownsAllowedRequest(loading: RestockDialogState.Pending): Boolean {
         if (disposed || !scope.isActive || _state.value !== loading) return false
         if (!canContinue()) {
             if (_state.value === loading) preempt()
@@ -129,9 +171,9 @@ internal class RestockDialogController(
         return !disposed && scope.isActive && _state.value === loading
     }
 
-    private fun publishIfCurrent(loading: RestockDialogState.Loading, result: RestockObservation) {
+    private fun publishIfCurrent(loading: RestockDialogState.Pending, result: RestockDialogState.Owned) {
         if (!ownsAllowedRequest(loading)) return
-        _state.value = RestockDialogState.Terminal(loading.owner, result)
+        _state.value = result
     }
 }
 

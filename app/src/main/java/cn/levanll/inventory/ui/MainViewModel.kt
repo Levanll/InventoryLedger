@@ -24,6 +24,8 @@ import cn.levanll.inventory.domain.MonthOverview
 import cn.levanll.inventory.domain.PhysicalCountService
 import cn.levanll.inventory.domain.RestockObservation
 import cn.levanll.inventory.domain.RestockReader
+import cn.levanll.inventory.domain.ExpiryReviewObservation
+import cn.levanll.inventory.domain.ExpiryReviewReader
 import cn.levanll.inventory.domain.StatsService
 import cn.levanll.inventory.domain.UpdateChecker
 import cn.levanll.inventory.domain.UpdateDownloader
@@ -315,6 +317,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** The caller owns this one read's lifecycle. No inventory refresh or write. */
     internal suspend fun readRestockNeeds(): RestockObservation = withContext(Dispatchers.IO) {
         RestockReader(db).observe()
+    }
+
+    /** One explicit read of the global expiry review; no stock/alert refresh. */
+    internal suspend fun readExpiryReview(): ExpiryReviewObservation = withContext(Dispatchers.IO) {
+        ExpiryReviewReader(db).observe()
     }
 
     fun refreshInventory() {
