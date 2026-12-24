@@ -175,7 +175,8 @@ interface ItemDao {
           (CASE WHEN i.expiry_enabled = 1 AND i.production_date IS NOT NULL
                      AND i.shelf_life_days IS NOT NULL
                 THEN i.production_date + i.shelf_life_days * 86400000 ELSE 0 END) ASC,
-          i.updated_at DESC
+          i.updated_at DESC,
+          i.id ASC
         LIMIT :limit OFFSET :offset
         """
     )
