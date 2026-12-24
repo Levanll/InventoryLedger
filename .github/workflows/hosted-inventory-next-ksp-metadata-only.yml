@@ -1,0 +1,251 @@
+name: Inventory Next KSP metadata-only diagnostic (branch only)
+
+on:
+  push:
+    branches: [qa/inventory-next-ksp-metadata-only-20261224-r1]
+
+permissions:
+  contents: read
+
+jobs:
+  ksp-metadata-only:
+    if: github.repository == 'Levanll/InventoryLedger' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Check out exact diagnostic-only commit
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+          path: next
+      - name: Verify exact parent, sole workflow addition and no signing configuration
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_RUN_ATTEMPT" == 1 && "$GITHUB_EVENT_NAME" == push ]]
+          [[ "$GITHUB_REF" == refs/heads/qa/inventory-next-ksp-metadata-only-20261224-r1 ]]
+          [[ "$(git -C next rev-parse HEAD)" == "$GITHUB_SHA" ]]
+          [[ "$(git -C next rev-list --parents -n1 HEAD)" == "$GITHUB_SHA 82de0ff439e29fb5694650524c9deed81f42296a" ]]
+          [[ "$(git -C next rev-parse 'HEAD^1^{tree}')" == 7c2b4dccd4b6109f761b68537a0a70d28c4e5174 ]]
+          [[ "$(git -C next diff --name-status HEAD^1 HEAD)" == "$(printf 'A\t.github/workflows/hosted-inventory-next-ksp-metadata-only.yml')" ]]
+          [[ -z "$(git -C next status --porcelain --untracked-files=all)" ]]
+          [[ ! -e next/keystore/keystore.properties && ! -L next/keystore/keystore.properties ]]
+          [[ "$(git -C next hash-object settings.gradle.kts)" == 016762ac77f5575fd1a326332874fc7a81d203f3 ]]
+          [[ "$(git -C next hash-object build.gradle.kts)" == 38bac25b37d856269a894f5fdb2fdd0c31356d64 ]]
+          printf 'KSP_METADATA_PRODUCT_PARENT=%s\n' "$(git -C next rev-parse HEAD^1)"
+      - name: Observe six fixed official POM HEAD endpoints (metadata only)
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          script="$(mktemp "$RUNNER_TEMP/ksp-meta.XXXXXXXX.py")"
+          trap 'rm -f -- "$script"' EXIT
+          cat > "$script" <<'PY'
+          import http.client
+          import os
+          import re
+          import socket
+          import ssl
+          import subprocess
+          import sys
+          from urllib.parse import urlsplit
+
+          VERSION = "1.9.24-1.0.20"
+          GROUP_PATH = "/com/google/devtools/ksp/"
+          ARTIFACTS = (
+              ("MARKER", "com.google.devtools.ksp.gradle.plugin"),
+              ("IMPLEMENTATION", "symbol-processing-gradle-plugin"),
+          )
+          REPOSITORIES = (
+              ("GOOGLE", "dl.google.com", "/dl/android/maven2"),
+              ("CENTRAL", "repo.maven.apache.org", "/maven2"),
+              ("PORTAL", "plugins.gradle.org", "/m2"),
+          )
+          CASES = tuple((repo, host, prefix, kind, artifact)
+                        for repo, host, prefix in REPOSITORIES
+                        for kind, artifact in ARTIFACTS)
+          REDIRECTS = frozenset((301, 302, 303, 307, 308))
+          PROXY_KEYS = frozenset(("http_proxy", "https_proxy", "all_proxy", "ftp_proxy"))
+          STATUS = frozenset(("HTTP_2XX", "HTTP_404", "HTTP_AUTH", "HTTP_429", "HTTP_5XX",
+                              "HTTP_OTHER", "DNS_UNCONFIRMED", "TLS_CERT_UNCONFIRMED",
+                              "TLS_OTHER_UNCONFIRMED", "CONNECT_OR_READ_TIMEOUT",
+                              "NETWORK_UNCONFIRMED", "WALL_TIMEOUT"))
+          HOPS = frozenset(("NONE", "GOOGLE", "GOOGLE_ALIAS", "CENTRAL", "PORTAL",
+                            "PORTAL_ARTIFACTS", "BLOCKED", "LIMIT", "UNCONFIRMED"))
+
+          def configured_proxy():
+              # Never print a value or route around a configured proxy policy.
+              return any(key.lower() in PROXY_KEYS and bool(os.environ.get(key))
+                         for key in os.environ)
+
+          def suffix(artifact):
+              return GROUP_PATH + artifact + "/" + VERSION + "/" + artifact + "-" + VERSION + ".pom"
+
+          def allowed_paths(artifact):
+              leaf = suffix(artifact)
+              return {
+                  ("dl.google.com", "/dl/android/maven2" + leaf): "GOOGLE",
+                  ("maven.google.com", leaf): "GOOGLE_ALIAS",
+                  ("repo.maven.apache.org", "/maven2" + leaf): "CENTRAL",
+                  ("plugins.gradle.org", "/m2" + leaf): "PORTAL",
+                  ("plugins-artifacts.gradle.org", leaf): "PORTAL_ARTIFACTS",
+                  ("plugins-artifacts.gradle.org", "/m2" + leaf): "PORTAL_ARTIFACTS",
+              }
+
+          def status_class(code):
+              if type(code) is not int or not 100 <= code <= 599:
+                  raise ValueError("invalid status")
+              if 200 <= code <= 299:
+                  return "HTTP_2XX"
+              if code == 404:
+                  return "HTTP_404"
+              if code in (401, 403, 407):
+                  return "HTTP_AUTH"
+              if code == 429:
+                  return "HTTP_429"
+              if 500 <= code <= 599:
+                  return "HTTP_5XX"
+              return "HTTP_OTHER"
+
+          def parse_redirect(values, artifact, initial):
+              if len(values) != 1:
+                  return None
+              value = values[0]
+              if (not value or len(value) > 2048 or not value.isascii() or
+                      any(ord(ch) <= 32 or ord(ch) >= 127 for ch in value) or
+                      any(ch in value for ch in ("%", "\\", "?", "#", "@"))):
+                  return None
+              try:
+                  parsed = urlsplit(value)
+              except ValueError:
+                  return None
+              # The netloc itself must exactly match the approved canonical host.
+              if parsed.scheme != "https" or not value.startswith("https://"):
+                  return None
+              target = (parsed.netloc, parsed.path)
+              label = allowed_paths(artifact).get(target)
+              if label is None or target == initial or parsed.query or parsed.fragment:
+                  return None
+              return target, label
+
+          def head(host, path, artifact):
+              if (host, path) not in allowed_paths(artifact):
+                  raise ValueError("unapproved target")
+              connection = None
+              response = None
+              try:
+                  # Default certificate and hostname validation; no proxy tunnel,
+                  # credentials, cookie jar, netrc, redirect helper or body read.
+                  context = ssl.create_default_context()
+                  connection = http.client.HTTPSConnection(host, timeout=5, context=context)
+                  connection.request("HEAD", path,
+                                     headers={"User-Agent": "Inventory-KSP-Metadata-Only/1",
+                                              "Connection": "close"})
+                  response = connection.getresponse()
+                  code = response.status
+                  locations = ([v for k, v in response.getheaders() if k.lower() == "location"]
+                               if code in REDIRECTS else [])
+                  return code, locations, None
+              except socket.gaierror:
+                  return None, [], "DNS_UNCONFIRMED"
+              except ssl.SSLCertVerificationError:
+                  return None, [], "TLS_CERT_UNCONFIRMED"
+              except ssl.SSLError:
+                  return None, [], "TLS_OTHER_UNCONFIRMED"
+              except TimeoutError:
+                  return None, [], "CONNECT_OR_READ_TIMEOUT"
+              except (OSError, http.client.HTTPException):
+                  return None, [], "NETWORK_UNCONFIRMED"
+              finally:
+                  if response is not None:
+                      response.close()
+                  if connection is not None:
+                      connection.close()
+
+          def observe(index):
+              repo, host, prefix, kind, artifact = CASES[index]
+              initial = (host, prefix + suffix(artifact))
+              code, locations, failure = head(*initial, artifact)
+              if failure is not None:
+                  return failure, "NONE"
+              if code not in REDIRECTS:
+                  return status_class(code), "NONE"
+              redirect = parse_redirect(locations, artifact, initial)
+              if redirect is None:
+                  return "HTTP_OTHER", "BLOCKED"
+              target, label = redirect
+              final_code, _ignored, failure = head(*target, artifact)
+              if failure is not None:
+                  return failure, label
+              if final_code in REDIRECTS:
+                  return "HTTP_OTHER", "LIMIT"
+              return status_class(final_code), label
+
+          def worker(index):
+              if configured_proxy():
+                  return 3
+              try:
+                  category, hop = observe(index)
+                  if category not in STATUS or hop not in HOPS:
+                      return 4
+                  print(category + ":" + hop, flush=True)
+                  return 0
+              except Exception:
+                  # No traceback, exception string, URL, response or header output.
+                  return 4
+
+          def parent():
+              if configured_proxy():
+                  print("KSP_METADATA_OBSERVATION_INCOMPLETE=PROXY_POLICY_PRESENT", flush=True)
+                  return 1
+              if len(CASES) != 6 or len({(r, k) for r, _, _, k, _ in CASES}) != 6:
+                  print("KSP_METADATA_OBSERVATION_INCOMPLETE=CASE_IDENTITY", flush=True)
+                  return 1
+              # Only non-secret locale/certificate configuration passes through.
+              # No GitHub token, proxy credentials, auth/netrc options or other
+              # environment state is available to the HEAD workers.
+              names = ("LANG", "LC_ALL", "LC_CTYPE", "SSL_CERT_FILE", "SSL_CERT_DIR")
+              env = {name: os.environ[name] for name in names if name in os.environ}
+              seen = set()
+              for index, (repo, _, _, kind, _) in enumerate(CASES):
+                  try:
+                      result = subprocess.run([sys.executable, "-I", "-B", __file__, str(index)],
+                                              env=env, stdin=subprocess.DEVNULL,
+                                              stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                              timeout=12, check=False)
+                  except subprocess.TimeoutExpired:
+                      category, hop = "WALL_TIMEOUT", "UNCONFIRMED"
+                  except OSError:
+                      print("KSP_METADATA_OBSERVATION_INCOMPLETE=WORKER_START", flush=True)
+                      return 1
+                  else:
+                      match = re.fullmatch(rb"([A-Z0-9_]+):([A-Z0-9_]+)\n", result.stdout)
+                      if result.returncode != 0 or match is None or len(result.stdout) > 100:
+                          print("KSP_METADATA_OBSERVATION_INCOMPLETE=WORKER_RESULT", flush=True)
+                          return 1
+                      category, hop = (part.decode("ascii") for part in match.groups())
+                      if category not in STATUS or hop not in HOPS:
+                          print("KSP_METADATA_OBSERVATION_INCOMPLETE=WORKER_CATEGORY", flush=True)
+                          return 1
+                  case = (repo, kind)
+                  if case in seen:
+                      print("KSP_METADATA_OBSERVATION_INCOMPLETE=DUPLICATE_CASE", flush=True)
+                      return 1
+                  seen.add(case)
+                  print(f"KSP_META_CASE={repo}:{kind}:{category}:REDIRECT_{hop}", flush=True)
+              if seen != {(r, k) for r, _, _, k, _ in CASES}:
+                  print("KSP_METADATA_OBSERVATION_INCOMPLETE=MISSING_CASE", flush=True)
+                  return 1
+              print("KSP_METADATA_OBSERVATION_COMPLETE=6", flush=True)
+              return 0
+
+          if __name__ == "__main__":
+              if len(sys.argv) == 1:
+                  sys.exit(parent())
+              if len(sys.argv) == 2 and sys.argv[1] in tuple(str(i) for i in range(6)):
+                  sys.exit(worker(int(sys.argv[1])))
+              sys.exit(2)
+          PY
+          python3 -I -B "$script"
+          echo KSP_METADATA_ONLY_NO_BUILD_TEST_OR_EMULATOR=passed
