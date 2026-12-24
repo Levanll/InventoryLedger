@@ -1,0 +1,186 @@
+name: Inventory Next restock + retained functional/geometry compile only (branch only)
+
+on:
+  push:
+    branches: [qa/inventory-next-restock-ui-20261224-compile-r4-footer]
+
+permissions:
+  contents: read
+
+jobs:
+  next-restock-ui-compile:
+    if: github.repository == 'Levanll/InventoryLedger'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Check out exact Next-only QA commit
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+          path: next
+      - name: Set up Java 17
+        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Set up Gradle 8.9
+        uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a
+        with:
+          gradle-version: '8.9'
+          cache-disabled: true
+      - name: Verify exact Next product parent and approved restock and retained regression paths
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$(git -C next rev-parse HEAD)" == "$GITHUB_SHA" ]]
+          [[ "$(git -C next rev-list --parents -n1 HEAD)" == "$GITHUB_SHA e84200ab9a4e54925bdf73bc69a1d65e8ef26e84" ]]
+          [[ "$(git -C next rev-parse 'HEAD^1^{tree}')" == e127b6700c7962fb0641dbf32f14c3d47637a5df ]]
+          [[ "$(git -C next diff --name-status HEAD^1 HEAD)" == "$(printf 'A\t.github/workflows/hosted-inventory-next-restock-ui.yml\nA\tapp/src/androidTest/java/cn/levanll/inventory/CompactFontScaleRestorationProbeTest.kt\nA\tapp/src/androidTest/java/cn/levanll/inventory/PhysicalCountCompactLayoutTest.kt\nA\tapp/src/androidTest/java/cn/levanll/inventory/RestockUiGeometryTest.kt\nA\tapp/src/androidTest/java/cn/levanll/inventory/RestockUiGlobalFilterTest.kt\nA\tapp/src/androidTest/java/cn/levanll/inventory/RestockUiPriorityTest.kt\nA\tapp/src/androidTest/java/cn/levanll/inventory/RestockUiStartupExpiryTest.kt\nA\tapp/src/androidTest/java/cn/levanll/inventory/RestockUiUnavailableTest.kt\nA\tapp/src/androidTest/java/cn/levanll/inventory/UsedUpResponsiveBranchGeometryTest.kt')" ]]
+          [[ -z "$(git -C next status --porcelain --untracked-files=all)" ]]
+          [[ ! -e next/keystore/keystore.properties && ! -L next/keystore/keystore.properties ]]
+          [[ "$(git -C next hash-object app/src/main/java/cn/levanll/inventory/data/dao/ItemDao.kt)" == 53457b8b570e3028037285dd548e408df726f6c6 ]]
+          [[ "$(git -C next hash-object app/src/main/java/cn/levanll/inventory/domain/InventoryService.kt)" == 81ecccd29aa531be1bfb440845bb531eb935ef76 ]]
+          [[ "$(git -C next hash-object app/src/test/java/cn/levanll/inventory/domain/PhysicalCountInputTest.kt)" == 62c6bd8221657a7042b69395c0004de2b4fbe7b8 ]]
+          [[ "$(git -C next hash-object app/src/androidTest/java/cn/levanll/inventory/domain/PhysicalCountServiceRoomTest.kt)" == 3dd2f91599caf34c53ffe4463b22abbaa4727f1c ]]
+          [[ "$(git -C next hash-object app/src/main/java/cn/levanll/inventory/ui/PhysicalCountUiController.kt)" == a8d724073c893383257f605065090eda2703c38e ]]
+          [[ "$(git -C next hash-object app/src/main/java/cn/levanll/inventory/ui/PhysicalCountDialog.kt)" == eef6731b852ae80ee1cfde2874c63272e38938ae ]]
+          [[ "$(git -C next hash-object app/src/main/java/cn/levanll/inventory/ui/MainViewModel.kt)" == 07de9f00486aa35eba7a2a2f56624570ddc82d2e ]]
+          [[ "$(git -C next hash-object app/src/main/java/cn/levanll/inventory/ui/InventoryScreen.kt)" == 3671f1c3b93be5fdc4565ee4a0ac90d3405a6d1b ]]
+          [[ "$(git -C next hash-object app/src/main/java/cn/levanll/inventory/data/dao/RecordDao.kt)" == 803ccd23f13f63cad0d52eee041da95c19caf0d0 ]]
+          [[ "$(git -C next hash-object app/src/main/java/cn/levanll/inventory/domain/Models.kt)" == 328a0bb3bae55ae38d89aff8e8b09d4bdeea42cf ]]
+          [[ "$(git -C next hash-object app/src/main/java/cn/levanll/inventory/domain/StatsService.kt)" == afc414aa540a7d71526966b9d7f45f9b20f7dd4d ]]
+          [[ "$(git -C next hash-object app/src/main/java/cn/levanll/inventory/ui/StatsScreen.kt)" == cc50d0a2918710cd8357a6fe111ad7e4a1bbcf96 ]]
+          [[ "$(git -C next hash-object app/src/main/java/cn/levanll/inventory/i18n/RecordNotes.kt)" == 1b3a976a959793ca3b1564f13fb028c3b9128403 ]]
+          [[ "$(git -C next hash-object app/src/test/java/cn/levanll/inventory/ui/PhysicalCountUiControllerTest.kt)" == 4a006b9c631238b30399f2d18cc8108534259b17 ]]
+          [[ "$(git -C next hash-object app/src/androidTest/java/cn/levanll/inventory/PhysicalCountActivityTest.kt)" == 623c071b61b07d2c74f6ffa3cc9fa35397ea2fcf ]]
+          [[ "$(git -C next hash-object app/src/androidTest/java/cn/levanll/inventory/domain/PhysicalCountStatsRoomTest.kt)" == f836d0f18e7b91b6a882da81c56f4bba17fa7c27 ]]
+          [[ "$(git -C next hash-object app/src/main/java/cn/levanll/inventory/domain/PhysicalCountService.kt)" == ce1ca01fd1428f89a3b013248e7f0670b7ebbc27 ]]
+          [[ "$(git -C next hash-object app/src/androidTest/java/cn/levanll/inventory/UsedUpResponsiveBranchGeometryTest.kt)" == c85da232940468ba21c160d6a1fe3ee97e757027 ]]
+          [[ "$(git -C next hash-object app/src/main/java/cn/levanll/inventory/ui/UsedUpResponsiveLayout.kt)" == 59a14eda3b48d4f004611d009ae15117b491669e ]]
+          [[ "$(git -C next hash-object app/src/test/java/cn/levanll/inventory/ui/UsedUpResponsiveLayoutTest.kt)" == ca3658237989fe6915cb0cddf28190713715ae63 ]]
+          [[ "$(git -C next hash-object app/src/androidTest/java/cn/levanll/inventory/CompactFontScaleRestorationProbeTest.kt)" == a4a96ef149f95eb3a76d5dd71424d5fc912457ef ]]
+          printf 'NEXT_PRODUCT_PARENT=%s\n' "$(git -C next rev-parse HEAD^1)"
+          [[ "$(git -C next hash-object app/src/androidTest/java/cn/levanll/inventory/PhysicalCountCompactLayoutTest.kt)" == c1fc5f11e340551cde2424132f6ff0ecbff4e2ac ]]
+          [[ "$(git -C next hash-object app/src/main/java/cn/levanll/inventory/ui/MainScreen.kt)" == baa029248ff39de637b09902d0df0f0a5617e9ab ]]
+          [[ "$(git -C next hash-object app/src/main/java/cn/levanll/inventory/ui/InboundScreen.kt)" == d6ea6cb234e848d692bf3ae028c4b54bac9a390b ]]
+          [[ "$(git -C next hash-object app/src/main/java/cn/levanll/inventory/ui/RestockDialogController.kt)" == cd4f617a96b8f07e7fb82dfbf30e31ecc96960e8 ]]
+          [[ "$(git -C next hash-object app/src/main/java/cn/levanll/inventory/ui/RestockDialog.kt)" == 36cd74f1a6fc0d59ba75360e9c175e67a5a0f876 ]]
+          [[ "$(git -C next hash-object app/src/test/java/cn/levanll/inventory/ui/RestockDialogControllerTest.kt)" == f542259a718ab4f90405dbf9b0a8c99fd392e75b ]]
+          [[ "$(git -C next hash-object app/src/androidTest/java/cn/levanll/inventory/RestockUiGeometryTest.kt)" == d73ded11e7e5e085deca5c5c135ba236b54795d0 ]]
+          [[ "$(git -C next hash-object app/src/androidTest/java/cn/levanll/inventory/RestockUiGlobalFilterTest.kt)" == 33ae954c480c5c5ad4ff115da8f904648efefd9d ]]
+          [[ "$(git -C next hash-object app/src/androidTest/java/cn/levanll/inventory/RestockUiUnavailableTest.kt)" == e21b16320f5f3960c5bc44de76a4a7c0e2a25124 ]]
+          [[ "$(git -C next hash-object app/src/androidTest/java/cn/levanll/inventory/RestockUiPriorityTest.kt)" == 14ebf4e1f6994b59021b1e1e195905fbae1869c1 ]]
+          [[ "$(git -C next hash-object app/src/main/java/cn/levanll/inventory/ui/LaunchExpiryClaim.kt)" == 23e95e703815795ce5bb0941cfa1af3a8a9b4833 ]]
+          [[ "$(git -C next hash-object app/src/test/java/cn/levanll/inventory/ui/LaunchExpiryClaimTest.kt)" == a749b6a6d850bbd739e2001617050067326e0c66 ]]
+          [[ "$(git -C next hash-object app/src/androidTest/java/cn/levanll/inventory/RestockUiStartupExpiryTest.kt)" == eb6ff916c4a7d2441aee15e67e358703249118ec ]]
+      - name: Compile Next debug app, all exact restock and geometry fixtures and JVM tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk_root="${ANDROID_SDK_ROOT:-${ANDROID_HOME:?Android SDK unavailable}}"
+          test -f "$sdk_root/platforms/android-34/android.jar"
+          test -x "$sdk_root/build-tools/34.0.0/aapt"
+          test -x "$sdk_root/build-tools/34.0.0/apksigner"
+          test -x "$sdk_root/cmdline-tools/latest/bin/apkanalyzer"
+          for edition in next; do
+            echo "BUILD_DEBUG_START=$edition"
+            (cd "$edition" && timeout 17m gradle --no-daemon --stacktrace :app:assembleDebug :app:assembleDebugAndroidTest :app:testDebugUnitTest)
+            test -s "$edition/app/build/outputs/apk/debug/app-debug.apk"
+            test -s "$edition/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk"
+            echo "BUILD_DEBUG_SUCCESS=$edition"
+          done
+      - name: Check actual Next app/test APK manifests and debug signer and byte digests
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk_root="${ANDROID_SDK_ROOT:-${ANDROID_HOME:?Android SDK unavailable}}"
+          tools="$sdk_root/build-tools/34.0.0"
+          analyzer="$sdk_root/cmdline-tools/latest/bin/apkanalyzer"
+          reports="$(mktemp -d "$RUNNER_TEMP/inv-next-compile.XXXXXX")"
+          signer() {
+            local report digest
+            report="$(timeout 60s "$tools/apksigner" verify --verbose --print-certs "$1")" || return
+            [[ "$(grep -Fxc 'Number of signers: 1' <<< "$report")" == 1 ]] || return 1
+            digest="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' <<< "$report")"
+            [[ "$digest" =~ ^[a-f0-9]{64}$ ]] || return 1
+            printf '%s' "$digest"
+          }
+          for edition in next; do
+            app="$edition/app/build/outputs/apk/debug/app-debug.apk"
+            test_apk="$edition/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk"
+            timeout 60s "$tools/aapt" dump badging "$app" > "$reports/$edition-app.badging"
+            timeout 60s "$tools/aapt" dump badging "$test_apk" > "$reports/$edition-test.badging"
+            timeout 60s "$analyzer" manifest print "$app" > "$reports/$edition-app.xml"
+            timeout 60s "$analyzer" manifest print "$test_apk" > "$reports/$edition-test.xml"
+            app_signer="$(signer "$app")"
+            test_signer="$(signer "$test_apk")"
+            [[ "$app_signer" == "$test_signer" ]]
+            printf '%s_DEBUG_APP_TEST_SIGNER_SHA256=%s\n' "$edition" "$app_signer"
+            sha256sum -- "$app" "$test_apk"
+          done
+          python3 - "$reports" <<'PY'
+          import pathlib, re, sys, xml.etree.ElementTree as ET
+          root = pathlib.Path(sys.argv[1])
+          A = "{http://schemas.android.com/apk/res/android}"
+          def check(ok, msg):
+              if not ok:
+                  raise RuntimeError(msg)
+          def unique(lines, prefix):
+              result = [line for line in lines if line.startswith(prefix)]
+              check(len(result) == 1, "missing or duplicate badging field: " + prefix)
+              return result[0]
+          def app_permission_manifest(manifest, pkg):
+              # Compare the fully merged app permissions, allowing only package-owned
+              # generated names to differ. Do not infer the permission list from source.
+              def normalize(value):
+                  return value.replace(pkg + ".", "$OWN.") if value is not None else None
+              return sorted((e.tag, sorted((k, normalize(v)) for k, v in e.attrib.items()))
+                            for e in manifest if e.tag in ("uses-permission", "uses-permission-sdk-23", "permission"))
+          permissions = []
+          for edition, pkg in (("next", "cn.levanll.inventory.next"),):
+              app_lines = (root / (edition + "-app.badging")).read_text(encoding="utf-8").splitlines()
+              test_lines = (root / (edition + "-test.badging")).read_text(encoding="utf-8").splitlines()
+              app_pkg = unique(app_lines, "package: ")
+              test_pkg = unique(test_lines, "package: ")
+              check(app_pkg.startswith(f"package: name='{pkg}' versionCode='6' versionName='1.4.0'"), "app identity/version")
+              check(test_pkg.startswith(f"package: name='{pkg}.test' "), "test identity")
+              check(unique(app_lines, "sdkVersion:") == "sdkVersion:'24'", "app min SDK")
+              check(unique(app_lines, "targetSdkVersion:") == "targetSdkVersion:'34'", "app target SDK")
+              expected_zh = "库存盘点" if edition == "legacy" else "库存盘点 Next"
+              expected_en = "库存盘点" if edition == "legacy" else "InventoryLedger Next"
+              check(unique(app_lines, "application-label:") == f"application-label:'{expected_zh}'", "default label")
+              en = [line for line in app_lines if line.startswith("application-label-en:")]
+              check(en == [f"application-label-en:'{expected_en}'"] or (edition == "legacy" and not en),
+                    "English label")
+              launcher = unique(app_lines, "launchable-activity: ")
+              check(launcher.startswith("launchable-activity: name='cn.levanll.inventory.MainActivity' "), "launcher")
+              app = ET.parse(root / (edition + "-app.xml")).getroot()
+              test = ET.parse(root / (edition + "-test.xml")).getroot()
+              check(app.get("package") == pkg and test.get("package") == pkg + ".test", "manifest package")
+              check(app.get(A + "sharedUserId") is None and test.get(A + "sharedUserId") is None, "shared user ID")
+              aa = app.findall("application")
+              ta = test.findall("application")
+              check(len(aa) == 1 and len(ta) == 1, "unique applications")
+              check(aa[0].get(A + "debuggable") == "true" and ta[0].get(A + "debuggable") == "true", "actual debug flags")
+              check(aa[0].get(A + "allowBackup") == "false", "private backup policy")
+              activity = [e for e in aa[0].findall("activity") if e.get(A + "name") == "cn.levanll.inventory.MainActivity"]
+              check(len(activity) == 1 and activity[0].get(A + "exported") == "true", "MainActivity")
+              check(any(any(a.get(A + "name") == "android.intent.action.MAIN" for a in x.findall("action"))
+                        and any(c.get(A + "name") == "android.intent.category.LAUNCHER" for c in x.findall("category"))
+                        for x in activity[0].findall("intent-filter")), "actual launcher filter")
+              provider = [e for e in aa[0].findall("provider") if e.get(A + "name") == "androidx.core.content.FileProvider"]
+              check(len(provider) == 1 and provider[0].get(A + "authorities") == pkg + ".fileprovider"
+                    and provider[0].get(A + "exported") == "false"
+                    and provider[0].get(A + "grantUriPermissions") == "true", "own FileProvider")
+              runner = test.findall("instrumentation")
+              check(len(runner) == 1 and runner[0].get(A + "name") == "androidx.test.runner.AndroidJUnitRunner"
+                    and runner[0].get(A + "targetPackage") == pkg, "actual test runner and target")
+              permissions.append(app_permission_manifest(app, pkg))
+              print(f"APK_IDENTITY_VERIFIED={edition}:{pkg}:{pkg}.test:code6:min24:target34")
+              print(f"APK_PROVIDER_VERIFIED={edition}:{pkg}.fileprovider")
+              print(f"APK_DEFAULT_LABEL_VERIFIED={edition}:{expected_zh}")
+              print(f"APK_EN_LABEL_VERIFIED={edition}:{expected_en}:{'explicit' if en else 'default_fallback'}")
+          PY
+          echo INVENTORY_NEXT_RESTOCK_UI_COMPILE_ONLY=passed
