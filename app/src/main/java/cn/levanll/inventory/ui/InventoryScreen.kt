@@ -62,8 +62,11 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import cn.levanll.inventory.i18n.I18n
@@ -668,40 +671,67 @@ internal fun InventoryReviewFooter(
         verticalAlignment = Alignment.CenterVertically
     ) {
         BoxWithConstraints(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-            val restockEntry: @Composable (Modifier) -> Unit = { modifier ->
+            val expiryLabel = I18n.s("临期", "Expiry")
+            val restockEntry: @Composable (Modifier, Dp) -> Unit = { modifier, padding ->
                 TextButton(
                     modifier = modifier.heightIn(min = 48.dp).testTag("restock.open")
                         .semantics { restockExpiryReason?.let { stateDescription = it } },
                     enabled = reviewEntryEnabled,
                     onClick = onRestock,
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                    contentPadding = PaddingValues(horizontal = padding, vertical = 4.dp)
                 ) {
                     Text(restockLabel, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
                 }
             }
-            val expiryEntry: @Composable (Modifier) -> Unit = { modifier ->
+            val expiryEntry: @Composable (Modifier, Dp) -> Unit = { modifier, padding ->
                 TextButton(
                     modifier = modifier.heightIn(min = 48.dp).testTag("expiry.review.open")
                         .semantics { expiryReviewReason?.let { stateDescription = it } },
                     enabled = reviewEntryEnabled,
                     onClick = onExpiry,
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                    contentPadding = PaddingValues(horizontal = padding, vertical = 4.dp)
                 ) {
-                    Text(I18n.s("临期", "Expiry"), modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
+                    Text(expiryLabel, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
                 }
             }
-            // Wide normal text can share a row; use the full left width for
-            // each label at narrow/large-font sizes. No fixed text height.
-            if (maxWidth >= 220.dp && LocalDensity.current.fontScale < 1.5f &&
+            // At resolved state, use the actual label text metrics rather than
+            // a font-scale cutoff that stacks both targets even when they fit.
+            // Restock and Expiry keep full-size labelLarge text, no maxLines,
+            // ellipsis, or shrink in the actual controls. Narrow/unknown fits
+            // and startup decision labels retain the full-width stacked fallback.
+            val density = LocalDensity.current
+            val measurer = rememberTextMeasurer()
+            val labelStyle = MaterialTheme.typography.labelLarge
+            val sharedPadding = 4.dp
+            val gap = 4.dp
+            val rowWidths = if (maxWidth >= 220.dp && constraints.hasBoundedWidth &&
                 launchExpiryDecision == LaunchExpiryDecision.RESOLVED) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    restockEntry(Modifier.weight(3f))
-                    expiryEntry(Modifier.weight(2f))
+                val r = measurer.measure(AnnotatedString(restockLabel), style = labelStyle,
+                    softWrap = false, maxLines = 1)
+                val e = measurer.measure(AnnotatedString(expiryLabel), style = labelStyle,
+                    softWrap = false, maxLines = 1)
+                if (r.hasVisualOverflow || e.hasVisualOverflow || r.lineCount != 1 || e.lineCount != 1) null
+                else with(density) {
+                    planInventoryReviewFooterRow(
+                        availablePx = constraints.maxWidth,
+                        restockTextPx = r.size.width,
+                        expiryTextPx = e.size.width,
+                        minButtonPx = 64.dp.roundToPx(),
+                        totalPaddingPx = 2 * sharedPadding.roundToPx(),
+                        gapPx = gap.roundToPx(),
+                        slackPx = 2.dp.roundToPx()
+                    )
+                }
+            } else null
+            if (rowWidths != null) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                    restockEntry(Modifier.width(with(density) { rowWidths.restockPx.toDp() }), sharedPadding)
+                    expiryEntry(Modifier.width(with(density) { rowWidths.expiryPx.toDp() }), sharedPadding)
                 }
             } else {
                 Column(Modifier.fillMaxWidth()) {
-                    restockEntry(Modifier.fillMaxWidth())
-                    expiryEntry(Modifier.fillMaxWidth())
+                    restockEntry(Modifier.fillMaxWidth(), 8.dp)
+                    expiryEntry(Modifier.fillMaxWidth(), 8.dp)
                 }
             }
         }
