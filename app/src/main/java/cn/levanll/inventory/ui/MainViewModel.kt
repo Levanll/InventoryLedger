@@ -26,6 +26,8 @@ import cn.levanll.inventory.domain.RestockObservation
 import cn.levanll.inventory.domain.RestockReader
 import cn.levanll.inventory.domain.ExpiryReviewObservation
 import cn.levanll.inventory.domain.ExpiryReviewReader
+import cn.levanll.inventory.domain.recovery.RecoveryLocalObservation
+import cn.levanll.inventory.domain.recovery.RecoveryLocalReview
 import cn.levanll.inventory.domain.StatsService
 import cn.levanll.inventory.domain.UpdateChecker
 import cn.levanll.inventory.domain.UpdateDownloader
@@ -322,6 +324,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** One explicit read of the global expiry review; no stock/alert refresh. */
     internal suspend fun readExpiryReview(): ExpiryReviewObservation = withContext(Dispatchers.IO) {
         ExpiryReviewReader(db).observe()
+    }
+
+    /** Explicit caller-owned read of the existing local recovery contract, never a file or restore. */
+    internal suspend fun readLocalRecoveryReview(): RecoveryLocalObservation {
+        val version = settings.value.currentVersion
+        if (version.isBlank()) return RecoveryLocalObservation.Unavailable
+        return RecoveryLocalReview(db).observe(version)
     }
 
     fun refreshInventory() {
