@@ -165,9 +165,33 @@ fun InventoryScreen(
     val countDialog by vm.physicalCountDialog.collectAsState()
     val restockScope = rememberCoroutineScope()
     val inboundVisibility = rememberUpdatedState(isInboundShowing)
-    val restock = remember(vm, restockScope) {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val picker = remember(vm, restockScope, lifecycle) {
+        HierarchyPickerController(restockScope, { vm.inventory.value }, vm::readCategoryHierarchy,
+            vm::applyHierarchySelection, clearSelection = { displayed ->
+                if (vm.inventory.value !== displayed || displayed.hierarchySelection == null) false
+                else { vm.setCategory(null); true }
+            })
+    }
+    val pickerState by picker.state.collectAsState()
+    var pickerEpoch by remember(picker) { mutableStateOf<Any?>(null) }
+    DisposableEffect(picker, lifecycle) {
+        picker.attach()
+        fun syncPickerLifecycle() {
+            if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) pickerEpoch = picker.resume()
+            else { picker.pause(); pickerEpoch = null }
+        }
+        val observer = LifecycleEventObserver { _, _ -> syncPickerLifecycle() }
+        syncPickerLifecycle()
+        lifecycle.addObserver(observer)
+        onDispose {
+            lifecycle.removeObserver(observer)
+            picker.dispose()
+        }
+    }
+    val restock = remember(vm, restockScope, picker) {
         RestockDialogController(restockScope, vm::readRestockNeeds, vm::readExpiryReview) {
-            vm.inventory.value.allowsRestockAfterExpiry &&
+            vm.inventory.value.allowsRestockAfterExpiry && picker.isClosed() &&
                 !inboundVisibility.value() && inventoryModalPriority(
                 vm.physicalCountDialog.value != CountDialogState.Closed,
                 pendingDelete != null, pendingUsedUpDelete != null,
@@ -178,15 +202,14 @@ fun InventoryScreen(
     val restockState by restock.state.collectAsState()
     val inboundShowing = isInboundShowing()
     val inventoryShowing = isInventoryShowing()
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
     var journalResumed by remember(lifecycle) {
         mutableStateOf(lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
     }
-    val journal = remember(vm, restockScope, restock, lifecycle) {
+    val journal = remember(vm, restockScope, restock, lifecycle, picker) {
         ItemJournalUiController(restockScope, vm::readItemJournal, { vm.inventory.value }) {
             lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
                 inventoryVisibility.value() && !inboundVisibility.value() &&
-                vm.inventory.value.allowsRestockAfterExpiry && restock.isClosed() &&
+                vm.inventory.value.allowsRestockAfterExpiry && restock.isClosed() && picker.isClosed() &&
                 inventoryModalPriority(
                     vm.physicalCountDialog.value != CountDialogState.Closed,
                     pendingDelete != null, pendingUsedUpDelete != null,
@@ -221,6 +244,10 @@ fun InventoryScreen(
     LaunchedEffect(vm, journal) { vm.inventory.collect { journal.preemptIfIneligible() } }
     LaunchedEffect(vm, journal) { vm.physicalCountDialog.collect { journal.preemptIfIneligible() } }
     LaunchedEffect(restock, journal) { restock.state.collect { journal.preemptIfIneligible() } }
+    LaunchedEffect(vm, picker) { vm.inventory.collect { picker.preemptIfIneligible() } }
+    LaunchedEffect(vm, picker) { vm.physicalCountDialog.collect { picker.preemptIfIneligible() } }
+    LaunchedEffect(restock, picker) { restock.state.collect { picker.preemptIfIneligible() } }
+    LaunchedEffect(journal, picker) { journal.state.collect { picker.preemptIfIneligible() } }
     DisposableEffect(restock) { onDispose { restock.dispose() } }
     LaunchedEffect(restock, inboundShowing) {
         if (isInboundShowing()) restock.preempt()
@@ -241,51 +268,94 @@ fun InventoryScreen(
     LaunchedEffect(journal, priority, inboundShowing, inventoryShowing, journalResumed, journalEpoch) {
         journal.preemptIfIneligible()
     }
+    LaunchedEffect(picker, priority, inboundShowing, inventoryShowing, pickerEpoch) {
+        picker.preemptIfIneligible()
+    }
+    val renderedEntry = HierarchyScreenEntry(state, pickerEpoch)
+    fun livePriority(): InventoryModalPriority = inventoryModalPriority(
+        vm.physicalCountDialog.value != CountDialogState.Closed,
+        pendingDelete != null, pendingUsedUpDelete != null, vm.inventory.value.expiredOnLaunch.isNotEmpty()
+    )
+    fun canContinuePicker(): Boolean =
+        lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
+            inventoryVisibility.value() && !inboundVisibility.value() &&
+            vm.inventory.value.allowsRestockAfterExpiry && livePriority() == InventoryModalPriority.NONE &&
+            restock.isClosed() && journal.isClosed()
+    fun hierarchyLive(): HierarchyScreenLive = HierarchyScreenLive(
+        vm.inventory.value, picker.currentEpoch(), inventoryVisibility.value(), inboundVisibility.value(),
+        lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED),
+        livePriority() == InventoryModalPriority.NONE && restock.isClosed() && journal.isClosed()
+    )
+    val pickerEntryEnabled = state.allowsRestockAfterExpiry && !inboundShowing && inventoryShowing &&
+        pickerEpoch != null && priority == InventoryModalPriority.NONE &&
+        restockState === RestockDialogState.Closed && journalState === ItemJournalUiState.Closed &&
+        pickerState === HierarchyPickerState.Closed
     val reviewEntryEnabled = state.allowsRestockAfterExpiry && !inboundShowing &&
         priority == InventoryModalPriority.NONE && restockState === RestockDialogState.Closed &&
-        journalState === ItemJournalUiState.Closed
+        journalState === ItemJournalUiState.Closed && pickerState === HierarchyPickerState.Closed
     val countEntryEnabled = priority == InventoryModalPriority.NONE &&
         restockState === RestockDialogState.Closed && state.ownsVisibleRows && !inboundShowing &&
-        journalState === ItemJournalUiState.Closed
+        journalState === ItemJournalUiState.Closed && pickerState === HierarchyPickerState.Closed
     val journalEntryEnabled = reviewEntryEnabled && state.ownsVisibleRows &&
         !state.loading && !state.filterLoadFailed && inventoryShowing && journalResumed && journalEpoch != null
     // Direct callbacks are not already-authorized asynchronous stock outcomes.
     // Re-read every modal/overlay gate at the callback, not a composed boolean.
     fun canStartInventoryAction(): Boolean =
-        journal.isClosed() && restock.isClosed() && !isInboundShowing() && inventoryModalPriority(
+        picker.isClosed() && journal.isClosed() && restock.isClosed() && !isInboundShowing() && inventoryModalPriority(
             vm.physicalCountDialog.value != CountDialogState.Closed,
             pendingDelete != null, pendingUsedUpDelete != null,
             vm.inventory.value.expiredOnLaunch.isNotEmpty()
         ) == InventoryModalPriority.NONE
 
+    // Direct callback admission is distinct from pure render/priority checks.
+    fun admitAction(action: HierarchyScreenAction, requireOldGate: Boolean = false): Boolean =
+        picker.isClosed() && (!requireOldGate || canStartInventoryAction()) &&
+            hierarchyScreenAllows(renderedEntry, hierarchyLive(), action) && picker.admitCompetingAction()
+    fun admitRow(entry: HierarchyScreenEntry, row: ItemJournalEntry?): Boolean =
+        canStartInventoryAction() && hierarchyScreenAllowsRow(entry, row, hierarchyLive()) &&
+            picker.admitCompetingAction()
+    fun admitGroup(entry: HierarchyScreenEntry, group: HierarchyScreenGroup?): Boolean =
+        picker.isClosed() && hierarchyScreenAllowsGroup(entry, group, hierarchyLive()) &&
+            picker.admitCompetingAction()
+    // Existing current modal decisions can preempt a picker; stale callbacks
+    // cannot act beneath a new picker. When closed retain their prior behavior.
+    fun pickerAllowsExistingModal(isCurrent: () -> Boolean): Boolean {
+        if (!hierarchyScreenAllowsExistingModal(renderedEntry, hierarchyLive(), isCurrent())) return false
+        if (!picker.isClosed()) {
+            if (!isCurrent()) return false
+            picker.preempt()
+            if (!picker.isClosed() || !isCurrent() ||
+                !hierarchyScreenAllowsExistingModal(renderedEntry, hierarchyLive(), true)) return false
+        }
+        return if (isCurrent()) picker.admitCompetingAction() else picker.isClosed()
+    }
+    fun currentDeleteDecision(expected: InventoryModalPriority, target: ItemWithCategory): Boolean =
+        livePriority() == expected && when (expected) {
+            InventoryModalPriority.ZERO_DELETE -> pendingDelete === target
+            InventoryModalPriority.USED_DELETE -> pendingUsedUpDelete === target
+            else -> false
+        }
+    fun currentCountDecision(owner: Long): Boolean {
+        val current = vm.physicalCountDialog.value
+        return current != CountDialogState.Closed && current.owner == owner &&
+            livePriority() == InventoryModalPriority.COUNT
+    }
+
     // A retained old confirmation callback cannot act under the new journal.
     // A genuine higher-priority current decision may first preempt it; keep
     // all pre-existing decision behavior when the journal is already closed.
     fun journalAllowsExistingDecision(expected: InventoryModalPriority, target: ItemWithCategory): Boolean {
+        fun currentDecision() = currentDeleteDecision(expected, target)
+        if (!pickerAllowsExistingModal(::currentDecision)) return false
         if (journal.isClosed()) return true
-        fun currentDecision(): Boolean {
-            val currentPriority = inventoryModalPriority(
-                vm.physicalCountDialog.value != CountDialogState.Closed,
-                pendingDelete != null, pendingUsedUpDelete != null,
-                vm.inventory.value.expiredOnLaunch.isNotEmpty()
-            )
-            val currentTarget = when (expected) {
-                InventoryModalPriority.ZERO_DELETE -> pendingDelete
-                InventoryModalPriority.USED_DELETE -> pendingUsedUpDelete
-                else -> null
-            }
-            return currentPriority == expected && currentTarget === target
-        }
         if (!currentDecision()) return false
         journal.preemptIfIneligible()
-        return journal.isClosed() && currentDecision()
+        return picker.isClosed() && journal.isClosed() && currentDecision() &&
+            hierarchyScreenAllowsExistingModal(renderedEntry, hierarchyLive(), true)
     }
 
     fun openInboundIfClosed(id: Long?) {
-        if (canStartInventoryAction()) onOpenInbound(id)
-    }
-    fun openCountIfClosed(item: ItemWithCategory) {
-        if (canStartInventoryAction()) vm.openPhysicalCount(item)
+        if (admitAction(HierarchyScreenAction.GLOBAL, requireOldGate = true)) onOpenInbound(id)
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
@@ -325,7 +395,7 @@ fun InventoryScreen(
                     fontWeight = FontWeight.Medium,
                     color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier
-                        .clickable { I18n.toggle() }
+                        .clickable { if (admitAction(HierarchyScreenAction.GLOBAL)) I18n.toggle() }
                         .padding(start = 10.dp, top = 6.dp, bottom = 6.dp, end = 2.dp)
                 )
             }
@@ -333,7 +403,7 @@ fun InventoryScreen(
             // 搜索
             OutlinedTextField(
                 value = state.keyword,
-                onValueChange = { vm.setKeyword(it) },
+                onValueChange = { if (admitAction(HierarchyScreenAction.SEARCH)) vm.setKeyword(it) },
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp)
@@ -348,7 +418,9 @@ fun InventoryScreen(
                 leadingIcon = { Icon(Icons.Default.Search, null, modifier = Modifier.size(18.dp)) },
                 trailingIcon = {
                     if (state.keyword.isNotEmpty()) {
-                        IconButton(onClick = { vm.setKeyword("") }, modifier = Modifier.size(48.dp)) {
+                        IconButton(onClick = {
+                            if (admitAction(HierarchyScreenAction.DISCRETE)) vm.setKeyword("")
+                        }, modifier = Modifier.size(48.dp)) {
                             Icon(Icons.Default.Close, I18n.s("清空", "Clear"), modifier = Modifier.size(18.dp))
                         }
                     }
@@ -364,9 +436,14 @@ fun InventoryScreen(
             )
 
             Spacer(Modifier.height(8.dp))
+            HierarchyPickerEntryButton(renderedEntry.displayed.hierarchySelection, pickerEntryEnabled) {
+                renderedEntry.epoch?.let { epoch ->
+                    picker.open(HierarchyPickerEntry(renderedEntry.displayed, epoch), ::canContinuePicker)
+                }
+            }
 
             // 一级分类 chips
-            if (state.cats.size >= 2 || state.selectedCat != null) {
+            if (hierarchyShowsRootChips(state)) {
                 LazyRow(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -375,9 +452,13 @@ fun InventoryScreen(
                     contentPadding = PaddingValues(horizontal = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    item { Chip(I18n.s("全部", "All"), state.selectedCat == null) { vm.setCategory(null) } }
-                    items(state.cats, key = { it.id }) { c: CategoryStat ->
-                        Chip(CategoryNames.of(c.name), state.selectedCat == c.id) { vm.setCategory(c.id) }
+                    item { Chip(I18n.s("全部", "All"), hierarchyAllSelected(renderedEntry.displayed)) {
+                        if (admitAction(HierarchyScreenAction.DISCRETE)) vm.setCategory(null)
+                    } }
+                    items(renderedEntry.displayed.cats, key = { it.id }) { c: CategoryStat ->
+                        Chip(CategoryNames.of(c.name), hierarchyRootSelected(renderedEntry.displayed, c.id)) {
+                            if (admitAction(HierarchyScreenAction.DISCRETE)) vm.setCategory(c.id)
+                        }
                     }
                 }
             }
@@ -390,7 +471,7 @@ fun InventoryScreen(
                         "${state.expiringCount} expiring or expired"
                     ),
                     tint = MaterialTheme.colorScheme.error,
-                    onDismiss = { dismissExpiring = true }
+                    onDismiss = { if (admitAction(HierarchyScreenAction.GLOBAL)) dismissExpiring = true }
                 )
             } else if (state.lowCount > 0 && !dismissLow) {
                 HintBar(
@@ -399,7 +480,7 @@ fun InventoryScreen(
                         "${state.lowCount} low on stock"
                     ),
                     tint = Color(0xFFE8940A),
-                    onDismiss = { dismissLow = true }
+                    onDismiss = { if (admitAction(HierarchyScreenAction.GLOBAL)) dismissLow = true }
                 )
             }
 
@@ -431,13 +512,28 @@ fun InventoryScreen(
                 }
             }
 
-            val emptyPresentation = inventoryEmptyPresentation(
-                hasInStock = state.items.isNotEmpty(),
-                hasUsedUp = state.usedUp.isNotEmpty(),
-                keyword = state.keyword,
-                selectedCategory = state.selectedCat
-            )
+            val emptyPresentation = hierarchyEmptyPresentation(state)
             when {
+                state.filterLoadFailed && state.hierarchySelection != null -> {
+                    Column(Modifier.fillMaxSize().padding(16.dp).verticalScroll(rememberScrollState()),
+                        horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(hierarchyInventoryFailureMessage(state.hierarchyFailure),
+                            Modifier.fillMaxWidth().testTag("hierarchy-picker.inventory-error"),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+                        if (hierarchyFailureCanRetry(state)) TextButton(
+                            onClick = { if (admitAction(HierarchyScreenAction.DISCRETE)) vm.refreshInventory() },
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("hierarchy-picker.inventory-retry")
+                        ) {
+                            Text(I18n.s("重试", "Retry"), Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
+                        }
+                        TextButton(
+                            onClick = { if (admitAction(HierarchyScreenAction.DISCRETE)) vm.setCategory(null) },
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("hierarchy-picker.inventory-clear")
+                        ) {
+                            Text(I18n.s("清除分类筛选", "Clear category filter"), Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
+                        }
+                    }
+                }
                 state.filterLoadFailed -> {
                     Box(Modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.Center) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -446,7 +542,7 @@ fun InventoryScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 textAlign = androidx.compose.ui.text.style.TextAlign.Center
                             )
-                            TextButton(onClick = vm::refreshInventory) {
+                            TextButton(onClick = { if (admitAction(HierarchyScreenAction.DISCRETE)) vm.refreshInventory() }) {
                                 Text(I18n.s("重试", "Retry"))
                             }
                         }
@@ -471,17 +567,17 @@ fun InventoryScreen(
                     val listState = rememberLazyListState()
                     // Capture the exact rendered snapshot, not the delegated live state
                     // inside the asynchronous LazyColumn item content or its callback.
-                    val displayed = state
+                    val displayed = renderedEntry.displayed
                     val displayedJournalEpoch = journalEpoch
                     val windowPresentation = inventoryWindowPresentation(displayed)
                     val windowEntryEnabled = priority == InventoryModalPriority.NONE &&
                         restockState === RestockDialogState.Closed && !inboundShowing && isInventoryShowing() &&
-                        journalState === ItemJournalUiState.Closed
+                        journalState === ItemJournalUiState.Closed && pickerState === HierarchyPickerState.Closed
 
                     // items 已按分类树排好序（一级→二级→三级），
                     // groupBy 保持插入顺序，嵌套两层即得到正确的两级分组。
-                    val groups = remember(state.items) {
-                        state.items.groupBy { it.catL1 ?: "" }
+                    val groups = remember(displayed.items) {
+                        displayed.items.groupBy { it.catL1 ?: "" }
                             .mapValues { (_, rows) -> rows.groupBy { it.catL2 ?: "" } }
                     }
 
@@ -505,8 +601,9 @@ fun InventoryScreen(
                                         onMore = {
                                             windowEntry.requestMore(
                                                 displayed, vm.inventory.value,
-                                                inventoryVisibility.value(), canStartInventoryAction(),
-                                                vm::showMoreInventory
+                                                inventoryVisibility.value(), canStartInventoryAction() &&
+                                                    hierarchyScreenAllows(renderedEntry, hierarchyLive(), HierarchyScreenAction.DISCRETE),
+                                                { exact -> if (picker.admitCompetingAction()) vm.showMoreInventory(exact) }
                                             )
                                         }
                                     )
@@ -516,7 +613,9 @@ fun InventoryScreen(
                             groups.forEach { (rootName, subGroups) ->
                                 val allRows = subGroups.values.flatten()
                                 val rootId = allRows.firstOrNull()?.catL1Id
-                                val rootCollapsed = rootId != null && rootId in state.collapsedRoots
+                                val rootCollapsed = rootId != null && rootId in displayed.collapsedRoots
+                                val rootGroup = if (displayed.hierarchySelection != null)
+                                    hierarchyScreenGroup(renderedEntry, allRows, rootId) else null
 
                                 if (rootName.isNotEmpty()) {
                                     item(key = "h1_$rootName") {
@@ -525,7 +624,7 @@ fun InventoryScreen(
                                             count = allRows.size,
                                             collapsed = rootCollapsed,
                                             level = 1,
-                                            onToggle = { rootId?.let { vm.toggleGroup(it) } }
+                                            onToggle = { rootId?.let { if (admitGroup(renderedEntry, rootGroup)) vm.toggleGroup(it) } }
                                         )
                                     }
                                 }
@@ -534,7 +633,9 @@ fun InventoryScreen(
                                     subGroups.forEach { (subName, rows) ->
                                         val subId = rows.firstOrNull()?.catL2Id
                                         val subCollapsed =
-                                            subId != null && subId in state.collapsedRoots
+                                            subId != null && subId in displayed.collapsedRoots
+                                        val subGroup = if (displayed.hierarchySelection != null && subId != null)
+                                            hierarchyScreenGroup(renderedEntry, rows, rootId, subId) else null
 
                                         if (subName.isNotEmpty()) {
                                             item(key = subgroupHeaderKey(rootName, subName)) {
@@ -543,13 +644,15 @@ fun InventoryScreen(
                                                     count = rows.size,
                                                     collapsed = subCollapsed,
                                                     level = 2,
-                                                    onToggle = { subId?.let { vm.toggleGroup(it) } }
+                                                    onToggle = { subId?.let { if (admitGroup(renderedEntry, subGroup)) vm.toggleGroup(it) } }
                                                 )
                                             }
                                         }
 
                                         if (!subCollapsed) {
                                             items(rows, key = { it.id }) { item ->
+                                                val scopeRow = if (displayed.hierarchySelection != null)
+                                                    hierarchyScreenRow(renderedEntry, item, JournalRowSource.ACTIVE) else null
                                                 // 商品行跟着二级分类缩进。
                                                 // 不缩进会让商品卡片与一级标题左对齐，
                                                 // 看起来像是「属于整个数码配件」而不是「属于线材」，
@@ -560,14 +663,15 @@ fun InventoryScreen(
                                                     ItemRowWithStepper(
                                                         item = item,
                                                         expiryAsOfMillis = expiryAsOfMillis,
-                                                        onOpen = { openInboundIfClosed(item.id) },
+                                                        onOpen = { if (admitRow(renderedEntry, scopeRow)) onOpenInbound(item.id) },
                                                         onMinus = { amount ->
-                                                            if (canStartInventoryAction()) {
+                                                            if (admitRow(renderedEntry, scopeRow)) {
                                                                 vm.adjustQty(item.id, -amount) { zero ->
                                                                     // This async result belongs to an already
                                                                     // committed authorized stock action.
                                                                     // Establish priority before cancelling Restock.
                                                                     pendingDelete = zero
+                                                                    picker.preempt()
                                                                     restock.preempt()
                                                                     journal.preemptIfIneligible()
                                                                 }
@@ -575,14 +679,16 @@ fun InventoryScreen(
                                                         },
                                                         onPlus = {
                                                             val step = Constants.stepOfUnit(item.unit)
-                                                            if (canStartInventoryAction()) vm.adjustQty(item.id, step)
+                                                            if (admitRow(renderedEntry, scopeRow)) vm.adjustQty(item.id, step)
                                                         },
                                                         countEnabled = countEntryEnabled && item.quantity.isFinite() && item.quantity >= 0.0,
-                                                        onCount = { openCountIfClosed(item) }
+                                                        onCount = { if (admitRow(renderedEntry, scopeRow)) vm.openPhysicalCount(scopeRow?.row ?: item) }
                                                     )
                                                     val journalEntry = journalEntryForRenderedRow(displayed, item, JournalRowSource.ACTIVE, displayedJournalEpoch)
                                                     ItemJournalEntryButton(item, journalEntryEnabled && journalEntry != null) {
-                                                        journalEntry?.let(journal::open)
+                                                        journalEntry?.let {
+                                                            if (admitRow(renderedEntry, scopeRow)) journal.open(it)
+                                                        }
                                                     }
                                                 }
                                             }
@@ -595,31 +701,38 @@ fun InventoryScreen(
                             //
                             // 放在主列表之后，默认折叠。这样「保留记录」有了可见的落点，
                             // 又不把历史条目混进「现在有什么」的主视图。
-                            if (state.usedUp.isNotEmpty()) {
+                            if (displayed.usedUp.isNotEmpty()) {
                                 item(key = "usedup_header") {
                                     UsedUpHeader(
-                                        count = state.usedUp.size,
-                                        expanded = state.usedUpExpanded,
-                                        onToggle = { vm.toggleUsedUp() }
+                                        count = displayed.usedUp.size,
+                                        expanded = displayed.usedUpExpanded,
+                                        onToggle = {
+                                            if (picker.isClosed() && hierarchyScreenAllowsUsedUpHeader(renderedEntry, hierarchyLive()) &&
+                                                picker.admitCompetingAction()) vm.toggleUsedUp()
+                                        }
                                     )
                                 }
-                                if (state.usedUpExpanded) {
-                                    items(state.usedUp, key = { "used_${it.id}" }) { item ->
+                                if (displayed.usedUpExpanded) {
+                                    items(displayed.usedUp, key = { "used_${it.id}" }) { item ->
+                                        val scopeRow = if (displayed.hierarchySelection != null)
+                                            hierarchyScreenRow(renderedEntry, item, JournalRowSource.USED_UP) else null
                                         Column(modifier = Modifier.fillMaxWidth().padding(start = 14.dp)) {
                                             UsedUpRow(
                                                 item = item,
                                                 onRestore = {
-                                                    if (canStartInventoryAction()) vm.restoreUsedUp(item.id, item.name, USED_UP_ADD_QUANTITY)
+                                                    if (admitRow(renderedEntry, scopeRow)) vm.restoreUsedUp(item.id, item.name, USED_UP_ADD_QUANTITY)
                                                 },
                                                 onDelete = {
-                                                    if (canStartInventoryAction()) pendingUsedUpDelete = item
+                                                    if (admitRow(renderedEntry, scopeRow)) pendingUsedUpDelete = scopeRow?.row ?: item
                                                 },
                                                 countEnabled = countEntryEnabled && item.quantity == 0.0,
-                                                onCount = { openCountIfClosed(item) }
+                                                onCount = { if (admitRow(renderedEntry, scopeRow)) vm.openPhysicalCount(scopeRow?.row ?: item) }
                                             )
                                             val journalEntry = journalEntryForRenderedRow(displayed, item, JournalRowSource.USED_UP, displayedJournalEpoch)
                                             ItemJournalEntryButton(item, journalEntryEnabled && journalEntry != null) {
-                                                journalEntry?.let(journal::open)
+                                                journalEntry?.let {
+                                                    if (admitRow(renderedEntry, scopeRow)) journal.open(it)
+                                                }
                                             }
                                         }
                                     }
@@ -647,8 +760,8 @@ fun InventoryScreen(
         InventoryReviewFooter(
             launchExpiryDecision = state.launchExpiryDecision,
             reviewEntryEnabled = reviewEntryEnabled,
-            onRestock = { if (journal.isClosed()) restock.open() },
-            onExpiry = { if (journal.isClosed()) restock.openExpiry() },
+            onRestock = { if (journal.isClosed() && admitAction(HierarchyScreenAction.GLOBAL)) restock.open() },
+            onExpiry = { if (journal.isClosed() && admitAction(HierarchyScreenAction.GLOBAL)) restock.openExpiry() },
             onAdd = { openInboundIfClosed(null) }
         )
     }
@@ -668,7 +781,9 @@ fun InventoryScreen(
         InventoryModalPriority.ZERO_DELETE -> pendingDelete?.let { target ->
             val name = inventoryItemLabel(target)
             AlertDialog(
-                onDismissRequest = { pendingDelete = null },
+                onDismissRequest = {
+                    if (pickerAllowsExistingModal { currentDeleteDecision(InventoryModalPriority.ZERO_DELETE, target) }) pendingDelete = null
+                },
                 title = { Text(I18n.s("删除「$name」？", "Delete $name?"), fontSize = 16.sp, fontWeight = FontWeight.Medium) },
                 text = {
                     Text(
@@ -707,7 +822,9 @@ fun InventoryScreen(
             val available = state.ownsVisibleRows && sameUsedUpDeleteTarget(target, live)
             val name = inventoryItemLabel(target)
             AlertDialog(
-                onDismissRequest = { pendingUsedUpDelete = null },
+                onDismissRequest = {
+                    if (pickerAllowsExistingModal { currentDeleteDecision(InventoryModalPriority.USED_DELETE, target) }) pendingUsedUpDelete = null
+                },
                 title = { Text(I18n.s("删除「$name」？", "Delete $name?")) },
                 text = {
                     Text(
@@ -736,15 +853,19 @@ fun InventoryScreen(
                     ) { Text(I18n.s("删除", "Delete")) }
                 },
                 dismissButton = {
-                    TextButton(onClick = { pendingUsedUpDelete = null }) { Text(I18n.s("取消", "Cancel")) }
+                    TextButton(onClick = {
+                        if (pickerAllowsExistingModal { currentDeleteDecision(InventoryModalPriority.USED_DELETE, target) }) pendingUsedUpDelete = null
+                    }) { Text(I18n.s("取消", "Cancel")) }
                 }
             )
         }
 
         InventoryModalPriority.EXPIRED -> {
             val expired = state.expiredOnLaunch
+            fun currentExpiredDecision() = livePriority() == InventoryModalPriority.EXPIRED &&
+                vm.inventory.value.expiredOnLaunch === expired
             AlertDialog(
-                onDismissRequest = { vm.dismissExpiredDialog() },
+                onDismissRequest = { if (pickerAllowsExistingModal(::currentExpiredDecision)) vm.dismissExpiredDialog() },
                 title = {
                     Text(I18n.s("有 ${expired.size} 件商品已过期", "${expired.size} items expired"), fontSize = 16.sp, fontWeight = FontWeight.Medium)
                 },
@@ -784,30 +905,55 @@ fun InventoryScreen(
                     }
                 },
                 confirmButton = {
-                    TextButton(onClick = { vm.dismissExpiredDialog() }) { Text(I18n.s("知道了", "Got it")) }
+                    TextButton(onClick = { if (pickerAllowsExistingModal(::currentExpiredDecision)) vm.dismissExpiredDialog() }) {
+                        Text(I18n.s("知道了", "Got it"))
+                    }
                 }
             )
         }
         InventoryModalPriority.COUNT -> PhysicalCountDialog(
             state = countDialog,
-            onEdit = vm::editPhysicalCount,
-            onConfirm = vm::confirmPhysicalCount,
-            onRecheck = vm::recheckPhysicalCount,
-            onRefresh = vm::refreshPhysicalCount,
-            onClose = vm::closePhysicalCount
+            onEdit = { owner, text -> if (pickerAllowsExistingModal { currentCountDecision(owner) }) vm.editPhysicalCount(owner, text) },
+            onConfirm = { expected -> if (pickerAllowsExistingModal { currentCountDecision(expected.owner) }) vm.confirmPhysicalCount(expected) },
+            onRecheck = { expected -> if (pickerAllowsExistingModal { currentCountDecision(expected.owner) }) vm.recheckPhysicalCount(expected) },
+            onRefresh = { expected -> if (pickerAllowsExistingModal { currentCountDecision(expected.owner) }) vm.refreshPhysicalCount(expected) },
+            onClose = { owner -> if (pickerAllowsExistingModal { currentCountDecision(owner) }) vm.closePhysicalCount(owner) }
         )
         InventoryModalPriority.NONE -> when (restockState) {
             RestockDialogState.Closed -> {
                 val owned = journalState as? ItemJournalUiState.Owned
                 if (owned != null && journal.isRenderable(owned)) {
-                    ItemJournalDialog(owned, onReread = journal::reread, onClose = journal::close)
+                    ItemJournalDialog(owned,
+                        onReread = { expected ->
+                            if (pickerAllowsExistingModal { journal.state.value === expected }) journal.reread(expected)
+                        },
+                        onClose = { request ->
+                            if (pickerAllowsExistingModal {
+                                (journal.state.value as? ItemJournalUiState.Owned)?.request === request
+                            }) journal.close(request)
+                        })
+                } else if (journal.isClosed()) {
+                    val picking = pickerState as? HierarchyPickerState.Owned
+                    if (picking != null && picker.isRenderable(picking)) {
+                        HierarchyPickerDialog(picking, isCurrent = picker::isRenderable,
+                            onChoose = { picker.choose(it) }, onRetry = { picker.retry(it) },
+                            onClear = { picker.clear(it) }, onClose = picker::close)
+                    }
                 }
             }
             is RestockDialogState.Loading, is RestockDialogState.Terminal -> RestockDialog(
-                state = restockState, onRefresh = restock::refresh, onClose = restock::close
+                state = restockState,
+                onRefresh = { expected -> if (pickerAllowsExistingModal { restock.state.value === expected }) restock.refresh(expected) },
+                onClose = { owner -> if (pickerAllowsExistingModal {
+                    (restock.state.value as? RestockDialogState.Owned)?.owner === owner
+                }) restock.close(owner) }
             )
             is RestockDialogState.ExpiryLoading, is RestockDialogState.ExpiryTerminal -> ExpiryReviewDialog(
-                state = restockState, onRefresh = restock::refresh, onClose = restock::close
+                state = restockState,
+                onRefresh = { expected -> if (pickerAllowsExistingModal { restock.state.value === expected }) restock.refresh(expected) },
+                onClose = { owner -> if (pickerAllowsExistingModal {
+                    (restock.state.value as? RestockDialogState.Owned)?.owner === owner
+                }) restock.close(owner) }
             )
         }
     }
