@@ -306,6 +306,30 @@ interface ItemDao {
     suspend fun countInStock(): Int
 
     /**
+     * Count matching stored used-up rows without materializing item projections.
+     * Keep these predicates identical to [listUsedUp]; category joins there are
+     * projection/order only. This count does not validate those projections.
+     */
+    @Query(
+        """
+        SELECT COUNT(*)
+        FROM item i
+        WHERE i.deleted_at IS NULL AND i.quantity <= 0
+          AND (:escapedKeyword = ''
+               OR i.name LIKE ('%' || :escapedKeyword || '%') ESCAPE '!'
+               OR i.spec LIKE ('%' || :escapedKeyword || '%') ESCAPE '!'
+               OR i.barcode COLLATE BINARY = :barcodeKeyword)
+          AND (:filterCat = 0 OR i.category_id IN (:categoryIds))
+        """
+    )
+    suspend fun countUsedUp(
+        escapedKeyword: String,
+        barcodeKeyword: String?,
+        filterCat: Int,
+        categoryIds: List<Long>
+    ): Long
+
+    /**
      * 「已用完」清单：数量归零但未删除的商品。
      *
      * 为什么要单独查而不是并进 search()：
