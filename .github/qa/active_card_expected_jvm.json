@@ -1,0 +1,631 @@
+{
+  "baseCommit": "25694ef39d494786119f695b92ec40cdaf4152bf",
+  "productHead": "d1cd147d1d4c575ade21ecf9d30619caaa62b4ef",
+  "productTree": "7fe5767d51b723e1fcb027ce2c65b3322205fa80",
+  "baselineFiles": 46,
+  "baselineNamed": 284,
+  "newNamed": 6,
+  "totalNamed": 290,
+  "suites": [
+    {
+      "path": "app/src/test/java/cn/levanll/inventory/LowThresholdDraftTest.kt",
+      "sha": "dc5e052101d01aa7800317110c4dc8c5d6fe3376",
+      "cls": "cn.levanll.inventory.LowThresholdDraftTest",
+      "tests": [
+        "acceptsIncrementalDecimalAndPreservesSupportedNumericFormats",
+        "rejectsMalformedNegativeNonfiniteAndSaturatingValues"
+      ]
+    },
+    {
+      "path": "app/src/test/java/cn/levanll/inventory/domain/BatchExpiryTest.kt",
+      "sha": "10ebb5f3dfdd8719ca9b3e21daaf612a6ffe7fdb",
+      "cls": "cn.levanll.inventory.domain.BatchExpiryTest",
+      "tests": [
+        "equalEffectiveDeadlinePreservesExistingTuple",
+        "differentDeadlineOrTrackingRejectsPositiveStock",
+        "incompleteTrackedExpiryDoesNotMergePositiveStock",
+        "disabledPositiveExpiryPreservesLegacyFieldsAndZeroRefillCanReplaceThem",
+        "twoUntrackedBatchesCanMerge",
+        "zeroStockTakesIncomingTrackingAndCanClearOldTracking"
+      ]
+    },
+    {
+      "path": "app/src/test/java/cn/levanll/inventory/domain/CategoryHierarchyTest.kt",
+      "sha": "17e70d161765c831e9261b42807631bf19470ec3",
+      "cls": "cn.levanll.inventory.domain.CategoryHierarchyTest",
+      "tests": [
+        "exactZeroFiveHundredAndLookaheadNeverReturnPartialTree",
+        "deterministicDepthFirstSiblingSortAndIdTiesUseComparisons",
+        "exactSubtreeIncludesSelfChildrenAndLeavesButNotSiblings",
+        "duplicateLabelsAndPathSeparatorsRetainExactRawIdentity",
+        "malformedWholeGraphRejectsEvenIfOtherRootsAreValid",
+        "strictUtf8AndExactNameByteBoundRejectInvalidAndNul",
+        "aggregateExactByteLimitAndOverflowAreDistinctFromEmpty",
+        "returnedRowsPathsAndSubtreeAreIndependentReadOnlyCopies"
+      ]
+    },
+    {
+      "path": "app/src/test/java/cn/levanll/inventory/domain/DatePickerDatesTest.kt",
+      "sha": "fe0ce29965d7d29c09976a349b78745b82b78125",
+      "cls": "cn.levanll.inventory.domain.DatePickerDatesTest",
+      "tests": [
+        "selectingUtcDateStoresSameCivilDayWestOfUtc",
+        "reopeningLocalDateHighlightsSameCivilDayEastOfUtc",
+        "utcRoundTripNormalizesToMidnightWithoutMovingDate",
+        "localDateRoundTripsOnBothSidesOfDstChanges"
+      ]
+    },
+    {
+      "path": "app/src/test/java/cn/levanll/inventory/domain/ExpiryReviewTimingTest.kt",
+      "sha": "b02a0fd8ed5d27c0a08b20b35d38240434f93376",
+      "cls": "cn.levanll.inventory.domain.ExpiryReviewTimingTest",
+      "tests": [
+        "expiredAndEqualityAreDifferentEvenWithinSameWholeDay",
+        "exactWholeDayBoundariesMatchExistingSevenDayRule",
+        "candidateMembershipMatchesOriginalSqlIntegerDivisionOnOrdinaryIntervals",
+        "checkedArithmeticNeverConvertsOverflowToAnExpiryStatus",
+        "shelfLifeUsesExistingBoundAndFixedMillisNotCalendarArithmetic",
+        "elapsedWholeDaysAreLongAndNotWrappedToNegativeInt"
+      ]
+    },
+    {
+      "path": "app/src/test/java/cn/levanll/inventory/domain/HierarchyStockModelsTest.kt",
+      "sha": "105de706b7073b3d75c343daf42a4620d3175712",
+      "cls": "cn.levanll.inventory.domain.HierarchyStockModelsTest",
+      "tests": [
+        "rawScopeRejectsMalformedIdsPathAndNameBytes",
+        "exactRawPathIncludesAncestorIdsAndNamesButNotSort",
+        "scopeOwnsIndependentImmutableCopy",
+        "descendantIdsRequireExactNonemptyUniqueSelectedBound",
+        "activeLookaheadAndUsedUpMembershipAreValidatedWithoutPartialResults",
+        "invalidWindowAndOversizedActiveNeverPublish",
+        "readyEmptyAndUnpagedUsedUpRemainDistinctAndReadOnly"
+      ]
+    },
+    {
+      "path": "app/src/test/java/cn/levanll/inventory/domain/InventorySearchWindowTest.kt",
+      "sha": "1f80ed26cf407825cb61879454c47a9008c42160",
+      "cls": "cn.levanll.inventory.domain.InventorySearchWindowTest",
+      "tests": [
+        "onlyHundredRowStepsThroughFiveHundredAreValid",
+        "exactBoundaryIsCompleteAndOnlyLookaheadProvesMore",
+        "invalidLimitOrReaderExceedingLookaheadIsRejected"
+      ]
+    },
+    {
+      "path": "app/src/test/java/cn/levanll/inventory/domain/ItemJournalModelsTest.kt",
+      "sha": "428c27f65cac82d22ffef80e02fe73fe6addfc7d",
+      "cls": "cn.levanll.inventory.domain.ItemJournalModelsTest",
+      "tests": [
+        "finiteRealBitsAndIntegerValuesArePreservedWithoutConversion",
+        "exactKindAndReasonTokensStayIndependentAndUnknownTokensAreNotExposed",
+        "strictUtf8UsesByteBoundRejectsMalformedAndPreservesValidText",
+        "zeroFiftyFiftyOneAndExcessRequireActualLookahead",
+        "allRowsIncludingSentinelMustOwnExactItemAndHaveUniquePositiveIdsAndReferences",
+        "strictTimestampThenIdDescendingUsesComparisonsNotOverflowOrReordering",
+        "returnedPrefixIsAnIndependentReadOnlyCopyAndFlagsDoNotClaimCompleteness"
+      ]
+    },
+    {
+      "path": "app/src/test/java/cn/levanll/inventory/domain/NextUpdateChannelTest.kt",
+      "sha": "206d4f41b262b897b79fe73bdb22704916c38542",
+      "cls": "cn.levanll.inventory.domain.NextUpdateChannelTest",
+      "tests": [
+        "unconfiguredNextCannotEnableOrCheckForUpdates"
+      ]
+    },
+    {
+      "path": "app/src/test/java/cn/levanll/inventory/domain/PhysicalCountInputTest.kt",
+      "sha": "62c6bd8221657a7042b69395c0004de2b4fbe7b8",
+      "cls": "cn.levanll.inventory.domain.PhysicalCountInputTest",
+      "tests": [
+        "acceptsExactAbsoluteCentsIncludingZeroAndFractions",
+        "rejectsAmbiguousInvalidOrOverflowingInputWithoutRounding"
+      ]
+    },
+    {
+      "path": "app/src/test/java/cn/levanll/inventory/domain/RemovedItemModelsTest.kt",
+      "sha": "d9ace781c11e7c4434f80f6664c52a27ce7225e1",
+      "cls": "cn.levanll.inventory.domain.RemovedItemModelsTest",
+      "tests": [
+        "zeroOneFiftyAndFiftyOneHaveExactObservedPrefixAndLookahead",
+        "signedTimestampExtremesAndExactIdTieNeverSubtractOrNegate",
+        "invalidIdsAndDuplicateIdentityRejectAllEvenWithDifferentTime",
+        "identicalNamesAndSpecsKeepDistinctRawIdsAndTimes",
+        "utf8ExactBoundEmptyWhitespaceControlsAndSupplementaryScalarsPreserved",
+        "malformedUtf8RejectsFieldAndEntireObservedPrefix",
+        "invalidLookaheadRejectsAllAndExactAggregateBoundIsAccepted",
+        "returnedWindowIsDetachedImmutableAndDoesNotExposeRawBuffers"
+      ]
+    },
+    {
+      "path": "app/src/test/java/cn/levanll/inventory/domain/RestockCentsTest.kt",
+      "sha": "1c4cdab1549925cc4e1305e9b6a2f2d11aa7b252",
+      "cls": "cn.levanll.inventory.domain.RestockCentsTest",
+      "tests": [
+        "integerStorageNeverPassesThroughDouble",
+        "realStorageUsesShortestObservedDecimalWithoutRounding"
+      ]
+    },
+    {
+      "path": "app/src/test/java/cn/levanll/inventory/domain/StockSearchLiteralTest.kt",
+      "sha": "a7b5143155fff18e3fe06de6a8d8e2fe210cc3bb",
+      "cls": "cn.levanll.inventory.domain.StockSearchLiteralTest",
+      "tests": [
+        "preservesBlankWhitespaceCaseUnicodeAndOtherCharacters",
+        "quotesEachLikeWildcardAndTheEscapeCharacter"
+      ]
+    },
+    {
+      "path": "app/src/test/java/cn/levanll/inventory/domain/UpdatePackageIdentityTest.kt",
+      "sha": "8a59498c1abeef83e7bd851099bf695029dee9f6",
+      "cls": "cn.levanll.inventory.domain.UpdatePackageIdentityTest",
+      "tests": [
+        "exactPackageAndNewerVersionAreRequired",
+        "missingMetadataFailsClosed",
+        "androidLongVersionCodesAreNotTruncatedToInts"
+      ]
+    },
+    {
+      "path": "app/src/test/java/cn/levanll/inventory/domain/recovery/RecoveryLocalReviewTest.kt",
+      "sha": "878ecdc0a470f21c08eabdf4b63efa648bf7361a",
+      "cls": "cn.levanll.inventory.domain.recovery.RecoveryLocalReviewTest",
+      "tests": [
+        "strictCompleteCaptureReturnsOnlyExpectedCountsAndClearsOwnedBuffer",
+        "validEmptyCountsAreDistinctFromUnavailable",
+        "malformedDigestUtf8AndOversizeNeverProducePartialCounts",
+        "captureExceptionReturnsGenericUnavailableWithoutRetryOrDetail",
+        "localCancellationIsRethrownNotTurnedIntoUnavailable",
+        "alreadyCancelledCoroutineDoesNotInvokeCapture",
+        "cancelledLateCaptureCannotPublishAndOwnedBufferIsCleared",
+        "fatalErrorsAreNotConvertedToOrdinaryUnavailable"
+      ]
+    },
+    {
+      "path": "app/src/test/java/cn/levanll/inventory/domain/recovery/RecoveryPreflightV1Test.kt",
+      "sha": "782b80dbbe5ac7f267e0577c7e1b4043022019bf",
+      "cls": "cn.levanll.inventory.domain.recovery.RecoveryPreflightV1Test",
+      "tests": [
+        "checkedInPythonFixtureWarningsMatchAndNoQuarantine",
+        "futureCategoryBindingParityPreservesStaleWarnings",
+        "everyExhaustedAutoSequenceIsQuarantinedIndependentlyAndTogether",
+        "exactSeedMemoParityRefusesNoncanonicalOrMissingVersion",
+        "thresholdMemoParityFiniteAsciiDecimalOnly",
+        "lastCategoryMemoUsesExactPositiveCanonicalLong",
+        "categoryDepthNegativeBalancesAndIncompleteExpiryCountInBothMaps",
+        "signedZeroAndNullableOpaqueUrisRemainAdvisoryOnly",
+        "noQuarantineDoesNotImplyRestorePermissionAndEmptyPayloadStillChecksSeed",
+        "invalidBytesAndDigestNeverProduceAPartialReport"
+      ]
+    },
+    {
+      "path": "app/src/test/java/cn/levanll/inventory/domain/recovery/RecoverySnapshotDecoderV1Test.kt",
+      "sha": "2a7dc089b3853b2106c1406074df57fbe9f56d52",
+      "cls": "cn.levanll.inventory.domain.recovery.RecoverySnapshotDecoderV1Test",
+      "tests": [
+        "pythonFixtureDecodesAndReencodesExactlyWithRawBitsAndUnicode",
+        "formattingAndEscapedKeysAndSurrogatePairCanonicalizeWithoutDataLoss",
+        "rejectsDecodedDuplicateKeysIncludingNullValuesAndUnknownFields",
+        "rejectsNonIntegralTokensLeadingZerosBooleansAndIntegerOverflow",
+        "rejectsNoncanonicalLongStringsAndOutOfRangeIds",
+        "rejectsNonfiniteOrNoncanonicalBinary64AndPreservesSubnormal",
+        "rejectsWrongDeclaredCountAndUnorderedOrDuplicatePrimaryBeforeReencoding",
+        "digestCorrectMalformedRelationshipsStillReject",
+        "rejectsMalformedEncodingAndJsonFramingWithFixedCodes",
+        "boundsUtf8TextAndInputBytesBeforeLargeMaterialization",
+        "boundsAggregateRowsBeforeTypedValidationOrDigest"
+      ]
+    },
+    {
+      "path": "app/src/test/java/cn/levanll/inventory/domain/recovery/RecoverySnapshotV1Test.kt",
+      "sha": "89e8fc77c98309fb9f08a7768cfe07b1d9e90836",
+      "cls": "cn.levanll.inventory.domain.recovery.RecoverySnapshotV1Test",
+      "tests": [
+        "exactPythonFixtureBytesAndDigest",
+        "codePointOrderEscapesAndBinary64",
+        "appVersionBlankMatchesPythonV1Whitespace",
+        "rejectsMalformedTypedValuesAndBounds",
+        "rejectsStructuralErrorsButPreservesLegacyAdvisoryRefs"
+      ]
+    },
+    {
+      "path": "app/src/test/java/cn/levanll/inventory/ui/ExpiryPresentationTest.kt",
+      "sha": "df4951e737268663e96023a5bc91e66e8f4a1ad0",
+      "cls": "cn.levanll.inventory.ui.ExpiryPresentationTest",
+      "tests": [
+        "exactTimestampSeparatesRecentlyExpiredFromZeroDaysLeft",
+        "elapsedDisplayKeepsWholeDaySemanticsWithoutLosingExpiredStatus",
+        "positiveDayThresholdsStayTheSame",
+        "editorDistinguishesPastExpiryWithoutChangingFutureDateEstimates"
+      ]
+    },
+    {
+      "path": "app/src/test/java/cn/levanll/inventory/ui/ExpiryReviewDialogTest.kt",
+      "sha": "20c0966f7c1fb4ca6a7448fb5fc2c0a2b1f2ea52",
+      "cls": "cn.levanll.inventory.ui.ExpiryReviewDialogTest",
+      "tests": [
+        "legacyConstructorRejectsExpiryWithoutStateOrJob",
+        "sharedOwnerRejectsOppositeOpenAndStaleCallbacks",
+        "expiryRefreshClearsRowsAndRequiresExactTerminal",
+        "cancelledOldExpiryCannotPublishIntoRestock",
+        "gateBlocksExpiryOpenAndLatePublicationWithoutRetry",
+        "reentrantExpiryLoadingCanReplaceWithRestock",
+        "localExpiryCancellationAndExceptionAreTypedFailure",
+        "previewsBoundLongFieldsAndPreserveCodePointBoundaries",
+        "relativeTimingDistinguishesEqualityAndBothSidesOfZeroWholeDays"
+      ]
+    },
+    {
+      "path": "app/src/test/java/cn/levanll/inventory/ui/HierarchyFilterOwnershipTest.kt",
+      "sha": "5b6f3d7e38294649f7cf8243c112f250f3297bac",
+      "cls": "cn.levanll.inventory.ui.HierarchyFilterOwnershipTest",
+      "tests": [
+        "hierarchyAndLegacySameIdNeverOwnEachOthersVisibleRows",
+        "legacyRootAllAndKeywordTransitionsRetainUnrelatedState",
+        "passivePathRefusalCannotReadoptEvenOnKeywordOrGlobalFailure",
+        "sameScopeHierarchyRefreshInvalidatesRowsAndWindowWhileLegacyRetains",
+        "synchronousStateFlowReentryBToCDoesNotDispatchBOrReadLiveCOnItsBehalf",
+        "synchronousStateFlowReentryBToCToBStillRejectsFirstToken",
+        "staleSameScopePublicationAndReentrantResultCannotReportCurrentSuccess",
+        "unrelatedLegacyStateFlowCopiesRetainAdmissionAndResultOwnership",
+        "unrelatedHierarchyStateFlowCopiesRetainAdmissionAndResultOwnership",
+        "changedRelevantRowOwnershipAfterPublicationIsNotReportedAsSuccess",
+        "contradictoryOrStaleAdmissionNeverReplacesLatestValidRequest"
+      ]
+    },
+    {
+      "path": "app/src/test/java/cn/levanll/inventory/ui/HierarchyPathNavigationTest.kt",
+      "sha": "8947197e2d93c4e0236d51d140b38db61890c913",
+      "cls": "cn.levanll.inventory.ui.HierarchyPathNavigationTest",
+      "tests": [
+        "ordinaryBoundCountsDisplayAndRawScalarsAndAllHardBreaks",
+        "threeMaximalMultilineRawSegmentsHaveExactBoundedFragmentsAndNoLostBytes",
+        "supplementaryCombiningWhitespaceAndSeparateLocalizedVariantsPreserveSourceExactly",
+        "oversizedLocalizationNeverPassesOrdinaryRendererAndUsesExactBoundedRawFallback",
+        "staleAAfterBackAndBDoesNotChooseOrNavigateAndOldListCannotApply",
+        "sameCanonicalRowReopenedAfterBackGetsNewDetailsIdentity",
+        "historicalDetailsAreDisplayOnlyAndStaleListClearCannotActAfterReturn",
+        "stalePhaseAndDisposedNavigationCannotActEvenWithSameRequest",
+        "loadingHistoricalAndTypedFailureRetryRemainExactListActions",
+        "predicateReentryInvalidatesOldListBeforeItCanOpenOrChoose",
+        "synchronousPageObserverCannotOverwriteNewDetailsOrDuplicateProcessingAction",
+        "processingDisposalOrPhaseDriftRefusesExternalCallback"
+      ]
+    },
+    {
+      "path": "app/src/test/java/cn/levanll/inventory/ui/HierarchyPickerControllerTest.kt",
+      "sha": "9a36c054641b0f03b0062924941302806100fce4",
+      "cls": "cn.levanll.inventory.ui.HierarchyPickerControllerTest",
+      "tests": [
+        "dormantFreshEpochAndSameSnapshotNeverReadAutomatically",
+        "openPredicateReentrantOpenThenCloseInvalidatesOriginalTicket",
+        "loadingPublicationCanPreemptReopenBeforeOldJobAttaches",
+        "predicateSnapshotOrEpochDriftWithoutPhaseReplacementStillRejects",
+        "canonicalRenderedRowPreservesExactPathAndRejectsForgedOrForeignGraphMember",
+        "closedObserverOpeningAndClosingNewPickerCannotReviveOldConsume",
+        "actualCompetingActionAdmissionInvalidatesConsumeButRenderingCheckDoesNot",
+        "consumeClosedSnapshotPriorityAndEpochDriftRejectBeforeVM",
+        "vmCallbackMayReenterNewPickerWithoutOldConsumeClosingIt",
+        "typedRefusalsRetryOnlyExplicitlyAndOldRequestCannotCloseNew",
+        "clearOnlyExactExplicitScopeConsumesOnceEvenWhileLoading",
+        "clearConsumeAlsoRejectsReentrantCompetingAdmissionAndFreshSelectionWrapper",
+        "heldCancelledOldReadCannotPublishOrCloseNewRequest",
+        "queuedJobRechecksSnapshotAndPriorityBeforeActualReadWithoutExplicitPreempt",
+        "cancelledBeforeQueuedBodyNeverReadsOrAdmitsAndMainOwnerDisposalCloses",
+        "noncooperativeOrdinaryThrowAfterScopeCancellationClosesOwnLoadingWithoutFailurePublication",
+        "localCancellationClosesAndOrdinaryExceptionIsTypedWithoutAutoRetry"
+      ]
+    },
+    {
+      "path": "app/src/test/java/cn/levanll/inventory/ui/HierarchyScreenOwnershipTest.kt",
+      "sha": "d02b2322f25d62d7139c46a382dc8fe863f5462b",
+      "cls": "cn.levanll.inventory.ui.HierarchyScreenOwnershipTest",
+      "tests": [
+        "legacyToLegacyRetainsExistingActionAdmissionRules",
+        "globalActionsAreIndependentOfQuerySnapshotButOwnExplicitContext",
+        "rapidExplicitSearchUsesSameWrapperRatherThanWholeSnapshot",
+        "genuineExistingModalRetainsOwnerAndExplicitLifetimeWithoutStockScopeBinding",
+        "explicitDiscreteActionsNeverAdoptNewSnapshotAcrossModes",
+        "explicitRowMembershipCanonicalBindingAndStaleActionGuard",
+        "canonicalGroupHeaderCanExpandItselfButNotHiddenSubgroup",
+        "rootChipSelectedAndEmptyPresentationDoNotTreatExplicitAsLegacyAll",
+        "onlyTransientExplicitFailureOffersPassiveRetry"
+      ]
+    },
+    {
+      "path": "app/src/test/java/cn/levanll/inventory/ui/InboundQuantityDraftTest.kt",
+      "sha": "9ecef1e6ca9b42ef2c218b138778c8a44686f101",
+      "cls": "cn.levanll.inventory.ui.InboundQuantityDraftTest",
+      "tests": [
+        "parsesExactMidStepAmountsDecimalsAndBounds",
+        "rejectsAmbiguousInvalidOrOutOfRangeAmounts",
+        "displayedExistingAppQuantityRoundTripsIntoTheDialog"
+      ]
+    },
+    {
+      "path": "app/src/test/java/cn/levanll/inventory/ui/InventoryEmptyPresentationTest.kt",
+      "sha": "5ee552c19e4db2f722bfb40a03900410ecfe3345",
+      "cls": "cn.levanll.inventory.ui.InventoryEmptyPresentationTest",
+      "tests": [
+        "emptyFilteredViewShowsHintNotFirstItemPrompt",
+        "unfilteredEmptyViewKeepsFirstItemPrompt",
+        "activeAndUsedUpRowsKeepTheirExistingPresentation"
+      ]
+    },
+    {
+      "path": "app/src/test/java/cn/levanll/inventory/ui/InventoryRefreshGateTest.kt",
+      "sha": "a1cf4e828c87efb70b31603dc8b6720939bf108c",
+      "cls": "cn.levanll.inventory.ui.InventoryRefreshGateTest",
+      "tests": [
+        "olderResultsCannotOverwriteTheNewFilter",
+        "returningToTheSameFilterDoesNotReviveItsEarlierRequest",
+        "staleFailuresAreSuppressedButCurrentFailureCanPublish"
+      ]
+    },
+    {
+      "path": "app/src/test/java/cn/levanll/inventory/ui/InventoryReviewFooterLayoutTest.kt",
+      "sha": "7fefc33fb63c7b792677ea580e139d9ab80f6372",
+      "cls": "cn.levanll.inventory.ui.InventoryReviewFooterLayoutTest",
+      "tests": [
+        "fitsBothMeasuredLabelsWithoutLosingGapOrSlack",
+        "exactFitAndOnePixelShortChooseDifferentLayouts",
+        "minimumButtonWidthAndAsymmetricRemainderArePreserved",
+        "malformedAndOverflowInputsFailWithoutSqueezing"
+      ]
+    },
+    {
+      "path": "app/src/test/java/cn/levanll/inventory/ui/InventoryWindowOwnershipTest.kt",
+      "sha": "16e52846652f67e4f67bebef1cab0959db76b565",
+      "cls": "cn.levanll.inventory.ui.InventoryWindowOwnershipTest",
+      "tests": [
+        "onlyExactRenderedReadyWindowCanExpandOnce",
+        "wrongScopeLoadingFailureExhaustionAndMalformedRowsCannotExpand",
+        "exactSameFilterRetainsWindowAndDifferentLiteralFilterResets",
+        "staleSameFilterAndReturningFilterCannotPublishEarlierWindow",
+        "invalidWindowDoesNotReplaceLatestValidRequest"
+      ]
+    },
+    {
+      "path": "app/src/test/java/cn/levanll/inventory/ui/InventoryWindowPresentationTest.kt",
+      "sha": "098f9d2af76adec3a5290526056989e53119ce2f",
+      "cls": "cn.levanll.inventory.ui.InventoryWindowPresentationTest",
+      "tests": [
+        "onlyProvenFullPrefixShowsMoreOrCap",
+        "staleUnownedLoadingFailureAndMalformedPrefixStayHidden",
+        "oneExactRenderedRequestCannotBeRepeatedOrRevivedByEqualFilter",
+        "inactiveScreenAndFreshTabOrModalPriorityRejectCallbacks",
+        "capAndExhaustionCannotRequestMoreEvenIfCallbackInvoked"
+      ]
+    },
+    {
+      "path": "app/src/test/java/cn/levanll/inventory/ui/ItemJournalPresentationTest.kt",
+      "sha": "6e76895f374af132c59aa0514d70db3393ce61e6",
+      "cls": "cn.levanll.inventory.ui.ItemJournalPresentationTest",
+      "tests": [
+        "exactIntegerAndRoundTripRealNeverRoundOrAttachUnits",
+        "recordedLocalTimeHasMillisOffsetAndLocaleNeutralFormat",
+        "subMinuteZoneOffsetsKeepRawEpochInsteadOfTruncatedOffset",
+        "extremeOrOutOfRangeLocalYearUsesExactRawTimestampWithoutInventingDate"
+      ]
+    },
+    {
+      "path": "app/src/test/java/cn/levanll/inventory/ui/ItemJournalUiControllerTest.kt",
+      "sha": "eb457af634745512ca75a773cf1cbe4f0f788308",
+      "cls": "cn.levanll.inventory.ui.ItemJournalUiControllerTest",
+      "tests": [
+        "exactSnapshotMembershipAndVisibleGroupOwnOnlyRenderedRow",
+        "duplicateAdmissionAndFreshPriorityRejectOldSnapshotEvenAfterSameFilterReturns",
+        "lateOldReadAndCloseCannotOwnNewItemOrRereadGeneration",
+        "delayedFailureAndHigherPriorityPreemptDoNotPublishOrReopen",
+        "unsupportedWrongIdAndReadFailureAreExplicitAndRereadIsNotAutomatic",
+        "localCancellationAndDisposedLifetimeCannotProduceReady",
+        "pausedEpochRejectsOldRenderedEntryAndLateReadAfterResumeWithSameSnapshot",
+        "synchronousLoadingObserverCannotAttachOldJobOverReplacement",
+        "synchronousClosedObserverKeepsNewJobAndAdmissionReentryCannotReviveOldOpen"
+      ]
+    },
+    {
+      "path": "app/src/test/java/cn/levanll/inventory/ui/LaunchExpiryClaimTest.kt",
+      "sha": "a749b6a6d850bbd739e2001617050067326e0c66",
+      "cls": "cn.levanll.inventory.ui.LaunchExpiryClaimTest",
+      "tests": [
+        "pendingAndUnknownEmptyCannotAdmitRestock",
+        "oneOwnerAndSuccessfulEmptyUpdatePreservesFreshState",
+        "realNonemptyDecisionBlocksUntilOriginalDismissOnlyClearsList",
+        "failureClosedAndNoRetryOrStaleOverwrite",
+        "failureNeverClearsExistingChoice"
+      ]
+    },
+    {
+      "path": "app/src/test/java/cn/levanll/inventory/ui/PhysicalCountUiControllerTest.kt",
+      "sha": "4a006b9c631238b30399f2d18cc8108534259b17",
+      "cls": "cn.levanll.inventory.ui.PhysicalCountUiControllerTest",
+      "tests": [
+        "cancelledDelayedPreviewAndOldCallbacksCannotOwnOtherItem",
+        "exactReadyInputDoubleConfirmAndCloseWhileSubmittingAreSafe",
+        "staleRefusalRequiresExplicitNewPreviewBlankInputAndNewOwner",
+        "unknownOutcomeNoRetryAndKnownSavedRefreshFailureRemainDistinct",
+        "visibleIdentityChangeAndExpiryIncreaseAreNotSilentlyApplied",
+        "directOperationCancellationWithActiveParentAndStaleOwnerIsRecoverable",
+        "disposedOwnerCannotPublishCancellationFallbackOrOpenAgain",
+        "asyncReadFailureAfterKnownCommitAndExplicitReadRetryNeverResubmit",
+        "sameTimestampCategoryAndExpiryMismatchRequiresRefreshAndReopen",
+        "delayedInventoryReadCannotAdoptNewOwnerOrStatsSelection",
+        "delayedStatsReadCannotPublishIntoNewSelectionOrWarnDetachedOwner",
+        "centsFormattingNeverConvertsThroughDouble"
+      ]
+    },
+    {
+      "path": "app/src/test/java/cn/levanll/inventory/ui/QuickStockRemovalTest.kt",
+      "sha": "257e34399c500d59ca2d6ab92fc5cf9484b6e43a",
+      "cls": "cn.levanll.inventory.ui.QuickStockRemovalTest",
+      "tests": [
+        "tenUnitStepsOfferOnlyExactlyDisplayablePartialAmounts",
+        "ordinaryAndOtherStepsNeverEnableThePreviouslyDisabledRemainder",
+        "noActionForInvalidQuantitiesOrStepsAndNoExtremeRounding"
+      ]
+    },
+    {
+      "path": "app/src/test/java/cn/levanll/inventory/ui/RecoveryReviewUiControllerTest.kt",
+      "sha": "2ee70e3970e5af0e6015cbae08d7048ca1b7ce42",
+      "cls": "cn.levanll.inventory.ui.RecoveryReviewUiControllerTest",
+      "tests": [
+        "gateRequiresStartupVersionConsentAndNoHigherPriorityUpdateOrCount",
+        "noAutomaticReadExactManualStartAndRefreshOnly",
+        "immutableDisplayedCallbackCannotReadNewlyPublishedIdleOrTerminal",
+        "preemptionInvalidatesIdleAndTerminalCallbacksAndNeverAutoStarts",
+        "lateCancelledReadCannotPublishOverNewManualCheck",
+        "freshGatePreemptsBeforeLatePublicationEvenWithoutObserver",
+        "localCancellationClearsAndOrdinaryExceptionIsGenericUnavailable",
+        "reentrantLoadingObserverCannotStartStaleJob",
+        "reentrantCancellationOnlyCancelsOldJobNotReplacement",
+        "disposedOwnerRejectsEvenDelayedCallbacksAndLateResult"
+      ]
+    },
+    {
+      "path": "app/src/test/java/cn/levanll/inventory/ui/RemovedItemReviewControllerTest.kt",
+      "sha": "056e20396337b6b536e1acdacdea112b8ae975e3",
+      "cls": "cn.levanll.inventory.ui.RemovedItemReviewControllerTest",
+      "tests": [
+        "routeAdmissionPrecedesPredicateAndNeverReusesRootAfterClose",
+        "noAutomaticReadAndOnlyDisplayedIdleOrListCanCheck",
+        "canonicalRowAndNewListDetailsIdentityRejectStaleAThenBThenA",
+        "freshPriorityAndParentRouteBlockReadAndHideOnlyExactCurrentPhase",
+        "pauseResumeSameRouteRejectsOldEpochAndLateCompletedRead",
+        "queuedBodyRechecksPriorityBeforeAnyReadAndFreshCheckWorks",
+        "cancelledBeforeQueuedBodyCannotReadRenderOrAdmitAndOwnerDisposes",
+        "synchronousLoadingObserverCannotAttachOldJobOverNewerRead",
+        "reentrantPredicateAndDetailsObserverCannotReviveOldPhase",
+        "cancelledNoncooperativeThrowCannotOverwriteNewListAndReadFailureIsExplicit",
+        "verifiedResultRejectsMalformedVisibleRowsAndDetachesMutableList"
+      ]
+    },
+    {
+      "path": "app/src/test/java/cn/levanll/inventory/ui/RemovedItemReviewPresentationTest.kt",
+      "sha": "f43a7e90169959ddb84cc70ecf25eae462b87651",
+      "cls": "cn.levanll.inventory.ui.RemovedItemReviewPresentationTest",
+      "tests": [
+        "ordinaryPreviewUsesSameBoundedSafeProjectionAndEmptyIsExact",
+        "canonicalTokensAndVisibleEscapesDistinguishWhitespaceControlsAndLiteralEscape",
+        "maximumTwoFieldsBoundTo1024SeparateChunksAndNeverDropScalars",
+        "exactSignedEpochAlwaysPresentAndUnsupportedLocalTimeNeverInvented"
+      ]
+    },
+    {
+      "path": "app/src/test/java/cn/levanll/inventory/ui/RemovedSettingsAdmissionTest.kt",
+      "sha": "414556b453cb1836ae7501af0f9cc8ddf206052d",
+      "cls": "cn.levanll.inventory.ui.RemovedSettingsAdmissionTest",
+      "tests": [
+        "oldDetailAndExactPublishedParentRequiredBeforeAndAfterVisibility",
+        "equalNewObservationDoesNotAdoptOlderTimeZoneKey",
+        "rapidRecoveryAndRemovedReplacementRejectOldChildGateWithoutIntermediateObservation"
+      ]
+    },
+    {
+      "path": "app/src/test/java/cn/levanll/inventory/ui/RestockDialogControllerTest.kt",
+      "sha": "f542259a718ab4f90405dbf9b0a8c99fd392e75b",
+      "cls": "cn.levanll.inventory.ui.RestockDialogControllerTest",
+      "tests": [
+        "priorityKeepsExistingCountDeleteAndExpiryDecisions",
+        "delayedOldReadAndCallbackCannotOwnNewDialog",
+        "refreshClearsOldRowsAndRequiresExactTerminalWithoutAutoRetry",
+        "freshPriorityRefusesOpenAndPreemptsBeforeDelayedPublication",
+        "synchronousPreemptionRejectsOldCallbacksAndDoesNotReopen",
+        "activeOperationCancellationAndExpectedFailuresAreRetryableNotEmpty",
+        "disposalCancelsReadAndDetachedScopeCannotPublishEvenAfterLateCompletion",
+        "reentrantLoadingObserverCannotAttachStaleRequestOverReplacement",
+        "reentrantClosedObserverKeepsNewOwnerJobAndCancelsOnlyOld",
+        "reentrantCancellationHandlerCanOpenNewOwnerWithoutBeingOverwritten",
+        "reentrantGateBeforeLazyAttachCancelsOnlyStaleUnstartedJob",
+        "exactLongCentsNeverRoundsOrOverflows"
+      ]
+    },
+    {
+      "path": "app/src/test/java/cn/levanll/inventory/ui/ScanSessionTest.kt",
+      "sha": "f653d314f5d3001c03013fd6235104a1b5c350b7",
+      "cls": "cn.levanll.inventory.ui.ScanSessionTest",
+      "tests": [
+        "onlyFirstFrameCanReachOpenSession",
+        "queuedOldResultDoesNotReachReopenedSession",
+        "resultDecodedAfterCloseNeverQueuesDelivery"
+      ]
+    },
+    {
+      "path": "app/src/test/java/cn/levanll/inventory/ui/StatsDetailControllerTest.kt",
+      "sha": "a72075fd8118ea0c78277582631a287331cd0e22",
+      "cls": "cn.levanll.inventory.ui.StatsDetailControllerTest",
+      "tests": [
+        "exactDisplayedItemScopeNoAutomaticReadAndNoDuplicateAdmission",
+        "validEmptyItemAndWholeMonthAreReadyNotClosedOrUnavailable",
+        "genericUnavailableAndExactSameScopeManualRetryOnly",
+        "staleCancelledReadCannotPublishAfterBackAndFreshOpen",
+        "monthSelectionResetAndStaleOverviewCannotAdoptNewMonth",
+        "lifecycleAndOwnerDetachInvalidateWithoutAutoRead",
+        "freshGateStopsLateResultEvenWithoutObserver",
+        "reentrantLoadingObserverCannotStartDetachedOldRead",
+        "reentrantResetCancelsOnlyOldJobNotReplacement",
+        "localCancellationIsNotUnavailableAndNoAutomaticRetry",
+        "overviewLoadingFailureAndAmbiguousItemIdRejectWithoutRead"
+      ]
+    },
+    {
+      "path": "app/src/test/java/cn/levanll/inventory/ui/StockStepAccessibilityTest.kt",
+      "sha": "b0804ae15cd1d152acb22ba2d5f4002b380020e2",
+      "cls": "cn.levanll.inventory.ui.StockStepAccessibilityTest",
+      "tests": [
+        "chineseActionsDisambiguateTwoLotsOfTheSameVisibleName",
+        "englishActionsDisambiguateTwoLotsOfTheSameVisibleName",
+        "blankSpecsAreOmittedAndBlankNamesHaveAnHonestFallback"
+      ]
+    },
+    {
+      "path": "app/src/test/java/cn/levanll/inventory/ui/SubgroupHeaderKeyTest.kt",
+      "sha": "aedf3c5b4f479893504cea08b078ebf36a2728c7",
+      "cls": "cn.levanll.inventory.ui.SubgroupHeaderKeyTest",
+      "tests": [
+        "underscoreInDifferentLevelsDoesNotCollide",
+        "repeatedAndUnicodeNamesProduceStableUniqueKeys"
+      ]
+    },
+    {
+      "path": "app/src/test/java/cn/levanll/inventory/ui/UnlinkedBarcodeDraftTest.kt",
+      "sha": "942a43ca56218a60f0bb866b93826fb0990a92bb",
+      "cls": "cn.levanll.inventory.ui.UnlinkedBarcodeDraftTest",
+      "tests": [
+        "choosingDifferentItemClearsOnlyDraftAssociationAndPreservesTypedContent",
+        "staleDialogFromEarlierFormCannotChangeEqualLookingNewForm",
+        "sourceMismatchOrBusyFormRefusesTransition",
+        "blockedOriginalCodeCannotBeSilentlyReattachedWithinForm",
+        "createNewFromBarcodeAttachmentKeepsTypedFieldsWithoutOldCode",
+        "createNewCannotActOnStaleEqualOrBusyAttachment",
+        "ordinaryNoCodeCreateNewRetainsExistingResetBehavior",
+        "malformedBlankStoredCodeIsNotCopiedToNewDraftOrBlockedSet",
+        "keepOldAndDismissRestoreDisplayedOriginalNameRatherThanDropConflict",
+        "staleConflictSiblingAndBusyOperationCannotResolveCurrentDialog"
+      ]
+    },
+    {
+      "path": "app/src/test/java/cn/levanll/inventory/ui/UsedUpResponsiveLayoutTest.kt",
+      "sha": "ca3658237989fe6915cb0cddf28190713715ae63",
+      "cls": "cn.levanll.inventory.ui.UsedUpResponsiveLayoutTest",
+      "tests": [
+        "thresholdsUseMeasuredInnerWidthAndActualFontScale",
+        "invalidOrExtremelyNarrowConstraintsFailToStacked"
+      ]
+    },
+    {
+      "path": "app/src/test/java/cn/levanll/inventory/ui/ActiveStockResponsiveLayoutTest.kt",
+      "sha": "4cf69465f4488d51c873b8fec3be5bd6dab5ef3c",
+      "cls": "cn.levanll.inventory.ui.ActiveStockResponsiveLayoutTest",
+      "tests": [
+        "normalRequiresBothMeasuredWidthAndFontBelowBoundary",
+        "compactIncludesWidthFloorAndExcludesLargeFontBoundary",
+        "invalidOrUnboundedMeasurementsCannotAdmitAnyControls",
+        "subTargetWidthIsUnsupportedAndExactTargetWidthCanStack",
+        "minimumHorizontalStripBudgetsAllThreeTargetsEvenForPartialMinus",
+        "representativeInnerWidthsAreNotScreenWidths"
+      ]
+    }
+  ],
+  "scope": "Source enumeration, not individual actual test receipt. Standalone exact JVM XML gate must discover every named test exactly once, zero extra/missing/failure/error/skip."
+}
