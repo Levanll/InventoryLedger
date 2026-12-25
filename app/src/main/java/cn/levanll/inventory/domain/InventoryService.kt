@@ -43,7 +43,7 @@ class InventoryService(private val db: AppDatabase) {
                 "名称不能为空",
                 en = "Name cannot be empty"
             )
-        if (input.qty <= Constants.QTY_MIN) throw AppException(
+        if (!input.qty.isFinite() || input.qty <= Constants.QTY_MIN) throw AppException(
                 ErrCode.INVALID_ARG,
                 "数量必须大于 0",
                 en = "Quantity must be greater than 0"
@@ -82,6 +82,9 @@ class InventoryService(private val db: AppDatabase) {
                 // The chosen item's live barcode, not the draft's null barcode,
                 // determines whether an unlinked draft may append to this row.
                 rejectBlockedBarcode(item.barcode)
+                requireReadableInboundUnit(item.id, item.unit, item.quantity)
+                requireKnownInboundUnit(input.unit)
+                if (item.unit != input.unit) throw inboundUnitMismatch()
                 val before = item.quantity
                 val after = round2(before + input.qty)
                 if (after > Constants.QTY_MAX) {
@@ -123,7 +126,9 @@ class InventoryService(private val db: AppDatabase) {
                 // Fail before a duplicate prompt or silent revival of a zero-stock
                 // row when that actual row owns one of the draft's declined codes.
                 rejectBlockedBarcode(dup?.barcode)
-                if (dup != null && dup.quantity > 0) {
+                requireKnownInboundUnit(input.unit)
+                if (dup != null) requireReadableInboundUnit(dup.id, dup.unit, dup.quantity)
+                if (dup != null && (dup.quantity > 0 || dup.unit != input.unit)) {
                     throw AppException(
                         ErrCode.DUPLICATE_ITEM,
                         "已存在同名同规格商品",
@@ -167,6 +172,7 @@ class InventoryService(private val db: AppDatabase) {
             // ---- 新建 ----
             // Recheck exact raw active ownership inside this write transaction,
             // including zero/negative stock. allowCreateSpec never bypasses it.
+            requireKnownInboundUnit(input.unit)
             val newBarcode = input.barcode
             if (newBarcode != null && itemDao.hasActiveExactBarcode(newBarcode)) {
                 throw AppException(

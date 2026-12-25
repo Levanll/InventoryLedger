@@ -19,7 +19,6 @@ import cn.levanll.inventory.domain.ClassifyService
 import cn.levanll.inventory.domain.Constants
 import cn.levanll.inventory.domain.DetailRow
 import cn.levanll.inventory.domain.ErrCode
-import cn.levanll.inventory.domain.InboundInput
 import cn.levanll.inventory.domain.InboundResult
 import cn.levanll.inventory.domain.InventoryService
 import cn.levanll.inventory.domain.InventorySearchWindow
@@ -148,7 +147,7 @@ data class InboundUiState(
     val saving: Boolean = false,
     val selectingSuggestion: Boolean = false,
     val lowThresholdText: String = "",
-    val dupPayload: Map<String, Any>? = null,
+    val dupPayload: InboundDuplicateDecision? = null,
     val expiryBatchConflict: Boolean = false,
     // ---- 扫码 ----
     val barcode: String? = null,
@@ -715,10 +714,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private var inboundBarcodeLookupGeneration = 0L
     private var inboundScanAdoptionGeneration = 0L
     private var inboundRenameOperation = 0L
+    private var inboundDraftRevision = 0L
+
+    private fun publishInbound(next: InboundUiState) {
+        val publication = prepareInboundDraftPublication(_inbound.value, next, inboundDraftRevision)
+        inboundDraftRevision = publication.revision
+        _inbound.value = publication.state
+    }
 
     fun openInbound(presetItemId: Long? = null) {
         val generation = ++inboundFormGeneration
-        _inbound.value = InboundUiState(initializing = true)
+        publishInbound(InboundUiState(initializing = true))
         viewModelScope.launch {
             try {
                 val defaults = withContext(Dispatchers.IO) { loadFormDefaults() }
@@ -733,7 +739,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     val item = withContext(Dispatchers.IO) { inv.getItem(presetItemId) }
                     if (generation != inboundFormGeneration) return@launch
                     if (item == null) {
-                        _inbound.value = InboundUiState(openError = InboundOpenError.PRESET_UNAVAILABLE)
+                        publishInbound(InboundUiState(openError = InboundOpenError.PRESET_UNAVAILABLE))
                         return@launch
                     }
                     val path = item.categoryId?.let {
@@ -755,12 +761,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         shelfLifeDays = item.shelfLifeDays
                     )
                 }
-                if (generation == inboundFormGeneration) _inbound.value = ready
+                if (generation == inboundFormGeneration) publishInbound(ready)
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (_: Exception) {
                 if (generation == inboundFormGeneration) {
-                    _inbound.value = InboundUiState(openError = InboundOpenError.READ_FAILED)
+                    publishInbound(InboundUiState(openError = InboundOpenError.READ_FAILED))
                 }
             }
         }
@@ -777,11 +783,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val s = _inbound.value
         if (s.initializing || s.openError != null || s.saving || s.nameConflict != null) return
         inboundNameLookupGeneration++
-        _inbound.value = s.copy(showScanner = true, suggests = emptyList(), selectingSuggestion = false)
+        publishInbound(s.copy(showScanner = true, suggests = emptyList(), selectingSuggestion = false))
     }
 
     fun closeScanner() {
-        _inbound.value = _inbound.value.copy(showScanner = false)
+        publishInbound(_inbound.value.copy(showScanner = false))
     }
 
     /**
@@ -804,10 +810,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 inboundBarcodeLookupGeneration++
                 inboundNameLookupGeneration++
                 inboundScanAdoptionGeneration++
-                _inbound.value = scanState.copy(
+                publishInbound(scanState.copy(
                     showScanner = false, lookingUp = false, scanSuggestion = null,
                     suggests = emptyList(), selectingSuggestion = false
-                )
+                ))
                 _toast.value = blockedBarcodeMessage()
                 return
             }
@@ -826,20 +832,20 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
         viewModelScope.launch {
             if (!ownsRequest()) return@launch
-            _inbound.value = _inbound.value.copy(
+            publishInbound(_inbound.value.copy(
                 showScanner = false,
                 barcode = trimmed,
                 suggests = emptyList(),
                 selectingSuggestion = false,
                 scanSuggestion = null,
                 lookingUp = true
-            )
+            ))
 
             val info = withContext(Dispatchers.IO) { barcodeLookup.lookup(trimmed) }
             if (!ownsLookup()) return@launch
 
             if (info == null) {
-                _inbound.value = _inbound.value.copy(lookingUp = false)
+                publishInbound(_inbound.value.copy(lookingUp = false))
                 _toast.value = I18n.s(
                     "未查到该条码的商品信息，请手动填写",
                     "No product found for this barcode, please fill in manually"
@@ -857,7 +863,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
                 val item = withContext(Dispatchers.IO) { inv.getByBarcode(trimmed) }
                 if (!ownsLookup()) return@launch
-                _inbound.value = _inbound.value.copy(
+                publishInbound(_inbound.value.copy(
                     lookingUp = false,
                     existingItemId = item?.id,
                     name = info.name,
@@ -871,7 +877,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     expiryEnabled = item?.expiryEnabled ?: false,
                     productionDate = item?.productionDate,
                     shelfLifeDays = item?.shelfLifeDays
-                )
+                ))
                 _toast.value = if (item != null) {
                     I18n.s(
                         "识别到已有商品「${info.name}」，将追加数量",
@@ -884,10 +890,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }
 
             // 联网结果：作为建议展示
-            _inbound.value = _inbound.value.copy(
+            publishInbound(_inbound.value.copy(
                 lookingUp = false,
                 scanSuggestion = info
-            )
+            ))
         }
     }
 
@@ -902,7 +908,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val adoptionGeneration = ++inboundScanAdoptionGeneration
         val nameGeneration = ++inboundNameLookupGeneration
         val categoryGeneration = inboundManualCategoryGeneration
-        _inbound.value = _inbound.value.copy(suggests = emptyList(), selectingSuggestion = false)
+        publishInbound(_inbound.value.copy(suggests = emptyList(), selectingSuggestion = false))
         viewModelScope.launch {
             val r = withContext(Dispatchers.IO) { cls.classify(info.name) }
             val current = _inbound.value
@@ -921,7 +927,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val finalName = if (info.brand != null) "${info.brand} ${info.name}" else info.name
 
             inboundNameLookupGeneration++
-            _inbound.value = current.copy(
+            publishInbound(current.copy(
                 name = finalName,
                 suggests = emptyList(),
                 selectingSuggestion = false,
@@ -931,7 +937,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 needConfirm = r.needConfirm,
                 scanSuggestion = null,
                 existingItemId = null
-            )
+            ))
 
             // 采用即记住，下次扫同一商品直接命中本地库
             if (barcode != null) {
@@ -950,7 +956,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun dismissScanSuggestion() {
-        _inbound.value = _inbound.value.copy(scanSuggestion = null)
+        publishInbound(_inbound.value.copy(scanSuggestion = null))
     }
 
     /**
@@ -966,12 +972,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val formGeneration = inboundFormGeneration
         val lookupGeneration = ++inboundNameLookupGeneration
         val categoryGeneration = inboundManualCategoryGeneration
-        _inbound.value = cur.copy(name = v, suggests = emptyList(), selectingSuggestion = false)
+        publishInbound(cur.copy(name = v, suggests = emptyList(), selectingSuggestion = false))
 
         if (v.trim().isEmpty()) {
-            _inbound.value = _inbound.value.copy(
+            publishInbound(_inbound.value.copy(
                 suggests = emptyList(), categoryId = null, categoryPath = "", needConfirm = false
-            )
+            ))
             return
         }
 
@@ -979,14 +985,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val bc = cur.barcode
         val existingId = cur.existingItemId
         if (bc != null && existingId != null && v.trim() != cur.name.trim()) {
-            _inbound.value = _inbound.value.copy(
+            publishInbound(_inbound.value.copy(
                 nameConflict = BarcodeConflictState(
                     barcode = bc,
                     oldName = cur.name,
                     newName = v.trim(),
                     oldItemId = existingId
                 )
-            )
+            ))
             return
         }
 
@@ -1001,12 +1007,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 current.saving || current.showScanner || current.lookingUp
             ) return@launch
             val useAutoCategory = categoryGeneration == inboundManualCategoryGeneration
-            _inbound.value = current.copy(
+            publishInbound(current.copy(
                 suggests = sug.filterNot { blocksConflictBarcode(current, it.barcode) },
                 categoryId = if (useAutoCategory) r.categoryId ?: current.categoryId else current.categoryId,
                 categoryPath = if (useAutoCategory) r.categoryPath ?: current.categoryPath else current.categoryPath,
                 needConfirm = if (useAutoCategory) r.needConfirm else current.needConfirm
-            )
+            ))
         }
     }
 
@@ -1016,7 +1022,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         inboundNameLookupGeneration++
         inboundBarcodeLookupGeneration++
         inboundScanAdoptionGeneration++
-        _inbound.value = next
+        publishInbound(next)
     }
 
     /** Explicit old-item rename; a later form never inherits this operation's result. */
@@ -1028,12 +1034,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         inboundNameLookupGeneration++
         inboundBarcodeLookupGeneration++
         inboundScanAdoptionGeneration++
-        _inbound.value = current.copy(saving = true)
+        publishInbound(current.copy(saving = true))
 
         fun ownsOperation() = operation == inboundRenameOperation && formGeneration == inboundFormGeneration
         fun requireReopen() {
             if (ownsOperation()) {
-                _inbound.value = _inbound.value.copy(saving = false, openError = InboundOpenError.BARCODE_REOPEN_REQUIRED)
+                publishInbound(_inbound.value.copy(saving = false, openError = InboundOpenError.BARCODE_REOPEN_REQUIRED))
             }
         }
 
@@ -1051,7 +1057,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 if (ownsOperation()) {
                     val live = _inbound.value
                     if (live.saving && ownsBarcodeConflict(live, expected, allowSaving = true)) {
-                        _inbound.value = live.copy(name = expected.newName, nameConflict = null, saving = false)
+                        publishInbound(live.copy(name = expected.newName, nameConflict = null, saving = false))
                     } else requireReopen()
                 }
                 // Explicitly authorized rename may commit after leaving the
@@ -1083,7 +1089,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         inboundNameLookupGeneration++
         inboundBarcodeLookupGeneration++
         inboundScanAdoptionGeneration++
-        _inbound.value = next
+        publishInbound(next)
         _toast.value = I18n.s(
             "此草稿不使用原条码；旧物品条码保留。",
             "This draft does not use the original barcode. The old item keeps its barcode."
@@ -1105,35 +1111,35 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         inboundNameLookupGeneration++
         inboundBarcodeLookupGeneration++
         inboundScanAdoptionGeneration++
-        _inbound.value = next
+        publishInbound(next)
         _toast.value = if (!displayed.barcode.isNullOrBlank()) I18n.s(
             "此草稿不使用原条码；旧物品条码保留。",
             "This draft does not use the original barcode. The old item keeps its barcode."
         ) else I18n.s("已切换为新建商品", "Switched to creating a new item")
     }
 
-    fun inboundSpecChanged(v: String) { _inbound.value = _inbound.value.copy(spec = v) }
+    fun inboundSpecChanged(v: String) { publishInbound(_inbound.value.copy(spec = v)) }
 
     fun inboundUnitChanged(u: String) {
-        _inbound.value = _inbound.value.copy(unit = u)
+        publishInbound(_inbound.value.copy(unit = u))
         viewModelScope.launch {
             withContext(Dispatchers.IO) { inv.saveLastUnit(u) }
         }
     }
 
-    fun inboundQtyChanged(q: Double) { _inbound.value = _inbound.value.copy(qty = q) }
-    fun inboundThresholdChanged(text: String) { _inbound.value = _inbound.value.copy(lowThresholdText = text) }
+    fun inboundQtyChanged(q: Double) { publishInbound(_inbound.value.copy(qty = q)) }
+    fun inboundThresholdChanged(text: String) { publishInbound(_inbound.value.copy(lowThresholdText = text)) }
 
     fun inboundPickCategory(id: Long) {
         val current = _inbound.value
         val category = current.allCats.firstOrNull { it.id == id } ?: return
         inboundManualCategoryGeneration++
-        _inbound.value = current.copy(
+        publishInbound(current.copy(
             categoryId = category.id,
             categoryPath = category.pathName,
             needConfirm = false,
             selectingSuggestion = false
-        )
+        ))
         viewModelScope.launch {
             withContext(Dispatchers.IO) { cls.rememberCategory(category.id) }
         }
@@ -1151,7 +1157,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val formGeneration = inboundFormGeneration
         val lookupGeneration = ++inboundNameLookupGeneration
         val categoryGeneration = inboundManualCategoryGeneration
-        _inbound.value = before.copy(suggests = emptyList(), selectingSuggestion = true)
+        publishInbound(before.copy(suggests = emptyList(), selectingSuggestion = true))
 
         fun ownsSelection() = formGeneration == inboundFormGeneration &&
             lookupGeneration == inboundNameLookupGeneration &&
@@ -1181,7 +1187,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     _toast.value = blockedBarcodeMessage()
                     return@launch
                 }
-                _inbound.value = current.copy(
+                publishInbound(current.copy(
                     existingItemId = s.id,
                     name = s.name,
                     spec = s.spec,
@@ -1196,10 +1202,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     productionDate = s.productionDate,
                     shelfLifeDays = s.shelfLifeDays,
                     selectingSuggestion = false
-                )
+                ))
             } finally {
                 if (ownsSelection() && _inbound.value.selectingSuggestion) {
-                    _inbound.value = _inbound.value.copy(selectingSuggestion = false)
+                    publishInbound(_inbound.value.copy(selectingSuggestion = false))
                 }
             }
         }
@@ -1208,7 +1214,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     // ---- 保质期表单 ----
 
     fun setExpiryEnabled(on: Boolean) {
-        _inbound.value = if (on) {
+        publishInbound(if (on) {
             // 打开时给个合理默认：今天生产、保质期 30 天
             _inbound.value.copy(
                 expiryEnabled = true,
@@ -1223,41 +1229,82 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 productionDate = null,
                 shelfLifeDays = null
             )
-        }
+        })
     }
 
     fun setProductionDate(ms: Long) {
-        _inbound.value = _inbound.value.copy(productionDate = startOfDay(ms))
+        publishInbound(_inbound.value.copy(productionDate = startOfDay(ms)))
     }
 
     fun setShelfLifeDays(days: Int?) {
-        _inbound.value = _inbound.value.copy(shelfLifeDays = days)
+        publishInbound(_inbound.value.copy(shelfLifeDays = days))
     }
 
+    private var inboundSubmitGeneration = 0L
+
     internal fun inboundSave(allowCreateSpec: Boolean, onSaved: (InboundSaveCompletion) -> Unit) {
-        val s = _inbound.value
+        // A separate-item submission is admitted only by the exact duplicate decision.
+        if (allowCreateSpec) return
+        val current = _inbound.value
+        submitInbound(current, null, onSaved)
+    }
+
+    private fun submitInbound(
+        current: InboundUiState, duplicate: InboundDuplicateSubmission?,
+        onSaved: (InboundSaveCompletion) -> Unit
+    ) {
+        val duplicateResolution = duplicate != null
+        val s = duplicate?.reservedDraft ?: current
+        if (_inbound.value !== current || (!duplicateResolution && current.dupPayload != null)) return
         if (s.initializing || s.openError != null) return
-        if (s.name.trim().isEmpty() || s.qty <= 0 || s.saving || s.selectingSuggestion ||
-            s.nameConflict != null) return
+        if (s.name.trim().isEmpty() || !s.qty.isFinite() || s.qty <= 0 || s.saving || s.selectingSuggestion ||
+            s.nameConflict != null || s.expiryBatchConflict) return
         if (s.blockedConflictBarcodes.isNotEmpty() && (s.lookingUp || s.showScanner)) return
         if (blocksConflictBarcode(s, s.barcode)) {
             _toast.value = blockedBarcodeMessage()
             return
         }
-        val threshold = if (s.existingItemId != null) 0.0
-            else parseLowThresholdDraft(s.lowThresholdText) ?: return
+        val submittedInput = prepareInboundServiceInput(s, duplicate) ?: return
         val formGeneration = inboundFormGeneration
         val submittedName = s.name.trim()
+        val submittedDraft = s.duplicateDraftKey()
+        val submitGeneration = ++inboundSubmitGeneration
+        val submittedRevision = prepareInboundDraftPublication(current, s.copy(saving = true), inboundDraftRevision).revision
+        fun ownsAttempt() = formGeneration == inboundFormGeneration && submitGeneration == inboundSubmitGeneration
+        fun ownsSubmittedDraft() = ownsAttempt() && inboundDraftRevision == submittedRevision &&
+            _inbound.value.duplicateDraftKey() == submittedDraft
+        fun ownsPreparedDispatch() = ownsDuplicateDispatch(
+            _inbound.value, submittedDraft, inboundFormGeneration, formGeneration,
+            inboundDraftRevision, submittedRevision, inboundSubmitGeneration, submitGeneration
+        )
+        fun clearOwnSaving() {
+            if (ownsAttempt() && _inbound.value.saving) publishInbound(_inbound.value.copy(saving = false))
+        }
         // A confirmed Save owns this snapshot; earlier name work must not target the form later.
         inboundNameLookupGeneration++
-        _inbound.value = s.copy(saving = true)
+        // Consume the exact duplicate receipt and reserve Save on the original manual draft.
+        // The accepted append target lives only in submittedInput, never in the UI reservation.
+        publishInbound(s.copy(saving = true))
+        if (duplicateResolution && !ownsPreparedDispatch()) {
+            clearOwnSaving()
+            return
+        }
 
         viewModelScope.launch {
+            // A queued dispatcher may enter after the synchronous publication.
+            if (duplicateResolution && !ownsPreparedDispatch()) {
+                clearOwnSaving()
+                return@launch
+            }
             fun reportDetachedFailure(code: String?) {
                 val message = when (code) {
                     ErrCode.DUPLICATE_ITEM -> I18n.s(
                         "未入库「$submittedName」：已有同名同规格商品。",
                         "$submittedName was not added: an item with the same name and spec already exists."
+                    )
+                    ErrCode.INBOUND_UNIT_MISMATCH, ErrCode.INBOUND_UNIT_UNVERIFIED -> I18n.s(
+                        "未入库「$submittedName」：单位或数量无法匹配，请核对库存。",
+                        "$submittedName was not added: the unit or quantity could not be matched. Check inventory."
                     )
                     ErrCode.EXPIRY_BATCH_CONFLICT -> I18n.s(
                         "未入库「$submittedName」：已有库存与本次保质期设置不一致。",
@@ -1279,21 +1326,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 onSaved(InboundSaveCompletion.DetachedFailure(message))
             }
 
+            // Main admission boundary: once entered, the immutable submission remains the
+            // accepted action. IO never reads or retargets the live form.
             val result = try {
                 withContext(Dispatchers.IO) {
-                    val res = inv.inbound(
-                        InboundInput(
-                            name = s.name, spec = s.spec, unit = s.unit, qty = s.qty,
-                            categoryId = s.categoryId, lowThreshold = threshold,
-                            existingItemId = s.existingItemId,
-                            allowCreateSpec = allowCreateSpec,
-                            barcode = s.barcode,
-                            expiryEnabled = s.expiryEnabled,
-                            productionDate = s.productionDate,
-                            shelfLifeDays = s.shelfLifeDays,
-                            blockedConflictBarcodes = s.blockedConflictBarcodes.toSet()
-                        )
-                    )
+                    val res = inv.inbound(submittedInput)
                     if (s.categoryId != null) cls.learn(s.name, s.categoryId)
                     // 只要带条码保存，就记住「条码 → 商品信息」。
                     // 这样即使用户纯手填，下次扫同一商品也能自动带出。
@@ -1313,21 +1350,29 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: AppException) {
-                if (formGeneration == inboundFormGeneration) {
+                val requiresCurrentDraft = duplicateResolution || e.code == ErrCode.DUPLICATE_ITEM ||
+                    e.code == ErrCode.INBOUND_UNIT_MISMATCH || e.code == ErrCode.INBOUND_UNIT_UNVERIFIED
+                if (ownsAttempt() && (!requiresCurrentDraft || ownsSubmittedDraft())) {
                     when (e.code) {
                         ErrCode.EXPIRY_BATCH_CONFLICT -> {
-                            _inbound.value = _inbound.value.copy(expiryBatchConflict = true)
+                            publishInbound(_inbound.value.copy(expiryBatchConflict = true))
                         }
                         ErrCode.DUPLICATE_ITEM -> {
-                            _inbound.value = _inbound.value.copy(dupPayload = e.payload)
+                            val decision = duplicateDecision(formGeneration, submittedRevision, submittedDraft, e.payload)
+                            if (decision != null && ownsSubmittedDraft() && _inbound.value.dupPayload == null) {
+                                publishInbound(_inbound.value.copy(dupPayload = decision))
+                            } else {
+                                // A changed/replaced draft must never inherit this earlier decision.
+                                reportDetachedFailure(ErrCode.DUPLICATE_ITEM)
+                            }
                         }
                         ErrCode.UNLINKED_DRAFT_CONFLICT -> {
-                            // A duplicate-dialog append may have set an existing ID.
                             // Keep the typed draft editable, without its declined barcode.
+                            // An admitted duplicate target was never attached to this draft.
                             val current = _inbound.value
-                            _inbound.value = current.copy(existingItemId = null,
+                            publishInbound(current.copy(existingItemId = null,
                                 barcode = current.barcode?.takeUnless { blocksConflictBarcode(current, it) },
-                                dupPayload = null)
+                                dupPayload = null))
                             _toast.value = e.message
                         }
                         else -> _toast.value = e.message
@@ -1337,7 +1382,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 return@launch
             } catch (_: Exception) {
-                if (formGeneration == inboundFormGeneration) {
+                if (ownsAttempt() && (!duplicateResolution || ownsSubmittedDraft())) {
                     _toast.value = I18n.s(
                         "无法确认是否已入库，请先查看库存再重试。",
                         "Could not confirm stock was added. Check inventory before retrying."
@@ -1347,41 +1392,39 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 return@launch
             } finally {
-                if (formGeneration == inboundFormGeneration) {
-                    _inbound.value = _inbound.value.copy(saving = false)
-                }
+                clearOwnSaving()
             }
 
             refreshInventory()
             refreshStatsIfCurrentMonth()
-            onSaved(InboundSaveCompletion.Saved(result, submittedName, formGeneration == inboundFormGeneration))
+            onSaved(InboundSaveCompletion.Saved(result, submittedName,
+                ownsAttempt() && (!duplicateResolution || ownsSubmittedDraft())))
         }
     }
 
-    internal fun inboundChooseAppend(onSaved: (InboundSaveCompletion) -> Unit) {
-        if (_inbound.value.selectingSuggestion) return
-        val payload = _inbound.value.dupPayload
-        val id = (payload?.get("existingId") as? Long)
-            ?: (payload?.get("existingId") as? Number)?.toLong()
-            ?: _inbound.value.suggests.firstOrNull()?.id
-        _inbound.value = _inbound.value.copy(dupPayload = null)
-        if (id == null) {
-            _toast.value = I18n.s("找不到原商品，请另建规格", "Original item not found, please create a separate spec")
-            return
-        }
-        _inbound.value = _inbound.value.copy(existingItemId = id)
-        inboundSave(false, onSaved)
+    internal fun inboundResolveDuplicate(
+        displayed: InboundDuplicateDecision, choice: InboundDuplicateChoice,
+        onSaved: (InboundSaveCompletion) -> Unit
+    ) {
+        val current = _inbound.value
+        val prepared = prepareDuplicateSubmission(current, inboundFormGeneration, inboundDraftRevision, displayed, choice) ?: return
+        submitInbound(current, prepared, onSaved)
     }
 
-    fun inboundDismissDup() { _inbound.value = _inbound.value.copy(dupPayload = null) }
+    internal fun inboundDismissDup(displayed: InboundDuplicateDecision) {
+        val current = _inbound.value
+        if (ownsDuplicateDecision(current, inboundFormGeneration, inboundDraftRevision, displayed)) {
+            publishInbound(current.copy(dupPayload = null))
+        }
+    }
 
     fun inboundDismissExpiryBatchConflict() {
-        _inbound.value = _inbound.value.copy(expiryBatchConflict = false)
+        publishInbound(_inbound.value.copy(expiryBatchConflict = false))
     }
 
     fun resetInbound() {
         inboundFormGeneration++
-        _inbound.value = InboundUiState()
+        publishInbound(InboundUiState())
     }
 
     // ==========================================================
@@ -1682,7 +1725,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun refreshInboundCategories() {
         viewModelScope.launch {
             val cats = withContext(Dispatchers.IO) { catSvc.listForPick() }
-            _inbound.value = _inbound.value.copy(allCats = cats)
+            publishInbound(_inbound.value.copy(allCats = cats))
         }
     }
 
