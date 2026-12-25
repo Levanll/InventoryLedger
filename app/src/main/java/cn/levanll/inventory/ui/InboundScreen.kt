@@ -159,7 +159,8 @@ internal fun InboundScreen(
                 )
                 val valid = s.name.trim().isNotEmpty() && s.qty > 0 && !s.saving && !s.selectingSuggestion &&
                     thresholdValid && !productionDateMissing && !shelfLifeInvalid &&
-                    s.nameConflict == null && (s.blockedConflictBarcodes.isEmpty() || !s.lookingUp)
+                    s.nameConflict == null && s.dupPayload == null && !s.expiryBatchConflict &&
+                    (s.blockedConflictBarcodes.isEmpty() || !s.lookingUp)
                 Box(
                     modifier = Modifier
                         .height(48.dp)
@@ -1019,35 +1020,50 @@ internal fun InboundScreen(
 
         // ---- 同名同规格冲突 ----
         val dup = s.dupPayload
-        if (dup != null) {
-            val existingQty = (dup["existingQty"] as? Double)
-                ?: (dup["existingQty"] as? Number)?.toDouble() ?: 0.0
-            val dupUnit = (dup["unit"] as? String) ?: s.unit
+        if (dup != null && s.nameConflict == null && !s.expiryBatchConflict && !s.showScanner && !s.lookingUp) {
+            val validDecision = canResolveDuplicate(s, dup.generation, dup.revision, dup)
+            val stockAmount = "${inboundDuplicateQuantityLabel(dup.existingQty)} ${UnitNames.of(dup.stockUnit)}"
+            val draftAmount = "${inboundDuplicateQuantityLabel(dup.submitted.qty)} ${UnitNames.of(dup.submitted.unit)}"
             AlertDialog(
-                onDismissRequest = { vm.inboundDismissDup() },
+                onDismissRequest = { vm.inboundDismissDup(dup) },
                 title = { Text(I18n.s("已存在同规格商品", "An item with the same spec exists"), fontSize = 16.sp) },
                 text = {
-                        Text(
-                            I18n.s(
-                                "${s.name.trim()} 当前有 ${fmtQty(existingQty)} $dupUnit",
-                                "${s.name.trim()} currently has ${fmtQty(existingQty)} $dupUnit"
-                            )
-                        )
-                    },
-                confirmButton = {
-                    TextButton(onClick = {
-                        vm.inboundChooseAppend(onSaved)
-                    }) { Text(I18n.s("追加数量", "Add quantity")) }
+                    Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(I18n.s("当前库存：$stockAmount", "Current stock: $stockAmount"))
+                        Text(I18n.s("本次填写：$draftAmount", "Your entry: $draftAmount"))
+                        if (!dup.canAppend) Text(I18n.s(
+                            "单位不同，未入库。不会自动换算；请返回修改单位并重新核对数量，或另建规格。",
+                            "The units differ. Nothing was added. No automatic conversion is made. Return to edit the unit and check the quantity again, or create a separate spec."
+                        ))
+                    }
                 },
-                dismissButton = {
-                    TextButton(onClick = {
-                        vm.inboundDismissDup()
-                        vm.inboundSave(true, onSaved)
-                    }) { Text(I18n.s("另建规格", "Create separate spec")) }
+                confirmButton = {
+                    Column(Modifier.fillMaxWidth()) {
+                        TextButton(
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("inbound.duplicate.append"),
+                            enabled = validDecision && dup.canAppend,
+                            onClick = { vm.inboundResolveDuplicate(dup, InboundDuplicateChoice.APPEND, onSaved) }
+                        ) { Text(I18n.s("追加数量", "Add quantity")) }
+                        TextButton(
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("inbound.duplicate.separate"),
+                            enabled = validDecision,
+                            onClick = { vm.inboundResolveDuplicate(dup, InboundDuplicateChoice.SEPARATE, onSaved) }
+                        ) { Text(I18n.s("另建规格", "Create separate spec")) }
+                        TextButton(
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("inbound.duplicate.edit"),
+                            onClick = { vm.inboundDismissDup(dup) }
+                        ) { Text(I18n.s("返回修改", "Return to edit")) }
+                    }
                 }
             )
         }
     }
+}
+
+private fun inboundDuplicateQuantityLabel(qty: Double): String {
+    if (qty < -Constants.QTY_MAX || qty > Constants.QTY_MAX) return qty.toString()
+    val ordinary = fmtQty(qty)
+    return if (ordinary.toDoubleOrNull() == qty) ordinary else qty.toString()
 }
 
 private fun fmtDate(ms: Long): String =

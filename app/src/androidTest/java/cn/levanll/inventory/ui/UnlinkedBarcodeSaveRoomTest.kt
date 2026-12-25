@@ -193,7 +193,7 @@ class UnlinkedBarcodeSaveRoomTest {
                     val old = seed(db)
                     val service = InventoryService(db)
                     val ordinary = db.withTransaction {
-                        db.itemDao().insert(ItemEntity(name = newName, spec = "new spec",
+                        db.itemDao().insert(ItemEntity(name = newName, spec = "new spec", unit = "克",
                             barcode = "QA-OTHER", quantity = 1.0, createdAt = time, updatedAt = time))
                     }
                     val s = input(draft(old))

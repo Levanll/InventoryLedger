@@ -7,6 +7,8 @@ class UnlinkedBarcodeDraftTest {
     private fun conflict(barcode: String = "QA-OLD") =
         BarcodeConflictState(barcode, "Synthetic old name", "Synthetic new name", 101L)
 
+    private fun testDuplicate() = InboundDuplicateDecision(1L, 1L, InboundUiState(), 99L, 1.0, "件")
+
     private fun state(c: BarcodeConflictState) = InboundUiState(
         name = "  ${c.newName}  ",
         spec = "Synthetic typed spec",
@@ -22,7 +24,7 @@ class UnlinkedBarcodeDraftTest {
         productionDate = 1760000000000L,
         shelfLifeDays = 42,
         nameConflict = c,
-        dupPayload = mapOf("existingId" to 99L),
+        dupPayload = testDuplicate(),
         expiryBatchConflict = true
     )
 
@@ -126,7 +128,7 @@ class UnlinkedBarcodeDraftTest {
             original.copy(initializing = true), original.copy(openError = InboundOpenError.READ_FAILED),
             original.copy(saving = true), original.copy(lookingUp = true),
             original.copy(showScanner = true), original.copy(selectingSuggestion = true),
-            original.copy(nameConflict = conflict()), original.copy(dupPayload = emptyMap()),
+            original.copy(nameConflict = conflict()), original.copy(dupPayload = testDuplicate()),
             original.copy(expiryBatchConflict = true)
         )) {
             assertFalse(canExitAppendMode(busy))
