@@ -1,0 +1,965 @@
+name: Inventory Next hierarchy picker Stage B2b-2 actual UI stale runtime (branch only)
+
+on:
+  push:
+    branches: [qa/inventory-next-category-hierarchy-stage-b2b2-20261225-ui-runtime-r1-stale]
+
+permissions:
+  contents: read
+
+jobs:
+  next-category-hierarchy-stage-b2b2-ui-runtime:
+    if: github.repository == 'Levanll/InventoryLedger'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    steps:
+      - name: Check out exact Next-only QA commit
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+          path: next
+      - name: Set up Java 17
+        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Set up Gradle 8.9
+        uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a
+        with:
+          gradle-version: '8.9'
+          cache-disabled: true
+      - name: Verify exact compile-proven parent and runtime-only additions
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "${GITHUB_RUN_ATTEMPT:?missing attempt}" == 1 ]] || { echo FIRST_ATTEMPT_ONLY; exit 1; }
+          [[ "$(git -C next rev-parse HEAD)" == "$GITHUB_SHA" ]]
+          [[ "$(git -C next rev-list --parents -n1 HEAD)" == "$GITHUB_SHA e9d15a8b416698864316088b2631085c044e552a" ]]
+          [[ "$(git -C next rev-parse 'HEAD^1^{tree}')" == 4ce2d8d60ef103f193c22c08a2d683e6b672dccb ]]
+          [[ "$(git -C next diff --name-status HEAD^1 HEAD)" == "$(printf 'A\t.github/qa/hierarchy_picker_instrumentation.py\nA\t.github/qa/test_hierarchy_picker_instrumentation.py\nA\t.github/workflows/hosted-inventory-next-category-hierarchy-stage-b2b2-ui-runtime-stale.yml')" ]]
+          [[ -z "$(git -C next status --porcelain --untracked-files=all)" ]]
+          [[ ! -e next/keystore/keystore.properties && ! -L next/keystore/keystore.properties ]]
+          [[ "$(git -C next hash-object app/build.gradle.kts)" == 713d5543e8ea5c02ffe9a7b42d4a67b2ff07ff13 ]]
+          [[ "$(git -C next hash-object app/src/androidTest/java/cn/levanll/inventory/domain/BarcodeOwnerReaderRoomTest.kt)" == bf985136344ccc11e71e7895bbc7db6272c5f53b ]]
+          [[ "$(git -C next hash-object app/src/androidTest/java/cn/levanll/inventory/HierarchyPickerActivityTest.kt)" == c9ed850f725665500393cfad33fd40ca95a52f44 ]]
+          [[ "$(git -C next hash-object app/src/androidTest/java/cn/levanll/inventory/domain/RestoreUsedUpRoomTest.kt)" == d9a7b0a850680346cc16b08dfa80afd981029faf ]]
+          [[ "$(git -C next hash-object app/src/main/AndroidManifest.xml)" == 798738e863ae29cea4c19b75586a50e18aaf6718 ]]
+          [[ "$(git -C next hash-object app/src/main/java/cn/levanll/inventory/data/dao/BarcodeDao.kt)" == a519bf9753920c580af694892d89049e9387aebf ]]
+          [[ "$(git -C next hash-object app/src/main/java/cn/levanll/inventory/data/dao/CategoryDao.kt)" == fb2008bc8453746689867cf8a20e253a57323954 ]]
+          [[ "$(git -C next hash-object app/src/main/java/cn/levanll/inventory/data/dao/ItemDao.kt)" == f2e20bcc45c47da10ed534b0151fec99164cf82b ]]
+          [[ "$(git -C next hash-object app/src/main/java/cn/levanll/inventory/data/db/AppDatabase.kt)" == d032e4dbb91fc04bb75f0bdb8c69abfd25149f6a ]]
+          [[ "$(git -C next hash-object app/src/main/java/cn/levanll/inventory/data/entity/Entities.kt)" == 9e6828d7cfc2fd1df017ff0ecaa18de373f9fe6c ]]
+          [[ "$(git -C next hash-object app/src/main/java/cn/levanll/inventory/domain/InventoryService.kt)" == e4aaf59701ef01d995119abbf92297dec2c3ef4a ]]
+          [[ "$(git -C next hash-object app/src/main/java/cn/levanll/inventory/domain/Models.kt)" == 328a0bb3bae55ae38d89aff8e8b09d4bdeea42cf ]]
+          [[ "$(git -C next hash-object app/src/main/java/cn/levanll/inventory/domain/recovery/RecoveryCapture.kt)" == 6b7e014b2b7aa85588d875b4067ea39dcfc0699c ]]
+          [[ "$(git -C next hash-object app/src/main/java/cn/levanll/inventory/domain/recovery/RecoverySnapshotDecoderV1.kt)" == 4b95bbd35d9c27d70fec8f18946be54e92f13b69 ]]
+          [[ "$(git -C next hash-object app/src/main/java/cn/levanll/inventory/domain/recovery/RecoverySnapshotV1.kt)" == f7f86cb6d8b634b28f913c40d76f214867468175 ]]
+          [[ "$(git -C next hash-object app/src/main/java/cn/levanll/inventory/domain/recovery/RecoveryWire.kt)" == 8f1290fb09961066e8c42174ecd04b26ba4c95f0 ]]
+          [[ "$(git -C next hash-object app/src/main/java/cn/levanll/inventory/domain/StockSearchLiteral.kt)" == df4884c35dfb0ac836d722258b4a5129a4843d7e ]]
+          [[ "$(git -C next hash-object app/src/main/java/cn/levanll/inventory/ui/InventoryEmptyPresentation.kt)" == bc0c9524b6eb336756c4084b58ec427a33a57985 ]]
+          [[ "$(git -C next hash-object app/src/main/java/cn/levanll/inventory/ui/InventoryRefreshGate.kt)" == e89e7f6768d2d15b67236027c93f611d7e320db1 ]]
+          [[ "$(git -C next hash-object app/src/main/java/cn/levanll/inventory/ui/InventoryScreen.kt)" == d713b765a768b6003e82e9d9f3086cf43586f00c ]]
+          [[ "$(git -C next hash-object app/src/main/java/cn/levanll/inventory/ui/MainScreen.kt)" == 556168a8775d5a5b5c24d198c319dec85f565f6f ]]
+          [[ "$(git -C next hash-object app/src/main/java/cn/levanll/inventory/ui/MainViewModel.kt)" == 40b9abeb4d651f824d4d0d0102e594c02f25da05 ]]
+          [[ "$(git -C next hash-object app/src/main/java/cn/levanll/inventory/ui/StatsDetailController.kt)" == a0396ea3298319cfd00654caa41ce77e30b4544c ]]
+          [[ "$(git -C next hash-object app/src/main/java/cn/levanll/inventory/ui/StatsScreen.kt)" == 02395aea969355985b8e5b53a29fa250bc5c46fa ]]
+          [[ "$(git -C next hash-object app/src/test/java/cn/levanll/inventory/domain/StockSearchLiteralTest.kt)" == a7b5143155fff18e3fe06de6a8d8e2fe210cc3bb ]]
+          [[ "$(git -C next hash-object app/src/test/java/cn/levanll/inventory/ui/InventoryEmptyPresentationTest.kt)" == 5ee552c19e4db2f722bfb40a03900410ecfe3345 ]]
+          [[ "$(git -C next hash-object app/src/test/java/cn/levanll/inventory/ui/InventoryRefreshGateTest.kt)" == a1cf4e828c87efb70b31603dc8b6720939bf108c ]]
+          [[ "$(git -C next hash-object app/src/test/java/cn/levanll/inventory/ui/StatsDetailControllerTest.kt)" == a72075fd8118ea0c78277582631a287331cd0e22 ]]
+          [[ "$(git -C next hash-object build.gradle.kts)" == 38bac25b37d856269a894f5fdb2fdd0c31356d64 ]]
+          [[ "$(git -C next hash-object gradle.properties)" == deda0fd031dee53658013ecaa94911f5dbd72fae ]]
+          [[ "$(git -C next hash-object settings.gradle.kts)" == 016762ac77f5575fd1a326332874fc7a81d203f3 ]]
+          [[ "$(git -C next hash-object app/src/main/java/cn/levanll/inventory/domain/InventorySearchWindow.kt)" == 7691344a746405e94ddf06145a1e0e2afaecdc26 ]]
+          [[ "$(git -C next hash-object app/src/test/java/cn/levanll/inventory/domain/InventorySearchWindowTest.kt)" == 1f80ed26cf407825cb61879454c47a9008c42160 ]]
+          [[ "$(git -C next hash-object app/src/test/java/cn/levanll/inventory/ui/InventoryWindowOwnershipTest.kt)" == 16e52846652f67e4f67bebef1cab0959db76b565 ]]
+          [[ "$(git -C next hash-object app/src/main/java/cn/levanll/inventory/ui/InventoryWindowPresentation.kt)" == d1eef3be6de095b9638004313a2a59dd935c0a5e ]]
+          [[ "$(git -C next hash-object app/src/test/java/cn/levanll/inventory/ui/InventoryWindowPresentationTest.kt)" == 098f9d2af76adec3a5290526056989e53119ce2f ]]
+          [[ "$(git -C next hash-object app/src/main/java/cn/levanll/inventory/domain/ItemJournalModels.kt)" == 76ff3e4c91d356ee76ae1ebbf810f96bd6937006 ]]
+          [[ "$(git -C next hash-object app/src/main/java/cn/levanll/inventory/domain/ItemJournalReader.kt)" == 7fd187b14cce743a77bd1ed440636ab149eaf929 ]]
+          [[ "$(git -C next hash-object app/src/test/java/cn/levanll/inventory/domain/ItemJournalModelsTest.kt)" == 428c27f65cac82d22ffef80e02fe73fe6addfc7d ]]
+          [[ "$(git -C next hash-object app/src/main/java/cn/levanll/inventory/domain/PhysicalCountService.kt)" == ce1ca01fd1428f89a3b013248e7f0670b7ebbc27 ]]
+          [[ "$(git -C next hash-object app/src/main/java/cn/levanll/inventory/domain/RestockReader.kt)" == 993ec2be1545941509a756635eec5b962d06cb5b ]]
+          [[ "$(git -C next hash-object app/src/test/java/cn/levanll/inventory/domain/PhysicalCountInputTest.kt)" == 62c6bd8221657a7042b69395c0004de2b4fbe7b8 ]]
+          [[ "$(git -C next hash-object app/src/test/java/cn/levanll/inventory/domain/RestockCentsTest.kt)" == 1c4cdab1549925cc4e1305e9b6a2f2d11aa7b252 ]]
+          [[ "$(git -C next hash-object app/src/test/java/cn/levanll/inventory/domain/recovery/RecoveryLocalReviewTest.kt)" == 878ecdc0a470f21c08eabdf4b63efa648bf7361a ]]
+          [[ "$(git -C next hash-object app/src/test/java/cn/levanll/inventory/domain/recovery/RecoverySnapshotV1Test.kt)" == 89e8fc77c98309fb9f08a7768cfe07b1d9e90836 ]]
+          [[ "$(git -C next hash-object app/src/test/java/cn/levanll/inventory/domain/recovery/RecoverySnapshotDecoderV1Test.kt)" == 2a7dc089b3853b2106c1406074df57fbe9f56d52 ]]
+          [[ "$(git -C next hash-object app/src/main/java/cn/levanll/inventory/data/dao/RecordDao.kt)" == 803ccd23f13f63cad0d52eee041da95c19caf0d0 ]]
+          [[ "$(git -C next hash-object app/src/main/java/cn/levanll/inventory/domain/recovery/RecoveryLocalReview.kt)" == 8fff3cad3a0c36dba0bcc37b203a6b1b2cd965ab ]]
+          [[ "$(git -C next hash-object app/src/main/java/cn/levanll/inventory/domain/CategoryHierarchyModels.kt)" == 176ef5046b28eefa0ffe3d52e888fb6a52fc3dfd ]]
+          [[ "$(git -C next hash-object app/src/main/java/cn/levanll/inventory/domain/CategoryHierarchyReader.kt)" == f01b113db25a81ebdeb40ec20700f88df397f9a0 ]]
+          [[ "$(git -C next hash-object app/src/test/java/cn/levanll/inventory/domain/CategoryHierarchyTest.kt)" == 17e70d161765c831e9261b42807631bf19470ec3 ]]
+          [[ "$(git -C next hash-object app/src/main/java/cn/levanll/inventory/domain/HierarchyStockModels.kt)" == 7ef82871f30d121dd56beff044784e7093895114 ]]
+          [[ "$(git -C next hash-object app/src/test/java/cn/levanll/inventory/domain/HierarchyStockModelsTest.kt)" == 105de706b7073b3d75c343daf42a4620d3175712 ]]
+          [[ "$(git -C next hash-object app/src/main/java/cn/levanll/inventory/ui/HierarchyFilterSelection.kt)" == a61ecacc54906f904d34dc388fefa53a6b508a22 ]]
+          [[ "$(git -C next hash-object app/src/test/java/cn/levanll/inventory/ui/HierarchyFilterOwnershipTest.kt)" == 5b6f3d7e38294649f7cf8243c112f250f3297bac ]]
+          [[ "$(git -C next hash-object app/src/test/java/cn/levanll/inventory/ui/PhysicalCountUiControllerTest.kt)" == 4a006b9c631238b30399f2d18cc8108534259b17 ]]
+          [[ "$(git -C next hash-object app/src/main/java/cn/levanll/inventory/ui/HierarchyPickerController.kt)" == a39d4b8f81da026670f83b30e4479a81e470eb56 ]]
+          [[ "$(git -C next hash-object app/src/test/java/cn/levanll/inventory/ui/HierarchyPickerControllerTest.kt)" == 9a36c054641b0f03b0062924941302806100fce4 ]]
+          [[ "$(git -C next hash-object app/src/main/java/cn/levanll/inventory/MainActivity.kt)" == fb71aa2d6191eb06b01f421b35271b146b1f7dbc ]]
+          [[ "$(git -C next hash-object app/src/main/java/cn/levanll/inventory/i18n/CategoryNames.kt)" == d1e36e66d0006bab34a91c380e29c5a6d8965552 ]]
+          [[ "$(git -C next hash-object app/src/main/java/cn/levanll/inventory/ui/ExpiryReviewDialog.kt)" == 9682419c48124ff1c94c4e48ad75ff37fc4ea3ed ]]
+          [[ "$(git -C next hash-object app/src/main/java/cn/levanll/inventory/ui/HierarchyPathNavigation.kt)" == 3645b49fa6e04e5a1d58248246535b8912d72dac ]]
+          [[ "$(git -C next hash-object app/src/main/java/cn/levanll/inventory/ui/HierarchyPickerDialog.kt)" == f509676ee71b7940a932c5609fbb726a5a5292b7 ]]
+          [[ "$(git -C next hash-object app/src/main/java/cn/levanll/inventory/ui/HierarchyScreenOwnership.kt)" == 2b4f2891a0cbaa6e39071e2486110b7c6d089012 ]]
+          [[ "$(git -C next hash-object app/src/main/java/cn/levanll/inventory/ui/ItemJournalDialog.kt)" == 864bed2f12abc42ff6c3a85097b0c0d85c24ff5b ]]
+          [[ "$(git -C next hash-object app/src/main/java/cn/levanll/inventory/ui/LaunchExpiryClaim.kt)" == 23e95e703815795ce5bb0941cfa1af3a8a9b4833 ]]
+          [[ "$(git -C next hash-object app/src/main/java/cn/levanll/inventory/ui/PhysicalCountDialog.kt)" == eef6731b852ae80ee1cfde2874c63272e38938ae ]]
+          [[ "$(git -C next hash-object app/src/main/java/cn/levanll/inventory/ui/RestockDialog.kt)" == 2bdd76bce50f483ac68a7c868ae4d3f81b54164d ]]
+          [[ "$(git -C next hash-object app/src/main/java/cn/levanll/inventory/ui/StockStepAccessibility.kt)" == 8d4ce6f3986a7e8932665d4682576682bb432dac ]]
+          [[ "$(git -C next hash-object app/src/test/java/cn/levanll/inventory/ui/HierarchyPathNavigationTest.kt)" == 8947197e2d93c4e0236d51d140b38db61890c913 ]]
+          [[ "$(git -C next hash-object app/src/test/java/cn/levanll/inventory/ui/HierarchyScreenOwnershipTest.kt)" == d02b2322f25d62d7139c46a382dc8fe863f5462b ]]
+          [[ "$(git -C next hash-object app/src/androidTest/java/cn/levanll/inventory/CompactFontScaleRestorationProbeTest.kt)" == a4a96ef149f95eb3a76d5dd71424d5fc912457ef ]]
+          [[ "$(git -C next hash-object .github/workflows/hosted-inventory-next-category-hierarchy-stage-b2b2-ui-compile.yml)" == d10e946a3177caee96d2b924c08969f9668556f8 ]]
+          [[ "$(git -C next hash-object .github/qa/hierarchy_picker_instrumentation.py)" == e6c033edd8cea555652efb060b808ecd18fb5a67 ]]
+          [[ "$(git -C next hash-object .github/qa/test_hierarchy_picker_instrumentation.py)" == 951b779e74d780f944e48b85cfaba24737adf7ad ]]
+          printf 'NEXT_COMPILE_PARENT=%s\n' "$(git -C next rev-parse HEAD^1)"
+      - name: Test exact deployed singleton parser with deterministic raw streams
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONDONTWRITEBYTECODE=1 python3 "next/.github/qa/test_hierarchy_picker_instrumentation.py"
+      - name: Compile Next debug app, exact hierarchy picker Activity and font observation fixture and full available JVM tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk_root="${ANDROID_SDK_ROOT:-${ANDROID_HOME:?Android SDK unavailable}}"
+          test -f "$sdk_root/platforms/android-34/android.jar"
+          test -x "$sdk_root/build-tools/34.0.0/aapt"
+          test -x "$sdk_root/build-tools/34.0.0/apksigner"
+          test -x "$sdk_root/cmdline-tools/latest/bin/apkanalyzer"
+          [[ ! -e next/app/build/test-results/testDebugUnitTest && ! -L next/app/build/test-results/testDebugUnitTest ]]
+          for edition in next; do
+            echo "BUILD_DEBUG_START=$edition"
+            if (cd "$edition" && timeout 17m gradle --no-daemon --stacktrace :app:assembleDebug :app:assembleDebugAndroidTest :app:testDebugUnitTest); then
+              result=0
+            else
+              result=$?
+            fi
+            printf 'QA_GRADLE_EXIT=%s\n' "$result"
+            [[ "$result" == 0 ]]
+            test -s "$edition/app/build/outputs/apk/debug/app-debug.apk"
+            test -s "$edition/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk"
+            echo "BUILD_DEBUG_SUCCESS=$edition"
+          done
+      - name: Require exact 127 named hierarchy stock, hierarchy, journal and retained domain JVM methods
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONDONTWRITEBYTECODE=1 python3 - <<'PY'
+          import pathlib
+          import xml.etree.ElementTree as ET
+          def require(ok, reason):
+              if not ok:
+                  raise SystemExit(reason)
+          expected_suites = {
+              "cn.levanll.inventory.domain.PhysicalCountInputTest": ["acceptsExactAbsoluteCentsIncludingZeroAndFractions","rejectsAmbiguousInvalidOrOverflowingInputWithoutRounding"],
+              "cn.levanll.inventory.domain.RestockCentsTest": ["integerStorageNeverPassesThroughDouble","realStorageUsesShortestObservedDecimalWithoutRounding"],
+              "cn.levanll.inventory.domain.recovery.RecoveryLocalReviewTest": ["strictCompleteCaptureReturnsOnlyExpectedCountsAndClearsOwnedBuffer","validEmptyCountsAreDistinctFromUnavailable","malformedDigestUtf8AndOversizeNeverProducePartialCounts","captureExceptionReturnsGenericUnavailableWithoutRetryOrDetail","localCancellationIsRethrownNotTurnedIntoUnavailable","alreadyCancelledCoroutineDoesNotInvokeCapture","cancelledLateCaptureCannotPublishAndOwnedBufferIsCleared","fatalErrorsAreNotConvertedToOrdinaryUnavailable"],
+              "cn.levanll.inventory.domain.recovery.RecoverySnapshotV1Test": ["exactPythonFixtureBytesAndDigest","codePointOrderEscapesAndBinary64","appVersionBlankMatchesPythonV1Whitespace","rejectsMalformedTypedValuesAndBounds","rejectsStructuralErrorsButPreservesLegacyAdvisoryRefs"],
+              "cn.levanll.inventory.domain.recovery.RecoverySnapshotDecoderV1Test": ["pythonFixtureDecodesAndReencodesExactlyWithRawBitsAndUnicode","formattingAndEscapedKeysAndSurrogatePairCanonicalizeWithoutDataLoss","rejectsDecodedDuplicateKeysIncludingNullValuesAndUnknownFields","rejectsNonIntegralTokensLeadingZerosBooleansAndIntegerOverflow","rejectsNoncanonicalLongStringsAndOutOfRangeIds","rejectsNonfiniteOrNoncanonicalBinary64AndPreservesSubnormal","rejectsWrongDeclaredCountAndUnorderedOrDuplicatePrimaryBeforeReencoding","digestCorrectMalformedRelationshipsStillReject","rejectsMalformedEncodingAndJsonFramingWithFixedCodes","boundsUtf8TextAndInputBytesBeforeLargeMaterialization","boundsAggregateRowsBeforeTypedValidationOrDigest"],
+              "cn.levanll.inventory.domain.InventorySearchWindowTest": ["onlyHundredRowStepsThroughFiveHundredAreValid","exactBoundaryIsCompleteAndOnlyLookaheadProvesMore","invalidLimitOrReaderExceedingLookaheadIsRejected"],
+              "cn.levanll.inventory.domain.ItemJournalModelsTest": ["finiteRealBitsAndIntegerValuesArePreservedWithoutConversion","exactKindAndReasonTokensStayIndependentAndUnknownTokensAreNotExposed","strictUtf8UsesByteBoundRejectsMalformedAndPreservesValidText","zeroFiftyFiftyOneAndExcessRequireActualLookahead","allRowsIncludingSentinelMustOwnExactItemAndHaveUniquePositiveIdsAndReferences","strictTimestampThenIdDescendingUsesComparisonsNotOverflowOrReordering","returnedPrefixIsAnIndependentReadOnlyCopyAndFlagsDoNotClaimCompleteness"],
+              "cn.levanll.inventory.domain.CategoryHierarchyTest": ["exactZeroFiveHundredAndLookaheadNeverReturnPartialTree","deterministicDepthFirstSiblingSortAndIdTiesUseComparisons","exactSubtreeIncludesSelfChildrenAndLeavesButNotSiblings","duplicateLabelsAndPathSeparatorsRetainExactRawIdentity","malformedWholeGraphRejectsEvenIfOtherRootsAreValid","strictUtf8AndExactNameByteBoundRejectInvalidAndNul","aggregateExactByteLimitAndOverflowAreDistinctFromEmpty","returnedRowsPathsAndSubtreeAreIndependentReadOnlyCopies"],
+              "cn.levanll.inventory.domain.HierarchyStockModelsTest": ["rawScopeRejectsMalformedIdsPathAndNameBytes","exactRawPathIncludesAncestorIdsAndNamesButNotSort","scopeOwnsIndependentImmutableCopy","descendantIdsRequireExactNonemptyUniqueSelectedBound","activeLookaheadAndUsedUpMembershipAreValidatedWithoutPartialResults","invalidWindowAndOversizedActiveNeverPublish","readyEmptyAndUnpagedUsedUpRemainDistinctAndReadOnly"],
+              "cn.levanll.inventory.ui.HierarchyFilterOwnershipTest": ["hierarchyAndLegacySameIdNeverOwnEachOthersVisibleRows","legacyRootAllAndKeywordTransitionsRetainUnrelatedState","passivePathRefusalCannotReadoptEvenOnKeywordOrGlobalFailure","sameScopeHierarchyRefreshInvalidatesRowsAndWindowWhileLegacyRetains","synchronousStateFlowReentryBToCDoesNotDispatchBOrReadLiveCOnItsBehalf","synchronousStateFlowReentryBToCToBStillRejectsFirstToken","staleSameScopePublicationAndReentrantResultCannotReportCurrentSuccess","unrelatedLegacyStateFlowCopiesRetainAdmissionAndResultOwnership","unrelatedHierarchyStateFlowCopiesRetainAdmissionAndResultOwnership","changedRelevantRowOwnershipAfterPublicationIsNotReportedAsSuccess","contradictoryOrStaleAdmissionNeverReplacesLatestValidRequest"],
+              "cn.levanll.inventory.ui.InventoryRefreshGateTest": ["olderResultsCannotOverwriteTheNewFilter","returningToTheSameFilterDoesNotReviveItsEarlierRequest","staleFailuresAreSuppressedButCurrentFailureCanPublish"],
+              "cn.levanll.inventory.ui.InventoryWindowOwnershipTest": ["onlyExactRenderedReadyWindowCanExpandOnce","wrongScopeLoadingFailureExhaustionAndMalformedRowsCannotExpand","exactSameFilterRetainsWindowAndDifferentLiteralFilterResets","staleSameFilterAndReturningFilterCannotPublishEarlierWindow","invalidWindowDoesNotReplaceLatestValidRequest"],
+              "cn.levanll.inventory.ui.InventoryWindowPresentationTest": ["onlyProvenFullPrefixShowsMoreOrCap","staleUnownedLoadingFailureAndMalformedPrefixStayHidden","oneExactRenderedRequestCannotBeRepeatedOrRevivedByEqualFilter","inactiveScreenAndFreshTabOrModalPriorityRejectCallbacks","capAndExhaustionCannotRequestMoreEvenIfCallbackInvoked"],
+              "cn.levanll.inventory.ui.PhysicalCountUiControllerTest": ["cancelledDelayedPreviewAndOldCallbacksCannotOwnOtherItem","exactReadyInputDoubleConfirmAndCloseWhileSubmittingAreSafe","staleRefusalRequiresExplicitNewPreviewBlankInputAndNewOwner","unknownOutcomeNoRetryAndKnownSavedRefreshFailureRemainDistinct","visibleIdentityChangeAndExpiryIncreaseAreNotSilentlyApplied","directOperationCancellationWithActiveParentAndStaleOwnerIsRecoverable","disposedOwnerCannotPublishCancellationFallbackOrOpenAgain","asyncReadFailureAfterKnownCommitAndExplicitReadRetryNeverResubmit","sameTimestampCategoryAndExpiryMismatchRequiresRefreshAndReopen","delayedInventoryReadCannotAdoptNewOwnerOrStatsSelection","delayedStatsReadCannotPublishIntoNewSelectionOrWarnDetachedOwner","centsFormattingNeverConvertsThroughDouble"],
+              "cn.levanll.inventory.ui.HierarchyPickerControllerTest": ["dormantFreshEpochAndSameSnapshotNeverReadAutomatically","openPredicateReentrantOpenThenCloseInvalidatesOriginalTicket","loadingPublicationCanPreemptReopenBeforeOldJobAttaches","predicateSnapshotOrEpochDriftWithoutPhaseReplacementStillRejects","canonicalRenderedRowPreservesExactPathAndRejectsForgedOrForeignGraphMember","closedObserverOpeningAndClosingNewPickerCannotReviveOldConsume","actualCompetingActionAdmissionInvalidatesConsumeButRenderingCheckDoesNot","consumeClosedSnapshotPriorityAndEpochDriftRejectBeforeVM","vmCallbackMayReenterNewPickerWithoutOldConsumeClosingIt","typedRefusalsRetryOnlyExplicitlyAndOldRequestCannotCloseNew","clearOnlyExactExplicitScopeConsumesOnceEvenWhileLoading","clearConsumeAlsoRejectsReentrantCompetingAdmissionAndFreshSelectionWrapper","heldCancelledOldReadCannotPublishOrCloseNewRequest","queuedJobRechecksSnapshotAndPriorityBeforeActualReadWithoutExplicitPreempt","cancelledBeforeQueuedBodyNeverReadsOrAdmitsAndMainOwnerDisposalCloses","noncooperativeOrdinaryThrowAfterScopeCancellationClosesOwnLoadingWithoutFailurePublication","localCancellationClosesAndOrdinaryExceptionIsTypedWithoutAutoRetry"],
+              "cn.levanll.inventory.ui.HierarchyScreenOwnershipTest": ["legacyToLegacyRetainsExistingActionAdmissionRules","globalActionsAreIndependentOfQuerySnapshotButOwnExplicitContext","rapidExplicitSearchUsesSameWrapperRatherThanWholeSnapshot","genuineExistingModalRetainsOwnerAndExplicitLifetimeWithoutStockScopeBinding","explicitDiscreteActionsNeverAdoptNewSnapshotAcrossModes","explicitRowMembershipCanonicalBindingAndStaleActionGuard","canonicalGroupHeaderCanExpandItselfButNotHiddenSubgroup","rootChipSelectedAndEmptyPresentationDoNotTreatExplicitAsLegacyAll","onlyTransientExplicitFailureOffersPassiveRetry"],
+              "cn.levanll.inventory.ui.HierarchyPathNavigationTest": ["ordinaryBoundCountsDisplayAndRawScalarsAndAllHardBreaks","threeMaximalMultilineRawSegmentsHaveExactBoundedFragmentsAndNoLostBytes","supplementaryCombiningWhitespaceAndSeparateLocalizedVariantsPreserveSourceExactly","oversizedLocalizationNeverPassesOrdinaryRendererAndUsesExactBoundedRawFallback","staleAAfterBackAndBDoesNotChooseOrNavigateAndOldListCannotApply","sameCanonicalRowReopenedAfterBackGetsNewDetailsIdentity","historicalDetailsAreDisplayOnlyAndStaleListClearCannotActAfterReturn","stalePhaseAndDisposedNavigationCannotActEvenWithSameRequest","loadingHistoricalAndTypedFailureRetryRemainExactListActions","predicateReentryInvalidatesOldListBeforeItCanOpenOrChoose","synchronousPageObserverCannotOverwriteNewDetailsOrDuplicateProcessingAction","processingDisposalOrPhaseDriftRefusesExternalCallback"]
+          }
+          require([len(v) for v in expected_suites.values()] == [2,2,8,5,11,3,7,8,7,11,3,5,5,12,17,9,12], "bad fixed expected method counts")
+          root_dir = pathlib.Path("next/app/build/test-results/testDebugUnitTest")
+          require(root_dir.is_dir() and not root_dir.is_symlink(), "missing actual Gradle JUnit output")
+          for suite_name, methods in expected_suites.items():
+              expected = set(methods)
+              require(len(expected) == len(methods), "duplicate fixed expected method")
+              xml = root_dir / ("TEST-" + suite_name + ".xml")
+              require(list(root_dir.rglob(xml.name)) == [xml] and xml.is_file() and not xml.is_symlink(), "missing or duplicate target JUnit XML")
+              require(0 < xml.stat().st_size <= 262144, "JUnit XML size")
+              data = xml.read_bytes()
+              require(b"<!DOCTYPE" not in data, "unexpected JUnit document type")
+              suite = ET.fromstring(data)
+              require(suite.tag == "testsuite" and suite.get("name") == suite_name, "JUnit suite identity")
+              require(suite.get("tests") == str(len(expected)) and suite.get("failures") == "0" and
+                      suite.get("errors") == "0" and suite.get("skipped") == "0", "JUnit suite totals")
+              cases = suite.findall("testcase")
+              require(len(cases) == len(expected), "JUnit method count")
+              seen = set()
+              for case in cases:
+                  method = case.get("name")
+                  require(case.get("classname") == suite_name and method in expected and method not in seen,
+                          "unexpected or duplicate JUnit method identity")
+                  for failure in ("failure", "error", "skipped"):
+                      require(case.find(".//" + failure) is None, "JUnit method did not pass")
+                  seen.add(method)
+              require(seen == expected, "missing expected JUnit methods")
+              for method in methods:
+                  print("QA_HIERARCHY_UI_JUNIT_METHOD_PASS=" + suite_name + "#" + method)
+          print("QA_HIERARCHY_UI_JUNIT_TOTALS=tests127:failures0:errors0:skipped0")
+          PY
+      - name: Verify retained generated Room window ordering and complete bound SQL
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONDONTWRITEBYTECODE=1 python3 - <<'PY'
+          import pathlib, re
+          def require(ok, reason):
+              if not ok:
+                  raise SystemExit(reason)
+          root = pathlib.Path("next/app/build/generated/ksp/debug")
+          expected = root / "java/cn/levanll/inventory/data/dao/ItemDao_Impl.java"
+          require(root.is_dir() and not root.is_symlink(), "missing generated debug KSP output")
+          require(list(root.rglob("ItemDao_Impl.java")) == [expected] and expected.is_file() and not expected.is_symlink(),
+                  "generated DAO identity")
+          require(0 < expected.stat().st_size <= 1024 * 1024, "generated DAO size")
+          source = expected.read_text(encoding="utf-8")
+          # Room 2.6.1 QueryWriter emits each text section, newline and fixed
+          # placeholder separately for a query with dynamic categoryIds.
+          # Confine the parser to the unique SQL builder region and never run Java.
+          kotlin_path = pathlib.Path("next/app/src/main/java/cn/levanll/inventory/data/dao/ItemDao.kt")
+          kotlin = kotlin_path.read_text(encoding="utf-8")
+          declared = re.findall(r'@Query\(\s*"""(.*?)"""\s*\)\s*suspend fun (\w+)\(', kotlin, re.S)
+          sentinel = "{DYNAMIC_CATEGORY_IDS_ONLY}"
+          def expected_sql(name):
+              expected = [sql for sql, method in declared if method == name]
+              require(len(expected) == 1, "pinned query source identity: " + name)
+              text = expected[0]
+              require(sentinel not in text and "?" not in text and "\\" not in text,
+                      "unexpected pinned SQL grammar: " + name)
+              names = re.findall(r":(\w+)", text)
+              require(names == ["now", "escapedKeyword", "escapedKeyword", "escapedKeyword",
+                                "barcodeKeyword", "filterCat", "categoryIds"] +
+                      (["limit", "offset"] if name == "search" else []),
+                      "pinned source bind order: " + name)
+              return re.sub(r":(\w+)", lambda hit: sentinel if hit.group(1) == "categoryIds" else "?", text)
+
+          # JavaPoet on this ASCII query uses the normal Java string literal grammar.
+          # Decode only the escapes required by these pinned SQL sections; reject
+          # all other forms rather than accepting equivalent arbitrary Java.
+          def decode_literal(token):
+              require(token.startswith('"') and token.endswith('"'), "Java literal boundary")
+              result = []
+              i = 1
+              while i < len(token) - 1:
+                  ch = token[i]
+                  if ch == "\\":
+                      require(i + 1 < len(token) - 1, "Java literal incomplete escape")
+                      next_ch = token[i + 1]
+                      escapes = {'n': '\n', 'r': '\r', 't': '\t', '"': '"', '\\': '\\'}
+                      require(next_ch in escapes, "unsupported Java escape")
+                      result.append(escapes[next_ch])
+                      i += 2
+                  else:
+                      require(0x20 <= ord(ch) <= 0x7e and ch != '"', "unexpected Java literal char")
+                      result.append(ch)
+                      i += 1
+              return "".join(result)
+
+          def reconstruct_sql(body, name):
+              signature_end = body.find("{")
+              require(signature_end >= 0, "missing Java method body: " + name)
+              statements = body[signature_end + 1:]
+              begin = re.match(r"\s*(?:final\s+)?StringBuilder\s+(\w+)\s*=\s*StringUtil\.newStringBuilder\(\s*\)\s*;", statements)
+              require(begin is not None, "generated builder initialization: " + name)
+              builder = re.escape(begin.group(1))
+              close_pattern = r"\s*final\s+String\s+(\w+)\s*=\s*" + builder + r"\.toString\(\s*\)\s*;"
+              literal_pattern = r'\s*' + builder + r'\.append\(\s*("(?:[^"\\\r\n]|\\[nrt"\\])*")\s*\)\s*;'
+              dynamic_pattern = (r"\s*final\s+int\s+(\w+)\s*=\s*categoryIds\.size\(\s*\)\s*;"
+                                 r"\s*StringUtil\.appendPlaceholders\(\s*" + builder + r"\s*,\s*\1\s*\)\s*;")
+              pos = begin.end()
+              pieces = []
+              fixed = 0
+              inputs = []
+              for _ in range(1024):
+                  tail = statements[pos:]
+                  close = re.match(close_pattern, tail)
+                  if close is not None:
+                      pos += close.end()
+                      break
+                  literal = re.match(literal_pattern, tail)
+                  if literal is not None:
+                      fragment = decode_literal(literal.group(1))
+                      require(sentinel not in fragment and ("?" not in fragment or fragment == "?"),
+                              "unrecognized literal placeholder: " + name)
+                      fixed += int(fragment == "?")
+                      pieces.append(fragment)
+                      pos += literal.end()
+                      continue
+                  dynamic = re.match(dynamic_pattern, tail)
+                  require(dynamic is not None and not inputs, "unknown builder operation: " + name)
+                  inputs.append(dynamic.group(1))
+                  pieces.append(sentinel)
+                  pos += dynamic.end()
+              else:
+                  raise SystemExit("builder operation bound: " + name)
+              require(len(inputs) == 1 and fixed == (8 if name == "search" else 6),
+                      "placeholder counts: " + name)
+              sql = "".join(pieces)
+              require(0 < len(sql) <= 16384, "reconstructed SQL size: " + name)
+              require(sql == expected_sql(name), "complete generated SQL mismatch: " + name)
+              # Confirm the same builder's final SQL is what is acquired, with
+              # exactly the expected dynamic+fixed bind count.
+              sql_name = re.escape(close.group(1))
+              input_var = re.escape(inputs[0])
+              acquire = re.match(r"\s*final\s+int\s+(\w+)\s*=\s*" + str(fixed) + r"\s*\+\s*" + input_var +
+                                 r"\s*;\s*final\s+RoomSQLiteQuery\s+(\w+)\s*=\s*RoomSQLiteQuery\.acquire\(\s*" +
+                                 sql_name + r"\s*,\s*\1\s*\)\s*;", statements[pos:])
+              require(acquire is not None, "exact SQL acquisition and count: " + name)
+              rest = statements[pos + acquire.end():]
+              require(re.search(r"\b" + builder + r"\b", rest) is None,
+                      "builder used after SQL acquisition: " + name)
+              return sql, acquire.group(2), inputs[0]
+          for name, stock_predicate in (("search", "i.quantity > 0"), ("listUsedUp", "i.quantity <= 0")):
+              matches = list(re.finditer(r"(?m)^([ \t]*)public[ \t]+Object[ \t]+" + name + r"\(", source))
+              require(len(matches) == 1, "generated DAO method identity: " + name)
+              hit = matches[0]
+              tail = source[hit.end():]
+              end = re.search(r"(?m)^" + re.escape(hit.group(1)) + r"@Override\b", tail)
+              require(end is not None, "generated DAO method boundary")
+              body = tail[:end.start()]
+              signature = body.split("{", 1)[0]
+              require(re.search(r"\bString\s+escapedKeyword\b", signature) is not None and
+                      re.search(r"\bString\s+barcodeKeyword\b", signature) is not None, "separate bound strings: " + name)
+              sql, statement, dynamic_count = reconstruct_sql(body, name)
+              require(sql.count("i.barcode COLLATE BINARY = ?") == 1, "exact generated equality: " + name)
+              require(sql.count("i.name LIKE ('%' || ? || '%') ESCAPE '!'") == 1 and
+                      sql.count("i.spec LIKE ('%' || ? || '%') ESCAPE '!'") == 1,
+                      "literal name/spec SQL: " + name)
+              require(sql.count("i.deleted_at IS NULL AND " + stock_predicate) == 1 and
+                      sql.count("i.category_id IN (" + sentinel + ")") == 1, "retained filter scope: " + name)
+              require(re.search(r"CoroutinesRoom\.execute\(\s*__db\s*,\s*false\s*,", body) is not None,
+                      "nontransaction coroutine query dispatch: " + name)
+              require(len(re.findall(r"\.bindString\(\s*[^,]+,\s*escapedKeyword\s*\)", body)) == 3,
+                      "three literal name/spec bindings: " + name)
+              require(len(re.findall(r"\.bindString\(\s*[^,]+,\s*barcodeKeyword\s*\)", body)) == 1,
+                      "one raw barcode string binding: " + name)
+              nullable = re.findall(r"if\s*\(\s*barcodeKeyword\s*==\s*null\s*\)\s*\{\s*(\w+)\.bindNull\(\s*(\w+)\s*\);\s*\}\s*else\s*\{\s*\1\.bindString\(\s*\2\s*,\s*barcodeKeyword\s*\);\s*\}", body)
+              require(len(nullable) == 1 and nullable[0][0] == statement,
+                      "null and string use same acquired statement/bind position: " + name)
+              slot = re.escape(nullable[0][1])
+              stmt = re.escape(statement)
+              require(re.search(r"\b" + slot + r"\s*=\s*5\s*;\s*if\s*\(\s*barcodeKeyword\s*==\s*null\s*\)",
+                                body) is not None, "exact barcode bind index 5: " + name)
+              require(len(re.findall(r"\b" + stmt + r"\.bindString\(\s*" + slot + r"\s*,\s*escapedKeyword\s*\)",
+                                     body)) == 3, "same statement and bind variable: " + name)
+              for index in (2, 3, 4):
+                  pattern = (r"\b" + slot + r"\s*=\s*" + str(index) + r"\s*;\s*(?:"
+                             r"if\s*\(\s*escapedKeyword\s*==\s*null\s*\)\s*\{\s*" +
+                             stmt + r"\.bindNull\(\s*" + slot + r"\s*\);\s*\}\s*else\s*\{\s*)?" +
+                             stmt + r"\.bindString\(\s*" + slot + r"\s*,\s*escapedKeyword\s*\)")
+                  require(re.search(pattern, body) is not None, "exact literal bind index: " + name)
+              require(re.findall(r"\.bindString\(\s*[^,]+,\s*(escapedKeyword|barcodeKeyword)\s*\)", body) ==
+                      ["escapedKeyword", "escapedKeyword", "escapedKeyword", "barcodeKeyword"],
+                      "search string bind order: " + name)
+              require("barcode_memo" not in body, "only item barcode query: " + name)
+              if name == "search":
+                  require(sql.rstrip().endswith("i.updated_at DESC,\n          i.id ASC\n        LIMIT ? OFFSET ?"),
+                          "final deterministic in-stock tie and bounded SQL: " + name)
+                  variable_count = re.escape(dynamic_count)
+                  for index, arg in ((7, "limit"), (8, "offset")):
+                      bound = (r"\b" + slot + r"\s*=\s*" + str(index) + r"\s*\+\s*" + variable_count +
+                               r"\s*;\s*" + stmt + r"\.bindLong\(\s*" + slot + r"\s*,\s*" + arg + r"\s*\)")
+                      require(len(re.findall(bound, body)) == 1, "exact limit/offset binding: " + arg)
+                  print("QA_GENERATED_WINDOW_QUERY=search:full-sql:binary:nullable-index5:like-indices2-4:id-final-tie:limit-offset-after-category:read")
+              else:
+                  require("LIMIT" not in sql and "OFFSET" not in sql, "used-up scope unchanged")
+                  print("QA_GENERATED_WINDOW_QUERY=listUsedUp:full-sql:binary:nullable-index5:like-indices2-4:unpaged:read")
+          PY
+      - name: Verify exact eight real Activity fixture methods and one profile probe are compiled, not executed
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONDONTWRITEBYTECODE=1 python3 - <<'PY'
+          import pathlib, re, subprocess
+          root = pathlib.Path("next/app/build/tmp/kotlin-classes/debugAndroidTest")
+          fixtures = {
+              "cn.levanll.inventory.HierarchyPickerActivityTest": ["normalBilingualHierarchyPickerScopeAndLegacyControls","compactBilingualHierarchyPickerScopeAndLegacyControls","compactAdversarialMultilinePathDetailsAndPersistentEscape","actualRapidExplicitSearchRetainsExactInputAndWrapper","actualActivityLifecycleHeldPickerAndTabReturn","actualStalePathVisibleRefusalPassiveLatchAndDeliberateRecovery","actualStartupExpiryPriorityBlocksPickerUntilAcknowledged","actualModalPriorityAndAuthorizedOneSyntheticZeroKeep"],
+              "cn.levanll.inventory.CompactFontScaleRestorationProbeTest": ["observeActualDefaultFontScaleAndRawKeyPresence"],
+          }
+          for identity, expected in fixtures.items():
+              path = root / (identity.replace(".", "/") + ".class")
+              if not root.is_dir() or root.is_symlink() or list(root.rglob(path.name)) != [path] or not path.is_file() or path.is_symlink():
+                  raise SystemExit("missing or duplicate compiled hierarchy fixture")
+              if not 0 < path.stat().st_size <= 262144:
+                  raise SystemExit("hierarchy fixture class size")
+              result = subprocess.run(["javap", "-p", "-v", str(path)], check=True, capture_output=True, text=True, timeout=30)
+              methods = re.findall(r"(?m)^\s*public final void (\w+)\(\);\s*$", result.stdout)
+              annotations = re.findall(r"(?m)^\s*org\.junit\.Test\s*$", result.stdout)
+              if len(methods) != len(expected) or set(methods) != set(expected) or len(annotations) != len(expected):
+                  raise SystemExit("missing or unexpected compiled hierarchy fixture methods/annotations")
+              for method in expected:
+                  print("QA_HIERARCHY_UI_METHOD_COMPILED_NOT_RUN=" + identity + "#" + method)
+          PY
+      - name: Check actual Next app/test APK manifests and debug signer and byte digests
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk_root="${ANDROID_SDK_ROOT:-${ANDROID_HOME:?Android SDK unavailable}}"
+          tools="$sdk_root/build-tools/34.0.0"
+          analyzer="$sdk_root/cmdline-tools/latest/bin/apkanalyzer"
+          reports="$(mktemp -d "$RUNNER_TEMP/inv-next-compile.XXXXXX")"
+          # Freeze the locally built bytes before any metadata or signer inspection.
+          umask 077
+          manifest="$RUNNER_TEMP/hierarchy-picker-ui-apk-hashes.txt"
+          [[ ! -e "$manifest" && ! -L "$manifest" ]]
+          (set -o noclobber; sha256sum -- next/app/build/outputs/apk/debug/app-debug.apk next/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk > "$manifest")
+          manifest_digest="$(sha256sum < "$manifest")"
+          manifest_sha="${manifest_digest%% *}"
+          [[ "$manifest_sha" =~ ^[a-f0-9]{64}$ ]]
+          verify_local_apks() {
+            local expected="$1" manifest="$RUNNER_TEMP/hierarchy-picker-ui-apk-hashes.txt"
+            local details permissions owner length uid digest app_sha test_sha
+            local -a entries
+            [[ "$expected" =~ ^[a-f0-9]{64}$ && -f "$manifest" && ! -L "$manifest" ]] || return 1
+            details="$(stat -c '%a %u %s' -- "$manifest")" || return 1
+            read -r permissions owner length <<< "$details" || return 1
+            uid="$(id -u)" || return 1
+            [[ "$permissions" == 600 && "$owner" == "$uid" && "$length" =~ ^[0-9]{1,3}$ ]] || return 1
+            (( length > 0 && length <= 512 )) || return 1
+            digest="$(sha256sum < "$manifest")" || return 1
+            [[ "$digest" == "$expected  -" ]] || return 1
+            readarray -t entries < "$manifest" || return 1
+            [[ "${#entries[@]}" == 2 ]] || return 1
+            app_sha="${entries[0]%% *}"
+            test_sha="${entries[1]%% *}"
+            [[ "$app_sha" =~ ^[a-f0-9]{64}$ && "$test_sha" =~ ^[a-f0-9]{64}$ &&
+               "${entries[0]}" == "$app_sha  next/app/build/outputs/apk/debug/app-debug.apk" &&
+               "${entries[1]}" == "$test_sha  next/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk" ]] || return 1
+            sha256sum --check --strict -- "$manifest"
+          }
+          verify_local_apks "$manifest_sha"
+          signer() {
+            local report digest
+            report="$(timeout 60s "$tools/apksigner" verify --verbose --print-certs "$1")" || return
+            [[ "$(grep -Fxc 'Number of signers: 1' <<< "$report")" == 1 ]] || return 1
+            digest="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' <<< "$report")"
+            [[ "$digest" =~ ^[a-f0-9]{64}$ ]] || return 1
+            printf '%s' "$digest"
+          }
+          for edition in next; do
+            app="$edition/app/build/outputs/apk/debug/app-debug.apk"
+            test_apk="$edition/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk"
+            timeout 60s "$tools/aapt" dump badging "$app" > "$reports/$edition-app.badging"
+            timeout 60s "$tools/aapt" dump badging "$test_apk" > "$reports/$edition-test.badging"
+            timeout 60s "$analyzer" manifest print "$app" > "$reports/$edition-app.xml"
+            timeout 60s "$analyzer" manifest print "$test_apk" > "$reports/$edition-test.xml"
+            app_signer="$(signer "$app")"
+            test_signer="$(signer "$test_apk")"
+            [[ "$app_signer" == "$test_signer" ]]
+            printf '%s_DEBUG_APP_TEST_SIGNER_SHA256=%s\n' "$edition" "$app_signer"
+          done
+          python3 - "$reports" <<'PY'
+          import pathlib, re, sys, xml.etree.ElementTree as ET
+          root = pathlib.Path(sys.argv[1])
+          A = "{http://schemas.android.com/apk/res/android}"
+          def check(ok, msg):
+              if not ok:
+                  raise RuntimeError(msg)
+          def unique(lines, prefix):
+              result = [line for line in lines if line.startswith(prefix)]
+              check(len(result) == 1, "missing or duplicate badging field: " + prefix)
+              return result[0]
+          def app_permission_manifest(manifest, pkg):
+              # Compare the fully merged app permissions, allowing only package-owned
+              # generated names to differ. Do not infer the permission list from source.
+              def normalize(value):
+                  return value.replace(pkg + ".", "$OWN.") if value is not None else None
+              return sorted((e.tag, sorted((k, normalize(v)) for k, v in e.attrib.items()))
+                            for e in manifest if e.tag in ("uses-permission", "uses-permission-sdk-23", "permission"))
+          permissions = []
+          for edition, pkg in (("next", "cn.levanll.inventory.next"),):
+              app_lines = (root / (edition + "-app.badging")).read_text(encoding="utf-8").splitlines()
+              test_lines = (root / (edition + "-test.badging")).read_text(encoding="utf-8").splitlines()
+              app_pkg = unique(app_lines, "package: ")
+              test_pkg = unique(test_lines, "package: ")
+              check(app_pkg.startswith(f"package: name='{pkg}' versionCode='6' versionName='1.4.0'"), "app identity/version")
+              check(test_pkg.startswith(f"package: name='{pkg}.test' "), "test identity")
+              check(unique(app_lines, "sdkVersion:") == "sdkVersion:'24'", "app min SDK")
+              check(unique(app_lines, "targetSdkVersion:") == "targetSdkVersion:'34'", "app target SDK")
+              expected_zh = "库存盘点" if edition == "legacy" else "库存盘点 Next"
+              expected_en = "库存盘点" if edition == "legacy" else "InventoryLedger Next"
+              check(unique(app_lines, "application-label:") == f"application-label:'{expected_zh}'", "default label")
+              en = [line for line in app_lines if line.startswith("application-label-en:")]
+              check(en == [f"application-label-en:'{expected_en}'"] or (edition == "legacy" and not en),
+                    "English label")
+              launcher = unique(app_lines, "launchable-activity: ")
+              check(launcher.startswith("launchable-activity: name='cn.levanll.inventory.MainActivity' "), "launcher")
+              app = ET.parse(root / (edition + "-app.xml")).getroot()
+              test = ET.parse(root / (edition + "-test.xml")).getroot()
+              check(app.get("package") == pkg and test.get("package") == pkg + ".test", "manifest package")
+              check(app.get(A + "sharedUserId") is None and test.get(A + "sharedUserId") is None, "shared user ID")
+              aa = app.findall("application")
+              ta = test.findall("application")
+              check(len(aa) == 1 and len(ta) == 1, "unique applications")
+              check(aa[0].get(A + "debuggable") == "true" and ta[0].get(A + "debuggable") == "true", "actual debug flags")
+              check(aa[0].get(A + "allowBackup") == "false", "private backup policy")
+              activity = [e for e in aa[0].findall("activity") if e.get(A + "name") == "cn.levanll.inventory.MainActivity"]
+              check(len(activity) == 1 and activity[0].get(A + "exported") == "true", "MainActivity")
+              check(any(any(a.get(A + "name") == "android.intent.action.MAIN" for a in x.findall("action"))
+                        and any(c.get(A + "name") == "android.intent.category.LAUNCHER" for c in x.findall("category"))
+                        for x in activity[0].findall("intent-filter")), "actual launcher filter")
+              provider = [e for e in aa[0].findall("provider") if e.get(A + "name") == "androidx.core.content.FileProvider"]
+              check(len(provider) == 1 and provider[0].get(A + "authorities") == pkg + ".fileprovider"
+                    and provider[0].get(A + "exported") == "false"
+                    and provider[0].get(A + "grantUriPermissions") == "true", "own FileProvider")
+              runner = test.findall("instrumentation")
+              check(len(runner) == 1 and runner[0].get(A + "name") == "androidx.test.runner.AndroidJUnitRunner"
+                    and runner[0].get(A + "targetPackage") == pkg, "actual test runner and target")
+              permissions.append(app_permission_manifest(app, pkg))
+              print(f"APK_IDENTITY_VERIFIED={edition}:{pkg}:{pkg}.test:code6:min24:target34")
+              print(f"APK_PROVIDER_VERIFIED={edition}:{pkg}.fileprovider")
+              print(f"APK_DEFAULT_LABEL_VERIFIED={edition}:{expected_zh}")
+              print(f"APK_EN_LABEL_VERIFIED={edition}:{expected_en}:{'explicit' if en else 'default_fallback'}")
+          PY
+          # The inspected bytes must still be exactly the pre-inspection pair.
+          verify_local_apks "$manifest_sha"
+          cat -- "$manifest"
+          printf 'HIERARCHY_UI_APK_HASH_MANIFEST_SHA256=%s\n' "$manifest_sha" >> "$GITHUB_ENV"
+          echo INVENTORY_NEXT_CATEGORY_HIERARCHY_STAGE_B2B2_UI_COMPILE=passed
+
+      - name: Install official Android emulator and API 34 SDK system image
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk_root="${ANDROID_SDK_ROOT:-${ANDROID_HOME:?Android SDK is unavailable}}"
+          sdkmanager=""
+          for d in "$sdk_root/cmdline-tools/latest/bin" "$sdk_root/cmdline-tools/12.0/bin" "$sdk_root/tools/bin"; do
+            if [[ -x "$d/sdkmanager" && -x "$d/avdmanager" ]]; then sdkmanager="$d/sdkmanager"; break; fi
+          done
+          if [[ -z "$sdkmanager" ]]; then echo ANDROID_CMDLINE_TOOLS_MISSING; exit 1; fi
+          dirname -- "$sdkmanager" >> "$GITHUB_PATH"
+          timeout 8m "$sdkmanager" --sdk_root="$sdk_root" --install emulator platform-tools 'system-images;android-34;google_apis;x86_64' </dev/null
+      - name: Run exact stale hierarchy picker UI singleton and mandatory font/WM restoration probes
+        shell: bash
+        run: |
+          set -euo pipefail
+          verify_local_apks() {
+            local expected="$1" manifest="$RUNNER_TEMP/hierarchy-picker-ui-apk-hashes.txt"
+            local details permissions owner length uid digest app_sha test_sha
+            local -a entries
+            [[ "$expected" =~ ^[a-f0-9]{64}$ && -f "$manifest" && ! -L "$manifest" ]] || return 1
+            details="$(stat -c '%a %u %s' -- "$manifest")" || return 1
+            read -r permissions owner length <<< "$details" || return 1
+            uid="$(id -u)" || return 1
+            [[ "$permissions" == 600 && "$owner" == "$uid" && "$length" =~ ^[0-9]{1,3}$ ]] || return 1
+            (( length > 0 && length <= 512 )) || return 1
+            digest="$(sha256sum < "$manifest")" || return 1
+            [[ "$digest" == "$expected  -" ]] || return 1
+            readarray -t entries < "$manifest" || return 1
+            [[ "${#entries[@]}" == 2 ]] || return 1
+            app_sha="${entries[0]%% *}"
+            test_sha="${entries[1]%% *}"
+            [[ "$app_sha" =~ ^[a-f0-9]{64}$ && "$test_sha" =~ ^[a-f0-9]{64}$ &&
+               "${entries[0]}" == "$app_sha  next/app/build/outputs/apk/debug/app-debug.apk" &&
+               "${entries[1]}" == "$test_sha  next/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk" ]] || return 1
+            sha256sum --check --strict -- "$manifest"
+          }
+          verify_local_apks "${HIERARCHY_UI_APK_HASH_MANIFEST_SHA256:?missing pinned receipt}"
+          # Grant only the runner identity temporary access to its KVM device.
+          # Never change device ownership, global modes or user groups.
+          sdk_root="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
+          if [[ ! -c /dev/kvm ]]; then echo KVM_DEVICE_MISSING; exit 1; fi
+          if [[ -z "$sdk_root" || ! -x "$sdk_root/emulator/emulator" ]]; then echo EMULATOR_BINARY_MISSING; exit 1; fi
+          if ! command -v setfacl >/dev/null || ! command -v getfacl >/dev/null; then echo ACL_TOOLS_MISSING; exit 1; fi
+          runner_user="$(id -un)"
+          [[ "$(id -u)" != 0 ]]
+          acl="$(mktemp)"
+          acl_readback="$(mktemp)"
+          getfacl --absolute-names /dev/kvm > "$acl"
+          restore_acl() {
+            local result=0
+            if ! timeout 15s sudo -n setfacl --restore="$acl" >/dev/null 2>&1; then
+              echo QA_RESPONSIVE_CLEANUP_FAIL=kvm_acl_restore
+              result=1
+            fi
+            if ! timeout 10s getfacl --absolute-names /dev/kvm > "$acl_readback" ||
+               ! cmp -s -- "$acl" "$acl_readback"; then
+              echo QA_RESPONSIVE_CLEANUP_FAIL=kvm_acl_readback
+              result=1
+            fi
+            if ! rm -f -- "$acl" "$acl_readback"; then
+              echo QA_RESPONSIVE_CLEANUP_FAIL=kvm_acl_temp_cleanup
+              result=1
+            fi
+            if (( result == 0 )); then echo QA_KVM_ACL_RESTORED=passed; fi
+            return "$result"
+          }
+          early_cleanup() {
+            local rc=$?
+            trap - EXIT
+            if ! restore_acl; then rc=1; fi
+            exit "$rc"
+          }
+          trap early_cleanup EXIT
+          sudo -n setfacl -m "u:$runner_user:rw" /dev/kvm
+          [[ -r /dev/kvm && -w /dev/kvm ]] || { echo KVM_ACCESS_UNAVAILABLE; exit 1; }
+          timeout 30s "$sdk_root/emulator/emulator" -accel-check
+          echo EMULATOR_ACCEL_CHECK=passed
+
+          scratch="$(mktemp -d "$RUNNER_TEMP/android-boot.XXXXXXXX")"
+          export ANDROID_USER_HOME="$scratch/user"
+          export ANDROID_AVD_HOME="$scratch/avd"
+          mkdir -p "$ANDROID_USER_HOME" "$ANDROID_AVD_HOME"
+          adb="$sdk_root/platform-tools/adb"
+          emulator="$sdk_root/emulator/emulator"
+          proc=""
+          owner_start=""
+          booted=0
+          name="github_qa_avd_${GITHUB_RUN_ID}_${GITHUB_RUN_ATTEMPT}"
+          serial=emulator-5582
+          process_guard() {
+            PYTHONDONTWRITEBYTECODE=1 timeout 40s python3 - "$1" "$proc" "$owner_start" "$$" "$sdk_root" "$name" <<'PIDGUARD'
+          import os, pathlib, select, signal, sys
+          op, pid_s, expected, owner_s, sdk, avd = sys.argv[1:]
+          pid, owner = int(pid_s), int(owner_s)
+          proc = pathlib.Path("/proc") / str(pid)
+          def require(ok, stage):
+              if not ok:
+                  raise SystemExit("QA_OWNED_PROCESS_FAIL=" + stage)
+          def identity():
+              require(proc.stat().st_uid == os.getuid(), "uid")
+              fields = (proc / "stat").read_text().rsplit(")", 1)[1].split()
+              require(len(fields) > 19 and int(fields[1]) == owner, "parent")
+              require(fields[0] not in ("Z", "X", "x"), "not_live")
+              return fields[19]
+          try:
+              if op == "capture":
+                  require(not expected, "unexpected_start")
+                  print(identity())
+              else:
+                  require(op in ("check", "stop") and expected.isascii() and expected.isdigit(), "arguments")
+                  require(identity() == expected, "start_identity")
+                  fd = os.pidfd_open(pid)
+                  try:
+                      require(identity() == expected, "pidfd_identity")
+                      exe = (proc / "exe").resolve(strict=True)
+                      sdk_emulator = (pathlib.Path(sdk) / "emulator").resolve(strict=True)
+                      require(exe.is_relative_to(sdk_emulator) and exe.name in
+                              ("emulator", "qemu-system-x86_64", "qemu-system-x86_64-headless"), "executable")
+                      argv = (proc / "cmdline").read_bytes().split(b"\0")
+                      require(argv[-1:] == [b""], "cmdline")
+                      for flag, value in ((b"-avd", avd.encode("ascii")), (b"-port", b"5582")):
+                          require(argv.count(flag) == 1 and argv.index(flag) + 1 < len(argv)
+                                  and argv[argv.index(flag) + 1] == value, "avd_args")
+                      poll = select.poll()
+                      poll.register(fd, select.POLLIN)
+                      require(not poll.poll(0), "already_exited")
+                      if op == "stop":
+                          # PIDFD binds this single process identity; no PID reuse race,
+                          # broad kill, forced kill, retry, or unrelated device action.
+                          signal.pidfd_send_signal(fd, signal.SIGTERM)
+                          require(bool(poll.poll(30000)), "stop_timeout")
+                          print("QA_OWNED_PROCESS_EXIT=pidfd:passed")
+                  finally:
+                      os.close(fd)
+          except (OSError, ValueError, IndexError):
+              raise SystemExit("QA_OWNED_PROCESS_FAIL=identity_or_signal")
+          PIDGUARD
+          }
+          exact_serial_name() {
+            local listed current
+            listed="$(timeout 10s "$adb" devices | tr -d '\r')" || return 1
+            [[ "$(grep -Ec "^$serial[[:space:]]" <<< "$listed")" == 1 ]] || return 1
+            current="$(timeout 8s "$adb" -s "$serial" emu avd name | tr -d '\r' | sed -n '1p')" || return 1
+            [[ "$current" == "$name" ]]
+          }
+          owned_device() {
+            local user
+            process_guard check && exact_serial_name || return 1
+            user="$(timeout 8s "$adb" -s "$serial" shell am get-current-user | tr -d '\r')" || return 1
+            [[ "$user" == 0 ]]
+          }
+          stop_owned() {
+            local listed state deadline
+            [[ -n "$owner_start" ]] || { echo QA_RESPONSIVE_CLEANUP_FAIL=missing_pid_identity; return 1; }
+            process_guard check || { echo QA_RESPONSIVE_CLEANUP_FAIL=owned_process_identity; return 1; }
+            listed="$(timeout 10s "$adb" devices | tr -d '\r')" ||
+              { echo QA_RESPONSIVE_CLEANUP_FAIL=device_list; return 1; }
+            if (( booted )) || grep -Eq "^$serial[[:space:]]" <<< "$listed"; then
+              exact_serial_name || { echo QA_RESPONSIVE_CLEANUP_FAIL=owned_serial_name; return 1; }
+            fi
+            process_guard stop || { echo QA_RESPONSIVE_CLEANUP_FAIL=owned_stop; return 1; }
+            if wait "$proc"; then state=0; else state=$?; fi
+            [[ "$state" == 0 || "$state" == 143 ]] ||
+              { echo QA_RESPONSIVE_CLEANUP_FAIL=owned_exit_status; return 1; }
+            deadline=$((SECONDS + 12))
+            while :; do
+              listed="$(timeout 5s "$adb" devices | tr -d '\r')" ||
+                { echo QA_RESPONSIVE_CLEANUP_FAIL=poststop_devices; return 1; }
+              if ! grep -Eq "^$serial[[:space:]]" <<< "$listed"; then
+                echo QA_OWNED_AVD_STOP_AND_SERIAL_ABSENT=passed
+                return 0
+              fi
+              if (( SECONDS >= deadline )); then
+                echo QA_RESPONSIVE_CLEANUP_FAIL=owned_serial_persisted
+                return 1
+              fi
+              sleep 1
+            done
+          }
+          geometry_armed=0
+          original_size=""
+          original_density=""
+          original_font_class=""
+          original_font_shell=""
+          font_probe() {
+            owned_device || { echo QA_RESPONSIVE_CLEANUP_FAIL=font_probe_owned_device; return 1; }
+            verify_installed || return 1
+            verify_local_apks "$HIERARCHY_UI_APK_HASH_MANIFEST_SHA256" >/dev/null || return 1
+            [[ "$(git -C next hash-object .github/qa/hierarchy_picker_instrumentation.py)" == e6c033edd8cea555652efb060b808ecd18fb5a67 ]] || return 1
+            owned_device || { echo QA_RESPONSIVE_CLEANUP_FAIL=font_probe_owned_device; return 1; }
+            PYTHONDONTWRITEBYTECODE=1 python3 "$probe_script" "$adb" "$serial" font "$1" "$2"
+          }
+          cleanup() {
+            local rc=$? restored=1 current_name=""
+            local size_after="" density_after="" font_after="" final=""
+            local size_ok density_ok font_ok reads_ok settle_until
+            trap - EXIT
+            cleanup_fail() {
+              printf 'QA_RESPONSIVE_CLEANUP_FAIL=%s\n' "$1"
+              restored=0
+            }
+            if (( geometry_armed )); then
+              if [[ -z "$proc" ]] || ! owned_device; then
+                cleanup_fail owned_device_or_user_identity
+              elif ! current_name="$(timeout 8s "$adb" -s "$serial" emu avd name 2>/dev/null | tr -d '\r' | sed -n '1p')"; then
+                cleanup_fail identity_command
+              elif [[ "$current_name" != "$name" ]]; then
+                cleanup_fail identity_mismatch
+              else
+                # Only WM overrides were changed. Exact one reset each, no font setter.
+                { owned_device && timeout 15s "$adb" -s "$serial" shell wm size reset >/dev/null 2>&1; } || cleanup_fail size_reset_command
+                { owned_device && timeout 15s "$adb" -s "$serial" shell wm density reset >/dev/null 2>&1; } || cleanup_fail density_reset_command
+                # Bounded read-only settling, exact physical and raw-shell
+                # readback. Shell "null" alone is not proof of absence: final
+                # probe below uses nullable raw Android Settings.getString.
+                settle_until=$((SECONDS + 8))
+                while :; do
+                  reads_ok=1 size_ok=0 density_ok=0 font_ok=0
+                  if size_after="$(timeout 3s "$adb" -s "$serial" shell wm size 2>/dev/null | tr -d '\r')"; then
+                    if [[ "$size_after" == "$original_size" ]]; then size_ok=1; fi
+                  else
+                    cleanup_fail size_read_command
+                    reads_ok=0
+                  fi
+                  if density_after="$(timeout 3s "$adb" -s "$serial" shell wm density 2>/dev/null | tr -d '\r')"; then
+                    if [[ "$density_after" == "$original_density" ]]; then density_ok=1; fi
+                  else
+                    cleanup_fail density_read_command
+                    reads_ok=0
+                  fi
+                  if font_after="$(timeout 3s "$adb" -s "$serial" shell settings --user 0 get system font_scale 2>/dev/null | tr -d '\r')"; then
+                    if [[ "$font_after" == "$original_font_shell" ]]; then font_ok=1; fi
+                  else
+                    cleanup_fail font_read_command
+                    reads_ok=0
+                  fi
+                  if (( ! reads_ok )); then break; fi
+                  if (( size_ok && density_ok && font_ok )); then break; fi
+                  if (( SECONDS >= settle_until )); then
+                    if (( ! size_ok )); then cleanup_fail size_mismatch; fi
+                    if (( ! density_ok )); then cleanup_fail density_mismatch; fi
+                    if (( ! font_ok )); then cleanup_fail font_raw_shell_mismatch; fi
+                    break
+                  fi
+                  sleep 1
+                done
+                if final="$(font_probe final "$original_font_class")" &&
+                   [[ "$final" == "QA_FONT_PROBE_RESULT=final:$original_font_class:3f800000:start1:pass0:exit0:runner-1:OK1" ]]; then
+                  printf '%s\n' "$final"
+                  # Recheck *all* restored settings after the actual final
+                  # configuration probe; exact original size/density and raw
+                  # shell font are mandatory along with its nullable raw evidence.
+                  if size_after="$(timeout 3s "$adb" -s "$serial" shell wm size 2>/dev/null | tr -d '\r')"; then
+                    if [[ "$size_after" != "$original_size" ]]; then cleanup_fail final_size_mismatch; fi
+                  else
+                    cleanup_fail final_size_read_command
+                  fi
+                  if density_after="$(timeout 3s "$adb" -s "$serial" shell wm density 2>/dev/null | tr -d '\r')"; then
+                    if [[ "$density_after" != "$original_density" ]]; then cleanup_fail final_density_mismatch; fi
+                  else
+                    cleanup_fail final_density_read_command
+                  fi
+                  if font_after="$(timeout 3s "$adb" -s "$serial" shell settings --user 0 get system font_scale 2>/dev/null | tr -d '\r')"; then
+                    if [[ "$font_after" != "$original_font_shell" ]]; then cleanup_fail final_font_shell_mismatch; fi
+                  else
+                    cleanup_fail final_font_read_command
+                  fi
+                  if ! owned_device; then
+                    cleanup_fail final_config_owner
+                  elif ! config_after="$(timeout 8s "$adb" -s "$serial" shell am get-config | tr -d '\r')"; then
+                    cleanup_fail final_config_read_command
+                  elif [[ "$config_after" != "$original_config" ]]; then
+                    cleanup_fail final_config_mismatch
+                  fi
+                else
+                  cleanup_fail font_final_probe
+                fi
+              fi
+              if (( restored )); then
+                echo QA_BRANCH_GEOMETRY_BASELINE_RESTORED=passed
+              else
+                echo QA_BRANCH_GEOMETRY_BASELINE_RESTORE_FAILED
+                rc=1
+              fi
+            fi
+            if [[ -n "$proc" ]]; then
+              if ! stop_owned; then rc=1; fi
+            fi
+            if ! restore_acl; then rc=1; fi
+            exit "$rc"
+          }
+          trap cleanup EXIT
+          initial_devices="$(timeout 15s "$adb" devices | tr -d '\r')"
+          if grep -Eq "^$serial[[:space:]]" <<< "$initial_devices"; then echo SERIAL_IN_USE; exit 1; fi
+          timeout 90s avdmanager create avd --name "$name" --package 'system-images;android-34;google_apis;x86_64' <<< no
+          "$emulator" -avd "$name" -port 5582 -accel on -no-window -no-snapshot -no-audio -no-boot-anim -gpu swiftshader > "$scratch/emulator.log" 2>&1 &
+          proc=$!
+          owner_start="$(process_guard capture)"
+          [[ "$owner_start" =~ ^[0-9]+$ ]]
+          booted=0
+          deadline=$((SECONDS + 360))
+          while (( SECONDS < deadline )); do
+            if ! kill -0 "$proc" 2>/dev/null; then echo AVD_PROCESS_EXITED; exit 1; fi
+            ready="$(timeout 8s "$adb" -s "$serial" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)"
+            if [[ "$ready" == 1 ]] && timeout 8s "$adb" -s "$serial" shell pm path android >/dev/null 2>&1; then
+              details="$(timeout 8s "$adb" -s "$serial" emu avd name | tr -d '\r')"
+              api="$(timeout 8s "$adb" -s "$serial" shell getprop ro.build.version.sdk | tr -d '\r')"
+              [[ "$(printf '%s\n' "$details" | sed -n '1p')" == "$name" && "$api" == 34 ]]
+              booted=1
+              break
+            fi
+            sleep 3
+          done
+          if [[ "$booted" != 1 ]]; then
+            echo ANDROID_BOOT_TIMEOUT
+            exit 1
+          fi
+
+          owned_device || { echo QA_OWNED_DEVICE_OR_USER_UNCONFIRMED; exit 1; }
+          echo QA_OWNED_AVD_AND_USER0=passed
+          fingerprint="$(timeout 8s "$adb" -s "$serial" shell getprop ro.build.fingerprint | tr -d '\r')"
+          hardware="$(timeout 8s "$adb" -s "$serial" shell getprop ro.hardware | tr -d '\r')"
+          model="$(timeout 8s "$adb" -s "$serial" shell getprop ro.product.model | tr -d '\r')"
+          [[ "$api" == 34 && "$hardware" == ranchu && "$model" == sdk_gphone64_x86_64 && "$fingerprint" == "google/sdk_gphone64_x86_64/emu64xa:14/UE1A.230829.050/12077443:userdebug/dev-keys" ]]
+          printf 'QA_ANDROID_API=%s\nQA_ANDROID_HARDWARE=%s\nQA_ANDROID_MODEL=%s\nQA_ANDROID_FINGERPRINT=%s\n' "$api" "$hardware" "$model" "$fingerprint"
+          echo ANDROID_API34_BOOT=passed
+
+          # Observe the same en-US system locale; never change locale or clear/reinitialize an install.
+          locale="$(timeout 8s "$adb" -s "$serial" shell getprop persist.sys.locale | tr -d '\r')"
+          if [[ -z "$locale" ]]; then
+            locale="$(timeout 8s "$adb" -s "$serial" shell getprop ro.product.locale | tr -d '\r')"
+          fi
+          [[ "$locale" == en-US ]]
+          echo QA_ANDROID_LOCALE=en-US
+          for pkg in cn.levanll.inventory cn.levanll.inventory.test cn.levanll.inventory.next cn.levanll.inventory.next.test; do
+            existing="$(timeout 12s "$adb" -s "$serial" shell pm list packages --user 0 "$pkg" | tr -d '\r')"
+            if grep -Fxq "package:$pkg" <<< "$existing"; then echo PACKAGE_ALREADY_PRESENT; exit 1; fi
+          done
+          install_exact() {
+            owned_device || { echo QA_OWNED_INSTALL_DEVICE_UNCONFIRMED; return 1; }
+            local output
+            output="$(timeout 60s "$adb" -s "$serial" install --user 0 "$@" | tr -d '\r')" || return 1
+            [[ "$(grep -Fxc Success <<< "$output")" == 1 ]] || return 1
+          }
+          verify_local_apks "$HIERARCHY_UI_APK_HASH_MANIFEST_SHA256"
+          install_exact next/app/build/outputs/apk/debug/app-debug.apk
+          verify_local_apks "$HIERARCHY_UI_APK_HASH_MANIFEST_SHA256"
+          install_exact -t next/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+          verify_installed() {
+            owned_device || { echo QA_OWNED_INSTALLED_DEVICE_UNCONFIRMED; return 1; }
+            local pkg listed
+            for pkg in cn.levanll.inventory.next cn.levanll.inventory.next.test; do
+              listed="$(timeout 12s "$adb" -s "$serial" shell pm list packages --user 0 "$pkg" | tr -d '\r')" || return 1
+              [[ "$(grep -Fxc "package:$pkg" <<< "$listed")" == 1 ]] || return 1
+            done
+            for pkg in cn.levanll.inventory cn.levanll.inventory.test; do
+              listed="$(timeout 12s "$adb" -s "$serial" shell pm list packages --user 0 "$pkg" | tr -d '\r')" || return 1
+              if grep -Fxq "package:$pkg" <<< "$listed"; then return 1; fi
+            done
+            local runner
+            runner="$(timeout 12s "$adb" -s "$serial" shell pm list instrumentation cn.levanll.inventory.next | tr -d '\r')" || return 1
+            [[ "$runner" == "instrumentation:cn.levanll.inventory.next.test/androidx.test.runner.AndroidJUnitRunner (target=cn.levanll.inventory.next)" ]]
+          }
+          verify_installed
+          echo NEXT_ONLY_DEBUG_APP_TEST_PAIR_INSTALLED=passed
+
+          # Install the exact fresh package pair FIRST to use a dedicated read-only
+          # target-process baseline probe before any device setting or seed mutation.
+          # The probe checks virgin DB sidecars before and after its observation.
+          probe_script="next/.github/qa/hierarchy_picker_instrumentation.py"
+          original_size="$(timeout 8s "$adb" -s "$serial" shell wm size | tr -d '\r')"
+          original_density="$(timeout 8s "$adb" -s "$serial" shell wm density | tr -d '\r')"
+          original_config="$(timeout 8s "$adb" -s "$serial" shell am get-config | tr -d '\r')"
+          [[ -n "$original_config" ]]
+          [[ "$original_size" =~ ^Physical\ size:\ [0-9]+x[0-9]+$ ]]
+          [[ "$original_density" =~ ^Physical\ density:\ [0-9]+$ ]]
+          baseline="$(font_probe baseline "")"
+          case "$baseline" in
+            "QA_FONT_PROBE_RESULT=baseline:ABSENT:3f800000:start1:pass0:exit0:runner-1:OK1")
+              original_font_class=ABSENT; original_font_shell=null ;;
+            "QA_FONT_PROBE_RESULT=baseline:ONE:3f800000:start1:pass0:exit0:runner-1:OK1")
+              original_font_class=ONE; original_font_shell=1 ;;
+            "QA_FONT_PROBE_RESULT=baseline:CANONICAL:3f800000:start1:pass0:exit0:runner-1:OK1")
+              original_font_class=CANONICAL; original_font_shell=1.0 ;;
+            "QA_FONT_PROBE_RESULT=baseline:TWO_DECIMALS:3f800000:start1:pass0:exit0:runner-1:OK1")
+              original_font_class=TWO_DECIMALS; original_font_shell=1.00 ;;
+            *) echo QA_RESPONSIVE_BASELINE_INVALID; exit 1 ;;
+          esac
+          printf '%s\n' "$baseline"
+          font_before="$(timeout 8s "$adb" -s "$serial" shell settings --user 0 get system font_scale | tr -d '\r')"
+          [[ "$font_before" == "$original_font_shell" ]]
+          [[ -n "$proc" ]] && kill -0 "$proc" 2>/dev/null
+          if ! pre_mutation_name="$(timeout 8s "$adb" -s "$serial" emu avd name 2>/dev/null | tr -d '\r' | sed -n '1p')"; then
+            echo QA_RESPONSIVE_PREMUTATION_IDENTITY_COMMAND_FAILED
+            exit 1
+          fi
+          if [[ "$pre_mutation_name" != "$name" ]]; then
+            echo QA_RESPONSIVE_PREMUTATION_IDENTITY_MISMATCH
+            exit 1
+          fi
+          # Arm restoration before first WM mutation, including partial failure. Never change font.
+          owned_device || { echo QA_OWNED_DEVICE_OR_USER_CHANGED; exit 1; }
+          echo QA_OWNED_AVD_USER0_PREMUTATION=passed
+          geometry_armed=1
+          { owned_device && timeout 15s "$adb" -s "$serial" shell wm size 800x1280 >/dev/null; } || { echo QA_OWNED_DEVICE_OR_USER_CHANGED; exit 1; }
+          { owned_device && timeout 15s "$adb" -s "$serial" shell wm density 320 >/dev/null; } || { echo QA_OWNED_DEVICE_OR_USER_CHANGED; exit 1; }
+          sleep 3
+          size_now="$(timeout 8s "$adb" -s "$serial" shell wm size | tr -d '\r')"
+          density_now="$(timeout 8s "$adb" -s "$serial" shell wm density | tr -d '\r')"
+          font_now="$(timeout 8s "$adb" -s "$serial" shell settings --user 0 get system font_scale | tr -d '\r')"
+          config_now="$(timeout 8s "$adb" -s "$serial" shell am get-config | tr -d '\r')"
+          [[ -n "$config_now" ]]
+          [[ "$size_now" == "$original_size"$'\n''Override size: 800x1280' ]]
+          [[ "$density_now" == "$original_density"$'\n''Override density: 320' ]]
+          [[ "$font_now" == "$original_font_shell" ]]
+          echo QA_BRANCH_GEOMETRY_HOST=normal:800x1280:density320:font1.0
+          # Fixed normal profile and one stale method, verified in the pinned real Activity fixture.
+          # Virgin private synthetic data; no production data, release, upload or external calls.
+          # Only the modal method authorizes one synthetic -1 and Keep, never Delete.
+          # Long chunks sampled at real lazy indices, not global glyph visibility.
+          # Held evidence does not assert native midquery cancellation or sole cause.
+          owned_device || { echo QA_OWNED_UI_DISPATCH_DEVICE_UNCONFIRMED; exit 1; }
+          verify_installed
+          verify_local_apks "$HIERARCHY_UI_APK_HASH_MANIFEST_SHA256"
+          [[ "$(git -C next hash-object .github/qa/hierarchy_picker_instrumentation.py)" == e6c033edd8cea555652efb060b808ecd18fb5a67 ]]
+          owned_device || { echo QA_OWNED_UI_DISPATCH_DEVICE_UNCONFIRMED; exit 1; }
+          echo QA_OWNED_AVD_USER0_UI_DISPATCH=passed
+          PYTHONDONTWRITEBYTECODE=1 python3 "$probe_script" "$adb" "$serial" stale
+          verify_installed
+          owned_device || { echo QA_OWNED_UI_READBACK_DEVICE_UNCONFIRMED; exit 1; }
+          size_after_ui="$(timeout 8s "$adb" -s "$serial" shell wm size | tr -d '\r')"
+          density_after_ui="$(timeout 8s "$adb" -s "$serial" shell wm density | tr -d '\r')"
+          font_after_ui="$(timeout 8s "$adb" -s "$serial" shell settings --user 0 get system font_scale | tr -d '\r')"
+          config_after_ui="$(timeout 8s "$adb" -s "$serial" shell am get-config | tr -d '\r')"
+          [[ "$config_after_ui" == "$config_now" ]]
+          [[ "$size_after_ui" == "$size_now" && "$density_after_ui" == "$density_now" && "$font_after_ui" == "$font_now" ]]
+          echo QA_HIERARCHY_UI_PROFILE_UNCHANGED=passed
+          echo INVENTORY_NEXT_CATEGORY_HIERARCHY_STAGE_B2B2_UI_STALE_API34=passed
