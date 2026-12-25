@@ -516,6 +516,22 @@ class InventoryService(private val db: AppDatabase) {
     }
 
     /**
+     * Read a point-in-time count of stored rows matching [listUsedUp].
+     * The same raw keyword and legacy descendant filter apply. No projection
+     * validation or guarantee about a later list read; failures propagate.
+     */
+    internal suspend fun countUsedUp(kw: String, categoryId: Long?): Long {
+        val escapedKeyword = escapeStockSearchLiteral(kw)
+        val barcodeKeyword = kw.takeUnless { it.isBlank() }
+        return if (categoryId == null) {
+            itemDao.countUsedUp(escapedKeyword, barcodeKeyword, 0, listOf(-1L))
+        } else {
+            val ids = catDao.listDescendantIds(categoryId)
+            itemDao.countUsedUp(escapedKeyword, barcodeKeyword, 1, ids.ifEmpty { listOf(-1L) })
+        }
+    }
+
+    /**
      * 把已用完的商品恢复到库存：数量加回指定值，并写一条入库流水。
      * @return 是否恢复了库存；该条目已重新入库时不重复写流水。
      */
