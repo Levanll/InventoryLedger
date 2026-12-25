@@ -21,6 +21,8 @@ import cn.levanll.inventory.domain.InboundResult
 import cn.levanll.inventory.domain.InventoryService
 import cn.levanll.inventory.domain.InventorySearchWindow
 import cn.levanll.inventory.domain.InventoryWindowLimits
+import cn.levanll.inventory.domain.ItemJournalObservation
+import cn.levanll.inventory.domain.ItemJournalReader
 import cn.levanll.inventory.domain.MonthItemRow
 import cn.levanll.inventory.domain.MonthOverview
 import cn.levanll.inventory.domain.PhysicalCountService
@@ -345,6 +347,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** One explicit read of the global expiry review; no stock/alert refresh. */
     internal suspend fun readExpiryReview(): ExpiryReviewObservation = withContext(Dispatchers.IO) {
         ExpiryReviewReader(db).observe()
+    }
+
+    /** The selected screen owns this one exact item read; no stock or stats mutation. */
+    internal suspend fun readItemJournal(itemId: Long): ItemJournalObservation = withContext(Dispatchers.IO) {
+        ItemJournalReader(db).observe(itemId)
     }
 
     /** Explicit caller-owned read of the existing local recovery contract, never a file or restore. */
