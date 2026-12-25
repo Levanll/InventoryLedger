@@ -11,9 +11,11 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 
 /**
- * Explicit read-only category graph observation. No item/stock reads, writes,
- * recursive SQL, migration, logging, files or network. Room owns this new
- * transaction. Limits bound projected output, not SQLite's internal work.
+ * Explicit read-only observations. observe() reads only the category graph;
+ * observeSelectedStock() validates that graph and reads existing active and
+ * used-up item queries within the same Room transaction. No writes, recursive
+ * SQL, migration, logging, files or network. Limits bound the category graph
+ * and active prefix, not unpaged used-up rows or SQLite's internal work.
  */
 internal class CategoryHierarchyReader(private val db: AppDatabase) {
     suspend fun observe(): CategoryHierarchyObservation {
@@ -37,6 +39,72 @@ internal class CategoryHierarchyReader(private val db: AppDatabase) {
         }
         currentCoroutineContext().ensureActive()
         return result
+    }
+
+    /**
+     * New explicit hierarchy-only read. Legacy root/All searches still call
+     * their existing service paths. The fresh graph and BOTH existing item
+     * queries share this one Room transaction. No cached descendants or DML.
+     */
+    suspend fun observeSelectedStock(
+        requested: HierarchyStockScope?,
+        keyword: String,
+        limit: Int
+    ): HierarchyStockObservation {
+        currentCoroutineContext().ensureActive()
+        if (requested == null || !InventoryWindowLimits.valid(limit)) return HierarchyStockObservation.InvalidRequest
+        val result = try {
+            if (!db.isOpen || nestedTransaction()) HierarchyStockObservation.ReadFailed
+            else db.withTransaction {
+                val sql = db.openHelper.readableDatabase
+                if (!sql.inTransaction()) HierarchyStockObservation.ReadFailed
+                else readSelectedStock(sql, requested, keyword, limit)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: SQLiteException) {
+            HierarchyStockObservation.ReadFailed
+        } catch (_: IllegalStateException) {
+            HierarchyStockObservation.ReadFailed
+        } catch (e: RuntimeException) {
+            if (e.javaClass.name != "android.database.CursorWindowAllocationException") throw e
+            HierarchyStockObservation.ReadFailed
+        }
+        currentCoroutineContext().ensureActive()
+        return result
+    }
+
+    private suspend fun readSelectedStock(
+        sql: SupportSQLiteDatabase,
+        requested: HierarchyStockScope,
+        keyword: String,
+        limit: Int
+    ): HierarchyStockObservation {
+        val observed = read(sql)
+        currentCoroutineContext().ensureActive()
+        val graph = when (observed) {
+            is CategoryHierarchyObservation.Ready -> observed.hierarchy
+            CategoryHierarchyObservation.TooMany -> return HierarchyStockObservation.TooManyCategories
+            CategoryHierarchyObservation.TooMuchText -> return HierarchyStockObservation.TooMuchCategoryText
+            CategoryHierarchyObservation.Unsupported -> return HierarchyStockObservation.Unsupported
+            CategoryHierarchyObservation.ReadFailed -> return HierarchyStockObservation.ReadFailed
+        }
+        val chosen = graph.select(requested.selectedId) as? HierarchySelection.Ready
+            ?: return HierarchyStockObservation.SelectionUnavailable
+        if (!requested.matches(chosen.selected)) return HierarchyStockObservation.SelectionUnavailable
+        val descendants = chosen.descendantIds
+        if (!validHierarchyDescendants(requested, descendants)) return HierarchyStockObservation.Unsupported
+        val escaped = escapeStockSearchLiteral(keyword)
+        val barcode = keyword.takeUnless { it.isBlank() }
+        val now = System.currentTimeMillis()
+        currentCoroutineContext().ensureActive()
+        val dao = db.itemDao()
+        val active = dao.search(escaped, barcode, 1, descendants, now, limit + 1, 0)
+        currentCoroutineContext().ensureActive()
+        val usedUp = dao.listUsedUp(escaped, barcode, 1, descendants, now)
+        currentCoroutineContext().ensureActive()
+        return hierarchyStockResult(requested, descendants, active, usedUp, limit, now)
+            ?: HierarchyStockObservation.Unsupported
     }
 
     @SuppressLint("RestrictedApi")
