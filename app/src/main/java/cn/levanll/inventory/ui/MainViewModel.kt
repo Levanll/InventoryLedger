@@ -26,6 +26,8 @@ import cn.levanll.inventory.domain.InventorySearchWindow
 import cn.levanll.inventory.domain.InventoryWindowLimits
 import cn.levanll.inventory.domain.ItemJournalObservation
 import cn.levanll.inventory.domain.ItemJournalReader
+import cn.levanll.inventory.domain.RemovedItemObservation
+import cn.levanll.inventory.domain.RemovedItemReader
 import cn.levanll.inventory.domain.MonthItemRow
 import cn.levanll.inventory.domain.MonthOverview
 import cn.levanll.inventory.domain.PhysicalCountService
@@ -363,6 +365,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** The selected screen owns this one exact item read; no stock or stats mutation. */
     internal suspend fun readItemJournal(itemId: Long): ItemJournalObservation = withContext(Dispatchers.IO) {
         ItemJournalReader(db).observe(itemId)
+    }
+
+    /** Explicit caller-owned global retained removed-item read. No history or restore. */
+    internal suspend fun readRemovedItems(): RemovedItemObservation = withContext(Dispatchers.IO) {
+        RemovedItemReader(db).observe()
     }
 
     /** Explicit caller-owned read of the existing local recovery contract, never a file or restore. */

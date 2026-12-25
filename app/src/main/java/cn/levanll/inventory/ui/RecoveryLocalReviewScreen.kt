@@ -39,7 +39,7 @@ import kotlinx.coroutines.flow.collect
 
 /** A nested Settings page, not an additional modal competing with the global update dialogs. */
 @Composable
-internal fun RecoveryLocalReviewScreen(vm: MainViewModel, onClose: () -> Unit) {
+internal fun RecoveryLocalReviewScreen(vm: MainViewModel, onClose: () -> Unit, isCurrent: () -> Boolean = { true }) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val scope = rememberCoroutineScope()
     val settings by vm.settings.collectAsState()
@@ -52,7 +52,7 @@ internal fun RecoveryLocalReviewScreen(vm: MainViewModel, onClose: () -> Unit) {
         download: DownloadUiState = vm.download.value,
         inventory: InventoryUiState = vm.inventory.value,
         count: CountDialogState = vm.physicalCountDialog.value
-    ): Boolean = lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
+    ): Boolean = isCurrent() && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
         recoveryReviewAllowed(settings, download, inventory.allowsRestockAfterExpiry, count === CountDialogState.Closed)
     fun gateNow(): Boolean = gateWith()
     val controller = remember(vm, scope, lifecycle) {
@@ -90,8 +90,7 @@ internal fun RecoveryLocalReviewScreen(vm: MainViewModel, onClose: () -> Unit) {
         vm.physicalCountDialog.collect { observed -> if (!gateWith(count = observed) || !gateNow()) controller.preempt() }
     }
     fun close() {
-        controller.dispose()
-        onClose()
+        try { onClose() } finally { controller.dispose() }
     }
     BackHandler { close() }
 
