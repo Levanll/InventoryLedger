@@ -12,6 +12,9 @@ import cn.levanll.inventory.data.db.SeedData
 import cn.levanll.inventory.domain.AppException
 import cn.levanll.inventory.domain.BarcodeLookupService
 import cn.levanll.inventory.domain.CategoryService
+import cn.levanll.inventory.domain.CategoryHierarchyObservation
+import cn.levanll.inventory.domain.CategoryHierarchyReader
+import cn.levanll.inventory.domain.HierarchyStockObservation
 import cn.levanll.inventory.domain.ClassifyService
 import cn.levanll.inventory.domain.Constants
 import cn.levanll.inventory.domain.DetailRow
@@ -65,8 +68,12 @@ enum class LaunchExpiryDecision { PENDING, RESOLVED, UNAVAILABLE }
 data class InventoryFilterScope(
     val keyword: String,
     val categoryId: Long?,
-    val windowLimit: Int = InventoryWindowLimits.INITIAL
-)
+    val windowLimit: Int = InventoryWindowLimits.INITIAL,
+    val hierarchySelection: HierarchyFilterSelection? = null
+) {
+    internal val valid: Boolean get() = InventoryWindowLimits.valid(windowLimit) &&
+        (hierarchySelection == null || categoryId == null)
+}
 
 /** 库存页 UI 状态 */
 data class InventoryUiState(
@@ -105,9 +112,13 @@ data class InventoryUiState(
     val visibleRowsScope: InventoryFilterScope? = null,
     val filterLoadFailed: Boolean = false,
     // An empty list is not a successful expiry decision until the first read returns.
-    val launchExpiryDecision: LaunchExpiryDecision = LaunchExpiryDecision.PENDING
+    val launchExpiryDecision: LaunchExpiryDecision = LaunchExpiryDecision.PENDING,
+    val hierarchySelection: HierarchyFilterSelection? = null,
+    val hierarchyFailure: HierarchyFilterFailure? = null
 ) {
-    val ownsVisibleRows: Boolean get() = visibleRowsScope == InventoryFilterScope(keyword, selectedCat, requestedWindowLimit)
+    internal val filterScope: InventoryFilterScope get() = InventoryFilterScope(keyword, selectedCat, requestedWindowLimit, hierarchySelection)
+    val ownsVisibleRows: Boolean get() = filterScope.valid && visibleRowsScope == filterScope &&
+        (hierarchySelection == null || hierarchyFailure == null)
     internal val allowsRestockAfterExpiry: Boolean get() =
         launchExpiryDecision == LaunchExpiryDecision.RESOLVED && expiredDialogShown && expiredOnLaunch.isEmpty()
 }
@@ -361,21 +372,41 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         return RecoveryLocalReview(db).observe(version)
     }
 
+    /** Read-only category graph for a future explicitly owned picker. */
+    internal suspend fun readCategoryHierarchy(): CategoryHierarchyObservation = withContext(Dispatchers.IO) {
+        CategoryHierarchyReader(db).observe()
+    }
+
     fun refreshInventory() {
-        val request = beginInventoryRefresh()
+        val request = beginInventoryRefresh() ?: return
         viewModelScope.launch { refreshInventoryRead(request) }
     }
 
-    private fun beginInventoryRefresh(): InventoryRefreshGate.Request {
+    private fun admitInventory(
+        expected: InventoryUiState, intended: InventoryUiState
+    ): InventoryRefreshGate.Request? = admitInventoryRead(
+        inventoryRefresh, expected, intended, { _inventory.value }, { _inventory.value = it }
+    )
+
+    private fun beginInventoryRefresh(): InventoryRefreshGate.Request? {
         val filter = _inventory.value
-        val request = inventoryRefresh.begin(filter.keyword, filter.selectedCat, filter.requestedWindowLimit)
-        if (!filter.ownsVisibleRows && (!filter.loading || filter.filterLoadFailed)) {
-            _inventory.value = filter.copy(loading = true, filterLoadFailed = false)
-        }
-        return request
+        return admitInventory(filter, intendedInventoryRefresh(filter))
     }
 
+    private fun startIntendedInventory(expected: InventoryUiState, intended: InventoryUiState): Boolean {
+        val request = admitInventory(expected, intended) ?: return false
+        viewModelScope.launch { refreshInventoryRead(request) }
+        return true
+    }
+
+    private fun publishInventory(
+        request: InventoryRefreshGate.Request, update: (InventoryUiState) -> InventoryUiState
+    ): Boolean = publishInventoryRead(
+        inventoryRefresh, request, { _inventory.value }, { _inventory.value = it }, update
+    )
+
     private suspend fun refreshInventoryRead(request: InventoryRefreshGate.Request, countRead: Boolean = false): Boolean {
+        if (request.hierarchySelection != null) return refreshHierarchyInventoryRead(request)
         var published = false
         try {
                 val r = withContext(Dispatchers.IO) {
@@ -390,11 +421,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         inv.listUsedUp(request.keyword, request.categoryId)
                     )
                 }
-                inventoryRefresh.publishIfCurrent(request) {
-                    published = true
-                    // 关键：在赋值的那一刻重新读取最新状态，而不是用协程启动前的快照。
-                    // 否则会覆盖掉并发写入的 expiredOnLaunch 等字段。
-                    _inventory.value = _inventory.value.copy(
+                published = publishInventory(request) { current ->
+                    // Merge into the latest state, never overwrite unrelated expiry/modal fields.
+                    current.copy(
                         items = r.window.rows,
                         hasMoreInStockMatches = r.window.hasMore,
                         cats = r.cats,
@@ -404,7 +433,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         inStockKinds = r.kinds,
                         expiringCount = r.expiring,
                         usedUp = r.usedUp,
-                        visibleRowsScope = InventoryFilterScope(request.keyword, request.categoryId, request.windowLimit),
+                        visibleRowsScope = request.scope,
                         loading = false,
                         filterLoadFailed = false
                     )
@@ -427,6 +456,94 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 }
             }
         return published
+    }
+
+    private data class GlobalInventory(
+        val cats: List<CategoryStat>, val recent: List<ItemWithCategory>,
+        val low: Int, val total: Double, val kinds: Int, val expiring: Int
+    )
+
+    private suspend fun readGlobalInventory(): GlobalInventory = GlobalInventory(
+        db.categoryDao().listRootStats(), inv.listRecentUsed(), inv.countLowStock(),
+        inv.totalQuantity(), inv.countInStock(), inv.countExpiringSoon()
+    )
+
+    private fun InventoryUiState.withGlobals(global: GlobalInventory): InventoryUiState = copy(
+        cats = global.cats, recent = global.recent, lowCount = global.low,
+        totalQty = global.total, inStockKinds = global.kinds, expiringCount = global.expiring
+    )
+
+    private sealed interface HierarchyRefresh {
+        data class Rows(val rows: HierarchyStockObservation.Ready, val global: GlobalInventory) : HierarchyRefresh
+        data class GlobalsOnly(val global: GlobalInventory) : HierarchyRefresh
+        data class Failure(val reason: HierarchyFilterFailure) : HierarchyRefresh
+    }
+
+    private fun hierarchyFailure(result: HierarchyStockObservation): HierarchyFilterFailure = when (result) {
+        HierarchyStockObservation.InvalidRequest -> HierarchyFilterFailure.INVALID_REQUEST
+        HierarchyStockObservation.SelectionUnavailable -> HierarchyFilterFailure.SELECTION_UNAVAILABLE
+        HierarchyStockObservation.TooManyCategories -> HierarchyFilterFailure.TOO_MANY_CATEGORIES
+        HierarchyStockObservation.TooMuchCategoryText -> HierarchyFilterFailure.TOO_MUCH_CATEGORY_TEXT
+        HierarchyStockObservation.Unsupported -> HierarchyFilterFailure.UNSUPPORTED
+        HierarchyStockObservation.ReadFailed -> HierarchyFilterFailure.READ_FAILED
+        is HierarchyStockObservation.Ready -> HierarchyFilterFailure.UNSUPPORTED
+    }
+
+    private fun publishHierarchyFailure(request: InventoryRefreshGate.Request, reason: HierarchyFilterFailure) {
+        publishInventory(request) { current -> hierarchyFailureState(current, request, reason) }
+    }
+
+    private suspend fun refreshHierarchyInventoryRead(request: InventoryRefreshGate.Request): Boolean {
+        val selection = request.hierarchySelection ?: return false
+        if (!ownsInventoryRead(inventoryRefresh, request, _inventory.value)) return false
+        return try {
+            val read = withContext(Dispatchers.IO) {
+                if (!request.hierarchyRowsAllowed) {
+                    // A passive stock/count/expiry refresh may update the independent
+                    // global summary, but must never re-adopt an explicitly refused path.
+                    HierarchyRefresh.GlobalsOnly(readGlobalInventory())
+                } else {
+                    val selected = CategoryHierarchyReader(db).observeSelectedStock(
+                        selection.scope, request.keyword, request.windowLimit
+                    )
+                    currentCoroutineContext().ensureActive()
+                    if (selected is HierarchyStockObservation.Ready) {
+                        if (selected.scope != selection.scope) HierarchyRefresh.Failure(HierarchyFilterFailure.UNSUPPORTED)
+                        else HierarchyRefresh.Rows(selected, readGlobalInventory())
+                    } else HierarchyRefresh.Failure(hierarchyFailure(selected))
+                }
+            }
+            currentCoroutineContext().ensureActive()
+            when (read) {
+                is HierarchyRefresh.Rows -> publishInventory(request) { current ->
+                    current.withGlobals(read.global).copy(
+                        items = read.rows.active.rows, usedUp = read.rows.usedUp,
+                        hasMoreInStockMatches = read.rows.active.hasMore,
+                        visibleRowsScope = request.scope, loading = false, filterLoadFailed = false,
+                        hierarchyFailure = null
+                    )
+                }
+                is HierarchyRefresh.GlobalsOnly -> {
+                    publishInventory(request) { current ->
+                        // Row failure remains the original typed refusal, not a new
+                        // selection decision; the argument is unused for global-only requests.
+                        hierarchyFailureState(current.withGlobals(read.global), request,
+                            HierarchyFilterFailure.READ_FAILED)
+                    }
+                    false // A count refresh must retain its warning: rows were not refreshed.
+                }
+                is HierarchyRefresh.Failure -> {
+                    publishHierarchyFailure(request, read.reason)
+                    false
+                }
+            }
+        } catch (e: CancellationException) {
+            if (viewModelScope.isActive) publishHierarchyFailure(request, HierarchyFilterFailure.READ_FAILED)
+            throw e
+        } catch (_: Exception) {
+            publishHierarchyFailure(request, HierarchyFilterFailure.READ_FAILED)
+            false
+        }
     }
 
     private data class Quad(
@@ -462,21 +579,29 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setKeyword(kw: String) {
         val current = _inventory.value
-        _inventory.value = changedInventoryFilter(current, kw, current.selectedCat) ?: return
-        refreshInventory()
+        val intended = changedInventoryKeyword(current, kw) ?: return
+        startIntendedInventory(current, intended)
     }
 
     fun setCategory(id: Long?) {
         val current = _inventory.value
-        _inventory.value = changedInventoryFilter(current, current.keyword, id) ?: return
-        refreshInventory()
+        val intended = changedInventoryFilter(current, current.keyword, id) ?: return
+        startIntendedInventory(current, intended)
+    }
+
+    /** No UI entry in this tranche; only a future owned picker may supply selection. */
+    internal fun applyHierarchySelection(displayed: InventoryUiState, selection: HierarchyFilterSelection): Boolean {
+        val current = _inventory.value
+        if (displayed !== current) return false
+        val intended = changedHierarchyFilter(current, selection) ?: return true
+        return startIntendedInventory(current, intended)
     }
 
     /** Only the currently rendered, successful window can request one expansion. */
     internal fun showMoreInventory(displayed: InventoryUiState) {
         val current = _inventory.value
-        _inventory.value = expandedInventoryWindow(displayed, current) ?: return
-        refreshInventory()
+        val intended = expandedInventoryWindow(displayed, current) ?: return
+        startIntendedInventory(current, intended)
     }
 
     /** 折叠 / 展开某个一级分类 */
@@ -1387,7 +1512,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
         return refreshCountOwnedReads(
             isCurrent = ::ownsStatsRefresh,
-            readInventory = { refreshInventoryRead(beginInventoryRefresh(), countRead = true) },
+            readInventory = { beginInventoryRefresh()?.let { refreshInventoryRead(it, countRead = true) } ?: false },
             readStats = {
                 withContext(Dispatchers.IO) {
                     val months = (listOf(YearMonth.now()) + stats.availableMonths()).distinct().sortedDescending()
