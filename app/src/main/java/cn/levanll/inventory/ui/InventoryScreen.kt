@@ -935,7 +935,8 @@ fun InventoryScreen(
                 } else if (journal.isClosed()) {
                     val picking = pickerState as? HierarchyPickerState.Owned
                     if (picking != null && picker.isRenderable(picking)) {
-                        HierarchyPickerDialog(picking, onChoose = { picker.choose(it) }, onRetry = { picker.retry(it) },
+                        HierarchyPickerDialog(picking, isCurrent = picker::isRenderable,
+                            onChoose = { picker.choose(it) }, onRetry = { picker.retry(it) },
                             onClear = { picker.clear(it) }, onClose = picker::close)
                     }
                 }
