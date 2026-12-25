@@ -75,7 +75,7 @@ internal data class RemovedDetailChunk(
     val escaped: String,
     val codePoints: String
 ) {
-    val key: String get() = "${field.name}.$index"
+    val key: String get() = "${this.field.name}.$index"
 }
 
 internal data class RemovedDetailPresentation(
