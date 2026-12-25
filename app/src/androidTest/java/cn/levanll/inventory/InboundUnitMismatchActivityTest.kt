@@ -309,6 +309,91 @@ class InboundUnitMismatchActivityTest {
         compose.waitUntil(20_000) { compose.onAllNodes(hasContentDescription(if (zh) "入库" else "Add Stock") and hasClickAction()).fetchSemanticsNodes().size == 1 }
         awaitVmIdle(s)
     }
+    /** Diagnostic only: the original strict acceptance methods remain unchanged. */
+    @Test fun observeNormalAppendLabelSemanticLayoutDiagnostic() = withSession("normal") { s ->
+        val zh = true
+        openManual(s, zh)
+        replaceField("例如：牛奶", name, "NAME")
+        replaceField("例如：全脂 250ml", spec, "SPEC")
+        settleIme(s)
+        compose.waitUntil(20_000) { s.vm.inbound.value.suggests.any { it.id == s.id } }
+        awaitVmIdle(s)
+        chooseUnit(s, zh, "件", "件", "瓶", "瓶")
+        quantity(s, zh, "瓶", "2")
+        expectDraft(s, "瓶", 2.0)
+        val before = witness(s)
+        val d = saveDuplicate(s, zh)
+        gate(!currentIme(s) && s.vm.inbound.value.dupPayload === d && !d.canAppend, "DIAG_EXACT_MISMATCH")
+        val a = one(hasTestTag("inbound.duplicate.append")).assertIsNotEnabled()
+        val b = one(hasTestTag("inbound.duplicate.separate")).assertIsEnabled()
+        val c = one(hasTestTag("inbound.duplicate.edit")).assertIsEnabled()
+        val aa = visibleBounds(a, "APPEND", 48f)
+        val bb = visibleBounds(b, "SEPARATE", 48f)
+        val cc = visibleBounds(c, "EDIT", 48f)
+        gate(aa.bottom <= bb.top + 1f && bb.bottom <= cc.top + 1f, "ACTION_DISJOINT")
+        val expected = "追加数量"
+        val child = one(hasAnyAncestor(hasTestTag("inbound.duplicate.append")) and hasText(expected) and
+            SemanticsMatcher.keyIsDefined(SemanticsActions.GetTextLayoutResult), true)
+        child.assertTextEquals(expected)
+        val bounds = visibleBounds(child, "ACTION_LABEL")
+        gate(bounds.left >= aa.left && bounds.right <= aa.right && bounds.top >= aa.top && bounds.bottom <= aa.bottom,
+            "ACTION_LABEL_CONTAINED")
+        unchanged(s, before, "DIAG_PREMEASURE_NO_DML")
+        val layouts = mutableListOf<TextLayoutResult>()
+        child.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { action ->
+            gate(action(layouts), "DIAG_LAYOUT_AVAILABLE")
+        }
+        gate(layouts.size == 1, "DIAG_LAYOUT_UNIQUE")
+        val layout = layouts.single()
+        val layoutWidth = layout.size.width.toFloat()
+        val layoutHeight = layout.size.height.toFloat()
+        val paragraphWidth = layout.multiParagraph.width
+        val paragraphHeight = layout.multiParagraph.height
+        // All measured values remain process-local. Only fixed comparison enums leave this fixture.
+        gate(listOf(layoutWidth, layoutHeight, paragraphWidth, paragraphHeight, bounds.width, bounds.height)
+            .all { it.isFinite() && it > 0f && it <= 4096f } && layout.lineCount in 0..64,
+            "DIAG_BOUNDED_GEOMETRY")
+        fun yesNo(value: Boolean) = if (value) "YES" else "NO"
+        fun relation(left: Float, right: Float, tolerance: Float = 0f) = when {
+            left < right - tolerance -> "LT"
+            left > right + tolerance -> "GT"
+            else -> "EQ"
+        }
+        fun ratio(numerator: Float, denominator: Float) = when {
+            numerator <= denominator -> "LE_ONE"
+            numerator <= denominator * 2f -> "GT_ONE_LE_TWO"
+            else -> "GT_TWO"
+        }
+        val maxWidthRelation = if (layout.layoutInput.constraints.hasBoundedWidth) {
+            val w = layout.layoutInput.constraints.maxWidth.toFloat()
+            gate(w > 0f && w <= 4096f, "DIAG_BOUNDED_CONSTRAINT")
+            relation(paragraphWidth, w)
+        } else "UNBOUNDED"
+        val observation = android.os.Bundle().apply {
+            putString("qa_unit_diag", "APPEND_LABEL_V1")
+            putString("qa_unit_input_equal", yesNo(layout.layoutInput.text.text == expected))
+            putString("qa_unit_overflow_width", yesNo(layout.didOverflowWidth))
+            putString("qa_unit_overflow_height", yesNo(layout.didOverflowHeight))
+            putString("qa_unit_visual_overflow", yesNo(layout.hasVisualOverflow))
+            putString("qa_unit_ellipsized", yesNo((0 until layout.lineCount).any { layout.isLineEllipsized(it) }))
+            putString("qa_unit_lines", when (layout.lineCount) { 0 -> "ZERO"; 1 -> "ONE"; else -> "MULTI" })
+            putString("qa_unit_layout_multi_width", relation(layoutWidth, paragraphWidth))
+            putString("qa_unit_layout_multi_height", relation(layoutHeight, paragraphHeight))
+            putString("qa_unit_node_layout_width", relation(bounds.width, layoutWidth, 1f))
+            putString("qa_unit_node_layout_height", relation(bounds.height, layoutHeight, 1f))
+            putString("qa_unit_paragraph_max_width", maxWidthRelation)
+            putString("qa_unit_paragraph_layout_ratio", ratio(paragraphWidth, layoutWidth))
+        }
+        // Diagnostic only: don't tap disabled Add or enabled Separate. Preserve the exact original draft.
+        button("inbound.duplicate.edit", "RETURN_EDIT")
+        compose.waitUntil(10_000) { s.vm.inbound.value.dupPayload == null }
+        expectDraft(s, "瓶", 2.0)
+        unchanged(s, before, "DIAG_POSTMEASURE_NO_DML")
+        closeManual(s, zh)
+        unchanged(s, before, "DIAG_CLOSE_NO_DML")
+        inst.sendStatus(2, observation)
+    }
+
     @Test fun actualNormalBilingualMismatchAndExpiryRefusal() = functional("normal")
     @Test fun actualCompactBilingualMismatchAndExpiryRefusal() = functional("compact")
     private fun functional(mode: String) = withSession(mode) { s ->
