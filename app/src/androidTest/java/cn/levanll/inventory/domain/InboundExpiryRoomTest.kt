@@ -39,7 +39,7 @@ class InboundExpiryRoomTest {
         InboundInput(
             name = "Room fixtures only",
             spec = "synthetic lot",
-            unit = "pack",
+            unit = "包",
             qty = 3.0,
             categoryId = categoryId,
             barcode = "fixture-barcode",
