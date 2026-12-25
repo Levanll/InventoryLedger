@@ -173,7 +173,8 @@ private fun ItemJournalRecord(row: JournalRow, zone: TimeZone) {
     Column(Modifier.fillMaxWidth().testTag("item-journal.record.${row.id}"),
         verticalArrangement = Arrangement.spacedBy(4.dp)) {
         HorizontalDivider()
-        Text(I18n.s("流水 #${row.id}", "Record #${row.id}"), style = MaterialTheme.typography.titleSmall)
+        Text(I18n.s("流水 #${row.id}", "Record #${row.id}"), Modifier.fillMaxWidth(),
+            style = MaterialTheme.typography.titleSmall)
         Text(time, Modifier.fillMaxWidth())
         Text(I18n.s("记录类型：$kind", "Recorded kind: $kind"), Modifier.fillMaxWidth())
         Text(I18n.s("记录原因：$reason", "Recorded reason: $reason"), Modifier.fillMaxWidth())
