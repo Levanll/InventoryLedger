@@ -79,30 +79,53 @@ import java.util.Locale
  * 都支持下钻到单商品流水。
  */
 @Composable
-fun StatsScreen(vm: MainViewModel) {
+fun StatsScreen(vm: MainViewModel, isStatsShowing: () -> Boolean = { true }) {
     // Capture the exact overview rendered now, not a late delegated getter.
     val s = vm.statsState.collectAsState().value
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val detailOwner = remember(vm, lifecycle) { Any() }
+    var screenAttached by remember(vm, lifecycle) { mutableStateOf(false) }
+    var overviewEpoch by remember(vm, lifecycle) { mutableStateOf(Any()) }
     DisposableEffect(vm, detailOwner, lifecycle) {
+        screenAttached = true
         vm.attachStatsDetail(detailOwner) { lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) }
         val observer = LifecycleEventObserver { _, _ ->
             if (!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                overviewEpoch = Any()
                 vm.preemptStatsDetail(detailOwner)
             }
         }
         lifecycle.addObserver(observer)
         onDispose {
+            screenAttached = false
+            overviewEpoch = Any()
             lifecycle.removeObserver(observer)
             vm.detachStatsDetail(detailOwner)
         }
     }
     var showMonthPicker by remember { mutableStateOf(false) }
     var showCatManage by remember { mutableStateOf(false) }
-    var showSettings by remember { mutableStateOf(false) }
+    var settingsOwner by remember(vm, lifecycle) { mutableStateOf<Any?>(null) }
+    val visibleSettings = settingsOwner
+    val displayedEpoch = overviewEpoch
+    fun statsCurrent(): Boolean = screenAttached && isStatsShowing() &&
+        lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+    fun overviewCurrent(): Boolean = statsCurrent() && overviewEpoch === displayedEpoch &&
+        settingsOwner == null && !showCatManage && !showMonthPicker &&
+        vm.statsState.value.detail is StatsDetailPhase.Closed
 
-    if (showSettings) {
-        SettingsScreen(vm = vm, onClose = { showSettings = false })
+    if (visibleSettings != null) {
+        SettingsScreen(
+            vm = vm,
+            parentIdentity = visibleSettings,
+            isSettingsCurrent = { screenAttached && isStatsShowing() && settingsOwner === visibleSettings },
+            onClose = {
+                if (settingsOwner === visibleSettings && screenAttached && isStatsShowing()) {
+                    overviewEpoch = Any()
+                    settingsOwner = null
+                }
+            }
+        )
         return
     }
 
@@ -145,7 +168,7 @@ fun StatsScreen(vm: MainViewModel) {
                 fontWeight = FontWeight.Medium,
                 color = MaterialTheme.colorScheme.primary,
                 modifier = Modifier
-                    .clickable { I18n.toggle() }
+                    .clickable { if (overviewCurrent()) I18n.toggle() }
                     .padding(8.dp)
             )
             Text(
@@ -154,10 +177,11 @@ fun StatsScreen(vm: MainViewModel) {
                 color = MaterialTheme.colorScheme.primary,
                 modifier = Modifier
                     .clickable {
-                        if (vm.statsState.value !== s) return@clickable
+                        if (!overviewCurrent() || vm.statsState.value !== s) return@clickable
                         vm.preemptStatsDetail(detailOwner)
+                        if (!overviewCurrent()) return@clickable
                         vm.loadCategoryManage()
-                        showCatManage = true
+                        if (overviewCurrent()) showCatManage = true
                     }
                     .padding(8.dp)
             )
@@ -170,9 +194,18 @@ fun StatsScreen(vm: MainViewModel) {
                 modifier = Modifier
                     .semantics { contentDescription = settingsLabel }
                     .clickable(role = Role.Button) {
-                        if (vm.statsState.value !== s) return@clickable
-                        vm.preemptStatsDetail(detailOwner)
-                        showSettings = true
+                        if (!overviewCurrent() || vm.statsState.value !== s) return@clickable
+                        val oldDetail = s.detail
+                        val parent = Any()
+                        val admission = Any()
+                        overviewEpoch = admission
+                        settingsOwner = parent
+                        // The parent publication or visibility predicate may
+                        // reenter. Never preempt a replaced detail or Settings owner.
+                        if (ownsRemovedSettingsTransition(admission, parent, oldDetail,
+                                { overviewEpoch }, { settingsOwner }, { vm.statsState.value.detail }, ::statsCurrent)) {
+                            vm.preemptStatsDetail(detailOwner)
+                        }
                     }
                     .padding(horizontal = 8.dp, vertical = 4.dp)
             )
@@ -190,10 +223,10 @@ fun StatsScreen(vm: MainViewModel) {
             horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             StatsTabItem(I18n.s("月度库存量", "Monthly stock"), s.tab == StatsTab.INVENTORY, Modifier.weight(1f)) {
-                vm.setStatsTab(StatsTab.INVENTORY)
+                if (overviewCurrent()) vm.setStatsTab(StatsTab.INVENTORY)
             }
             StatsTabItem(I18n.s("月度出库", "Monthly outbound"), s.tab == StatsTab.CONSUMPTION, Modifier.weight(1f)) {
-                vm.setStatsTab(StatsTab.CONSUMPTION)
+                if (overviewCurrent()) vm.setStatsTab(StatsTab.CONSUMPTION)
             }
         }
 
@@ -209,7 +242,7 @@ fun StatsScreen(vm: MainViewModel) {
                 tint = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier
                     .size(36.dp)
-                    .clickable { vm.prevMonth() }
+                    .clickable { if (overviewCurrent()) vm.prevMonth() }
                     .padding(4.dp)
             )
             Text(
@@ -220,7 +253,7 @@ fun StatsScreen(vm: MainViewModel) {
                 textAlign = TextAlign.Center,
                 modifier = Modifier
                     .weight(1f)
-                    .clickable { showMonthPicker = true }
+                    .clickable { if (overviewCurrent()) showMonthPicker = true }
             )
             val canNext = s.month.next() <= currentMonth
             Icon(
@@ -229,7 +262,7 @@ fun StatsScreen(vm: MainViewModel) {
                 else MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier
                     .size(36.dp)
-                    .clickable(enabled = canNext) { vm.nextMonth() }
+                    .clickable(enabled = canNext) { if (overviewCurrent()) vm.nextMonth() }
                     .padding(4.dp)
             )
         }
@@ -251,7 +284,7 @@ fun StatsScreen(vm: MainViewModel) {
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center
                     )
-                    TextButton(onClick = vm::retryStatsOverview) {
+                    TextButton(onClick = { if (overviewCurrent()) vm.retryStatsOverview() }) {
                         Text(I18n.s("重试", "Retry"))
                     }
                 }
@@ -265,7 +298,7 @@ fun StatsScreen(vm: MainViewModel) {
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             item {
-                OverviewCard(s, onOpenAll = { vm.openMonthDetails(detailOwner, s) })
+                OverviewCard(s, onOpenAll = { if (overviewCurrent()) vm.openMonthDetails(detailOwner, s) })
             }
 
             if (s.rows.isEmpty()) {
@@ -303,7 +336,7 @@ fun StatsScreen(vm: MainViewModel) {
                     s.rows,
                     key = { "${it.itemId}_${s.month.year}_${s.month.month}_${s.tab}" }
                 ) { r ->
-                    MonthRow(r, s.tab) { vm.openItemDetail(detailOwner, s, r.itemId) }
+                    MonthRow(r, s.tab) { if (overviewCurrent()) vm.openItemDetail(detailOwner, s, r.itemId) }
                 }
             }
         }
@@ -314,10 +347,12 @@ fun StatsScreen(vm: MainViewModel) {
             months = s.availableMonths,
             current = s.month,
             onPick = {
-                vm.setMonth(it)
-                showMonthPicker = false
+                if (settingsOwner == null && statsCurrent() && overviewEpoch === displayedEpoch && showMonthPicker) {
+                    showMonthPicker = false
+                    vm.setMonth(it)
+                }
             },
-            onDismiss = { showMonthPicker = false }
+            onDismiss = { if (settingsOwner == null && overviewEpoch === displayedEpoch) showMonthPicker = false }
         )
     }
 }

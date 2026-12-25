@@ -22,6 +22,7 @@ import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -46,6 +47,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun MainScreen(vm: MainViewModel) {
     var currentTab by remember { mutableIntStateOf(0) }
+    var tabEpoch by remember { mutableStateOf(Any()) }
     var showInbound by remember { mutableStateOf(false) }
 
     val snackbar = remember { SnackbarHostState() }
@@ -71,8 +73,18 @@ fun MainScreen(vm: MainViewModel) {
         bottomBar = {
             if (!showInbound) {
                 BottomTabBar(currentTab) {
-                    if (currentTab == 1 && it != 1) vm.preemptStatsDetailForTabExit()
-                    currentTab = it
+                    if (currentTab != it) {
+                        val oldTab = currentTab
+                        val oldDetail = vm.statsState.value.detail
+                        val nextEpoch = Any()
+                        tabEpoch = nextEpoch
+                        currentTab = it
+                        // Invalidate the old Stats route before any reentrant cleanup.
+                        if (oldTab == 1 && it != 1 && tabEpoch === nextEpoch &&
+                            currentTab == it && vm.statsState.value.detail === oldDetail) {
+                            vm.preemptStatsDetailForTabExit()
+                        }
+                    }
                 }
             }
         },
@@ -93,11 +105,16 @@ fun MainScreen(vm: MainViewModel) {
                 )
                 else -> {
                     // 每次切到统计页都重载本月数据。
-                    // key 用 currentTab：切回来时 effect 会重新执行一次。
-                    LaunchedEffect(currentTab) {
+                    // Exact tab epoch also handles a rapid away-and-back transition.
+                    LaunchedEffect(currentTab, tabEpoch) {
                         if (currentTab == 1) vm.refreshStats()
                     }
-                    StatsScreen(vm = vm)
+                    val renderedTabEpoch = tabEpoch
+                    key(renderedTabEpoch) {
+                        StatsScreen(vm = vm, isStatsShowing = {
+                            currentTab == 1 && !showInbound && tabEpoch === renderedTabEpoch
+                        })
+                    }
                 }
             }
         }

@@ -29,6 +29,8 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.key
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -38,30 +40,73 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import cn.levanll.inventory.i18n.I18n
 import cn.levanll.inventory.i18n.Lang
 
 /**
  * 设置面板。
  *
- * 只放与「应用本身」相关的开关，不放库存数据相关的操作 ——
- * 那些已经各自有入口，集中到这里会让用户找不到。
+ * 应用开关和显式只读本地检查。这里不提供库存写入操作。
  */
 @Composable
 fun SettingsScreen(
     vm: MainViewModel,
-    onClose: () -> Unit
+    onClose: () -> Unit,
+    parentIdentity: Any? = null,
+    isSettingsCurrent: () -> Boolean = { true }
 ) {
-    var showRecoveryReview by remember { mutableStateOf(false) }
-    if (showRecoveryReview) {
-        RecoveryLocalReviewScreen(vm = vm, onClose = { showRecoveryReview = false })
-        return
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val routes = remember(vm, lifecycle, parentIdentity) { RemovedSettingsRoutes() }
+    var epoch by remember(routes, lifecycle) { mutableStateOf<Any?>(null) }
+    DisposableEffect(routes, lifecycle) {
+        fun updateEpoch() {
+            if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                if (epoch == null) epoch = Any()
+            } else epoch = null
+        }
+        val observer = LifecycleEventObserver { _, _ -> updateEpoch() }
+        lifecycle.addObserver(observer)
+        updateEpoch()
+        onDispose {
+            epoch = null
+            routes.dispose()
+            lifecycle.removeObserver(observer)
+        }
+    }
+    val displayedPage = routes.page.collectAsState().value
+    val displayedEpoch = epoch
+    fun pageCurrent(): Boolean = isSettingsCurrent() && routes.isCurrent(displayedPage)
+    fun rootCurrent(): Boolean = displayedPage is RemovedSettingsPage.Root && pageCurrent() &&
+        displayedEpoch != null && epoch === displayedEpoch &&
+        lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+    when (displayedPage) {
+        is RemovedSettingsPage.Recovery -> {
+            // A -> Root -> B may skip an intermediate composition. Key the
+            // exact child identity so B never reuses A's controller/effects.
+            key(displayedPage) {
+                RecoveryLocalReviewScreen(vm = vm, onClose = {
+                    if (pageCurrent()) routes.close(displayedPage)
+                }, isCurrent = ::pageCurrent)
+            }
+            return
+        }
+        is RemovedSettingsPage.Removed -> {
+            key(displayedPage) {
+                RemovedItemReviewScreen(vm = vm, route = displayedPage, isCurrent = ::pageCurrent,
+                    onClose = { if (pageCurrent()) routes.close(displayedPage) })
+            }
+            return
+        }
+        is RemovedSettingsPage.Root -> Unit
     }
     val st by vm.settings.collectAsState()
     val updateLabel = I18n.s("检查更新", "Check for updates")
@@ -89,7 +134,7 @@ fun SettingsScreen(
                 tint = MaterialTheme.colorScheme.onBackground,
                 modifier = Modifier
                     .size(24.dp)
-                    .clickable { onClose() }
+                    .clickable { if (rootCurrent()) onClose() }
             )
             Spacer(Modifier.width(12.dp))
             Text(
@@ -145,7 +190,7 @@ fun SettingsScreen(
                             },
                         checked = st.updateChannelAvailable && st.updateCheckEnabled == true,
                         enabled = st.updateChannelAvailable,
-                        onCheckedChange = { vm.setUpdateCheckEnabled(it) }
+                        onCheckedChange = { if (rootCurrent()) vm.setUpdateCheckEnabled(it) }
                     )
                 }
             }
@@ -159,7 +204,7 @@ fun SettingsScreen(
                         .fillMaxWidth()
                         .testTag("settings.version")
                         .then(
-                            if (canCheckManually) Modifier.clickable { vm.checkForUpdateManually() }
+                            if (canCheckManually) Modifier.clickable { if (rootCurrent()) vm.checkForUpdateManually() }
                             else Modifier.semantics(mergeDescendants = true) { }
                         )
                         .padding(horizontal = 14.dp, vertical = 14.dp),
@@ -239,7 +284,7 @@ fun SettingsScreen(
                             fontSize = 14.sp,
                             color = MaterialTheme.colorScheme.primary,
                             modifier = Modifier
-                                .clickable { I18n.toggle() }
+                                .clickable { if (rootCurrent()) I18n.toggle() }
                                 .padding(vertical = 2.dp)
                         )
                     }
@@ -252,7 +297,7 @@ fun SettingsScreen(
             SectionCard {
                 Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp)) {
                     TextButton(
-                        onClick = { showRecoveryReview = true },
+                        onClick = { (displayedPage as? RemovedSettingsPage.Root)?.let { routes.openRecovery(it, ::rootCurrent) } },
                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("settings.recovery.review")
                     ) {
                         Text(I18n.s("本地恢复合约检查", "Local recovery contract review"),
@@ -265,6 +310,26 @@ fun SettingsScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.fillMaxWidth()
                     )
+                }
+            }
+
+            Spacer(Modifier.height(12.dp))
+
+            SectionCard {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp)) {
+                    TextButton(
+                        onClick = { (displayedPage as? RemovedSettingsPage.Root)?.let {
+                            routes.openRemoved(it, ::rootCurrent)
+                        } },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("settings.removed.review")
+                    ) {
+                        Text(I18n.s("已从库存移除（只读）", "Removed items (read-only)"),
+                            modifier = Modifier.fillMaxWidth())
+                    }
+                    Text(I18n.s("手动查看最近保留的已移除商品；不能恢复或修改。",
+                        "Manually view recently retained removed items. No restore or edit."),
+                        fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.fillMaxWidth())
                 }
             }
 
