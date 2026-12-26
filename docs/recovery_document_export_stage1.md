@@ -1,6 +1,6 @@
 # Recovery document export, Stage 1: write/readback boundary
 
-Status: source-only engineering candidate. No new Settings button, picker, backup file, import, migration, restore, or released APK is introduced. Existing Local recovery contract review remains count-only and the current public statements that backup/export/restore are unavailable remain accurate. The compatibility v1.4.2 and Next v1.4.1 releases are not modified.
+Status: Stage 1 write/readback boundary merged into Next; Stage 2 source candidate adds the explicitly selected save route. Existing count-only local check remains count-only. No import, migration, restore or released APK is introduced by the Stage 2 source candidate; the public compatibility v1.4.2 and Next v1.4.1 releases are unchanged.
 
 ## Why this tranche
 
@@ -10,7 +10,7 @@ This stage adds one reusable boundary that captures and strictly validates the w
 
 The platform adapter accepts only a content URI recognized as a document by Android and claims one instance once. It uses the selected document's current permission, not persisted URI access. It never selects a destination, requests broad storage permission, creates a local staging file, opens arbitrary paths, or dereferences image URIs. No network client is introduced; a document provider may upload to cloud storage. This does not replace UI-side admission of the exact current ACTION_CREATE_DOCUMENT callback and explicit user permission.
 
-## Next Stage 2: user-visible Save recovery document
+## Stage 2: user-visible Save recovery document (source candidate; actual provider acceptance required)
 
 Add a dedicated manual export route separate from the count-only review. Reuse Settings readiness, current route and stock/update/count priority gate. Show a bilingual disclosure before launching ACTION_CREATE_DOCUMENT (application/json, generic filename without item name), explaining full unredacted notes/barcodes/stock history and other potentially sensitive or credential-like text and opaque locations, unencrypted document, user-selected provider including possible cloud transfer, no actual image data or separate preferences/credential-store access, 8 MiB/100,000-row limits, only logical data, no import or restore currently. Default cancel; one explicit tap opens picker. Do not hold any captured private bytes while the picker is open. On the exact current callback, require the same logical one-shot selection token, validate URI and route ownership; do not replay stale callback across rotation/navigation or process recreation. A picker-created placeholder may remain on cancellation/failure. Capture after user confirms the destination; disclose snapshot time is after selection. During writing suppress duplicate export/edit navigation or invalidate owner and indicate a possibly partial file. No raw data, URI, provider name, filename or exception in UI receipts/logs; only status and count/size. Return verified only for immediate exact readback, never "restore safe". Implement own controller and tests covering synchronous reentry, late callback, lifecycle cancellation, duplicate result, priority preemption, failure before/after destination open, accessibility/short bilingual layout, and no re-open after cancellation. Do not call the existing review an export.
 

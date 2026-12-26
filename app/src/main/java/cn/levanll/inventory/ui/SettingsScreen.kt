@@ -300,12 +300,12 @@ fun SettingsScreen(
                         onClick = { (displayedPage as? RemovedSettingsPage.Root)?.let { routes.openRecovery(it, ::rootCurrent) } },
                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("settings.recovery.review")
                     ) {
-                        Text(I18n.s("本地恢复合约检查", "Local recovery contract review"),
+                        Text(I18n.s("本地检查与恢复文档", "Local check and recovery document"),
                             modifier = Modifier.fillMaxWidth())
                     }
                     Text(
-                        I18n.s("手动检查本地数据的合约发现；不是备份或恢复。",
-                            "Manually review local contract findings. Not a backup or restore."),
+                        I18n.s("手动检查合约发现，或选择位置保存未加密的完整逻辑数据；尚不支持导入、恢复。",
+                            "Review contract findings or choose a location to save unencrypted logical data. Import and restore are not supported yet."),
                         fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.fillMaxWidth()
@@ -351,9 +351,9 @@ fun SettingsScreen(
             Text(
                 I18n.s(
                     "这是库存盘点 Next（cn.levanll.inventory.next），与旧版独立安装、独立保存数据。旧版不会被覆盖，Next 不会读取或迁移旧版数据。" +
-                        "当前不支持备份、导出或恢复。清除 Next 数据、卸载 Next 或更换手机时，请不要假定 Next 数据会保留。",
+                        "可手动保存未加密、未脱敏的逻辑恢复文档；选定的文件提供方可能上传至云端。尚不支持导入或恢复（也不含实际图片和应用设置）。清除 Next 数据、卸载 Next 或更换手机时，请不要假定数据会保留。",
                     "This is InventoryLedger Next (cn.levanll.inventory.next), installed separately with its own data. It does not overwrite the old edition, read its data, or migrate it. " +
-                        "Backup, export and restore are not supported currently. Do not assume Next data will be kept if you clear Next app data, uninstall Next, or switch phones."
+                        "You can manually save an unencrypted, unredacted logical recovery document; the selected provider may upload it to cloud storage. Import and restore are not supported yet (actual images and app preferences are not included). Do not assume data will be kept if you clear Next app data, uninstall Next, or switch phones."
                 ),
                 fontSize = 12.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
