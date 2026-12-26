@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <!-- Only in the isolated test APK. The system DocumentsUI grants a
+             selected synthetic document, never the target private DB. -->
+        <provider
+            android:name="cn.levanll.inventory.qa.RecoveryQaDocumentsProvider"
+            android:authorities="cn.levanll.inventory.next.test.recovery.documents"
+            android:exported="true"
+            android:grantUriPermissions="true"
+            android:permission="android.permission.MANAGE_DOCUMENTS"
+            android:process=":recovery_documents">
+            <intent-filter>
+                <action android:name="android.content.action.DOCUMENTS_PROVIDER" />
+            </intent-filter>
+        </provider>
+    </application>
+</manifest>
