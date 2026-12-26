@@ -2,7 +2,7 @@
 
 **轻量本地库存管理 · 扫码识别 · 保质期追踪 · 三级分类 ｜ Lightweight offline inventory for Android**
 
-> **开发主线：InventoryLedger Next 1.4.1（首个正式发布候选）**。独立新包名 `cn.levanll.inventory.next` 与公开旧版 `cn.levanll.inventory` 并行安装，使用独立的私有数据库和设置；不会覆盖、读取或自动迁移旧版数据。请保留旧版及其数据。Next 安装包以 [独立发布标签 next-v1.4.1](https://github.com/Levanll/InventoryLedger/releases/tag/next-v1.4.1) 上实际存在且已完成验收的正式 APK 为准，发布前该链接可能尚不可用。当前需要手动下载安装，应用内更新渠道仍未配置，不会请求旧版更新；下方旧版 v1.4.0 下载链接不变。当前没有从旧版迁移或恢复数据的功能。
+> **原包名兼容版 1.4.2（发布候选）**。包名仍为 `cn.levanll.inventory`，versionCode 8；从已验证的 Next 功能源码制作，正常同签名覆盖安装旧版可保留原应用数据。正式包须通过旧版实际升级验收后才发布。**不要先卸载旧版、清除数据或使用不同签名 APK。** 此版本不会把数据迁移到独立包名 `cn.levanll.inventory.next`；已安装 Next 的数据也保持独立。兼容版更新渠道仅手动安装正式签名 APK，候选发布标签为 [legacy-v1.4.2](https://github.com/Levanll/InventoryLedger/releases/tag/legacy-v1.4.2)（发布前可能不可用）。公开旧版与 Next 的现有下载链接不变。当前不支持备份、导出或恢复。
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Kotlin](https://img.shields.io/badge/Kotlin-1.9.24-7F52FF?style=flat-square&logo=kotlin)](https://kotlinlang.org/)
@@ -22,7 +22,7 @@
 
 一款 Android 上的个人库存管理工具：扫码或手输入库，直接在主列表加减数量，**保质期商品自动按临期程度排序并显示剩余天数**，进应用先提醒已过期清单。
 
-以下功能介绍、截图和应用内更新说明以旧版 v1.4.0 为背景；Next 目前仅支持手动安装正式签名 APK，其应用内更新不可用。
+以下功能介绍、截图和应用内更新说明以旧版 v1.4.0 为背景；兼容版仅支持手动安装正式签名 APK，应用内更新不可用。
 
 和其它库存 App 的区别只有三点：**它认三级分类**（美妆个护 → 护肤 → 精华，同分类的商品永远挨在一起，不被保质期打断）、**它完全离线**（Room 本地库，无账号无云同步，联网只用于查条码商品信息与检查更新，两者都可失败且可关闭）、**它的数据可解释**（流水只增不删，撤销写补偿记录，月度出入库可追溯到每一条）。
 
@@ -50,7 +50,7 @@
 
 ### 1. 下载安装（旧版 v1.4.0）
 
-到 [Releases](https://github.com/Levanll/InventoryLedger/releases/latest) 下载旧版 `InventoryLedger-1.4.0.apk`。Next 使用顶部独立发布链接，不能通过旧版渠道更新。
+到 [Releases](https://github.com/Levanll/InventoryLedger/releases/latest) 下载旧版 `InventoryLedger-1.4.0.apk`。兼容版使用顶部独立发布标签进行手动覆盖升级；Next 使用 [next-v1.4.1](https://github.com/Levanll/InventoryLedger/releases/tag/next-v1.4.1) 的独立安装包，不覆盖原版。
 
 > 安装时系统会提示「未知来源」，需要在设置里允许来自此来源的应用。这是侧载 APK 的正常流程。
 
@@ -302,7 +302,7 @@ InventoryLedger/
 | 会联网吗？ | 用户发起条码查询时，本地未命中可能向 `openfoodfacts.org` 与 `go-upc.com` 发送条码；服务提供方同时会收到常规连接信息（例如 IP 地址和 User-Agent），不代表匿名联网。旧版 v1.4.0 另有可关闭的启动更新检查，向 `api.github.com` 请求版本信息 |
 | 可以完全离线用吗？ | 可以。断网后除「扫码查商品信息」与旧版 v1.4.0 的「检查更新」外所有功能正常 |
 | 权限有哪些？ | 相机（仅扫码）、网络（条码查询与更新检查）、安装应用（仅应用内更新时）。**没有存储、通讯录、定位、通知权限** |
-| 数据在哪？ | 公开旧版的私有数据库是 `/data/data/cn.levanll.inventory/databases/inventory.db`；开发主线 Next 使用 `cn.levanll.inventory.next` 的独立应用私有目录，不读取旧版数据库 |
+| 数据在哪？ | 原版及兼容版使用原应用的 `inventory.db`；Next 的 `cn.levanll.inventory.next` 私有目录独立，不读取或迁移原版数据库 |
 | 怎么彻底删除？ | 卸载应用即可，系统会一并清除私有目录 |
 
 ---
