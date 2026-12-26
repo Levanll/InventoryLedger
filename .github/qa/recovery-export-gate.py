@@ -1,0 +1,249 @@
+#!/usr/bin/env python3
+"""Owned synthetic Android instrumentation receipt and exact independent document oracle."""
+import hashlib
+import os
+import pathlib
+import re
+import selectors
+import subprocess
+import sys
+import time
+import xml.etree.ElementTree as ET
+
+adb, serial, source, picker, component, avd = sys.argv[1:]
+base = [adb, "-s", serial]
+runner = "cn.levanll.inventory.next.test/androidx.test.runner.AndroidJUnitRunner"
+if component.split("/", 1)[0] != picker or component not in (
+    "com.android.documentsui/com.android.documentsui.picker.PickActivity",
+    "com.google.android.documentsui/com.android.documentsui.picker.PickActivity",
+    "com.google.android.documentsui/com.google.android.documentsui.picker.PickActivity"):
+    raise SystemExit("QA_PICKER_PIN_INVALID")
+MAX_STATUS = 256 * 1024
+MAX_DOC = 8 * 1024 * 1024
+
+def require(ok, code):
+    if not ok:
+        raise SystemExit(code)
+
+def instrument(identity, method, markers, seconds):
+    command = base + ["shell", "am", "instrument", "-w", "-r",
+        "-e", "class", identity + "#" + method, "-e", "disposableEmulator", "true",
+        "-e", "expectedPickerPackage", picker, "-e", "expectedPickerComponent", component, runner]
+    proc = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    selector = selectors.DefaultSelector()
+    bundle = {}
+    seen_markers = []
+    seen_observations = []
+    scans = {"GOOD": 0, "DENIED": 0}
+    scrolls = {"GOOD": 0, "DENIED": 0}
+    ended = set()
+    expected_observations = [] if method != 'actualSystemPickerExportCancelAndDeniedReadPreserveAllSyntheticData' else [
+        ('GOOD','INITIAL'), ('GOOD','NORMALIZED'), ('GOOD','OPEN_CONFIRMED'), ('GOOD','ROOT_SELECTED'),
+        ('CANCEL','INITIAL'), ('CANCEL','NORMALIZED'),
+        ('DENIED','INITIAL'), ('DENIED','NORMALIZED'), ('DENIED','OPEN_CONFIRMED'), ('DENIED','ROOT_SELECTED')]
+    state = "before"
+    terminal = []
+    ok_count = 0
+    size = 0
+    pending = b""
+    deadline = time.monotonic() + seconds
+
+    def observation(value):
+        fields = value.split(";")
+        require(len(value) <= 768 and len(fields) == 13, "QA_OBSERVATION_SHAPE")
+        phase, point, owner = fields[:3]
+        require(phase in ("GOOD","CANCEL","DENIED") and owner in ("EXACT","UNCONFIRMED") and
+            point in ("INITIAL","NORMALIZED","OPEN_CONFIRMED","ROOT_SELECTED",
+                      "HOLD_DRAWER_NORMALIZE","HOLD_OPEN_CLICK","HOLD_OPEN_STATE","HOLD_ROOT_CLICK",
+                      "HOLD_ROOT_STATE","HOLD_FILENAME","ROOT_SCAN","HOLD_ROOT_SCAN"), "QA_OBSERVATION_POINT")
+        for encoded in fields[3:7]:
+            cells=encoded.split(",")
+            require(len(cells)==6 and cells[0] in ("NA","ZERO","ONE","MANY"), "QA_OBSERVATION_NODE")
+            if cells[0] != "ONE":
+                require(cells[1:] == ["NA"]*5, "QA_OBSERVATION_NONUNIQUE")
+            else:
+                require(cells[1] in ("IMAGE_BUTTON","BUTTON","TEXT","LAYOUT","LIST","OTHER") and
+                        cells[2] in ("YES","NO") and cells[3] in ("YES","NO") and
+                        cells[4] in ("NONE","FOREIGN","DISABLED","BAD_BOUNDS","SELF","ANCESTOR") and
+                        cells[5] in ("OTHER","FOREIGN","ROOTS_LIST","CONTAINER_ROOTS","DRAWER_ROOTS","ROOTS_TOOLBAR","TOOLBAR"),
+                        "QA_OBSERVATION_ENUM")
+        require(all(x in ("NA","ZERO","ONE","MANY") for x in fields[7:12]), "QA_OBSERVATION_RESOURCE")
+        listing = fields[12].split(",")
+        require(len(listing) == 5 and listing[0] in ("NA","ZERO","ONE","MANY"), "QA_LIST_PROFILE")
+        if listing[0] == "ONE":
+            require(listing[1] in ("LIST_VIEW","OTHER") and all(x in ("YES","NO") for x in listing[2:]), "QA_LIST_PROFILE")
+        else:
+            require(listing[1:] == ["NA"]*4, "QA_LIST_PROFILE")
+        if point == "ROOT_SELECTED":
+            require(owner == "EXACT" and phase in ("GOOD","DENIED") and
+                    fields[5 if phase=="GOOD" else 6] == "MANY,NA,NA,NA,NA,NA" and
+                    fields[6 if phase=="GOOD" else 5] == "ZERO,NA,NA,NA,NA,NA" and
+                    fields[7:12] == ["ZERO","ZERO","ZERO","ONE","ZERO"], "QA_ROOT_TITLE_OBSERVATION")
+        if owner == "UNCONFIRMED":
+            require(fields[3:7] == ["NA,NA,NA,NA,NA,NA"]*4 and fields[7:12] == ["NA"]*5 and listing == ["NA"]*5, "QA_OBSERVATION_OWNER")
+        require(bool(expected_observations) and len(seen_observations) < len(expected_observations)+1, "QA_OBSERVATION_LIMIT")
+        if point == "ROOT_SCAN":
+            require(phase in scans and owner == "EXACT" and scans[phase] == scrolls[phase] and
+                    scans[phase] < 5 and len(seen_observations) < len(expected_observations) and
+                    expected_observations[len(seen_observations)] == (phase,"ROOT_SELECTED"), "QA_SCAN_ORDER")
+            scans[phase] += 1
+        elif not point.startswith("HOLD_"):
+            require(len(seen_observations)<len(expected_observations) and
+                    (phase,point)==expected_observations[len(seen_observations)], "QA_OBSERVATION_ORDER")
+        if point != "ROOT_SCAN":
+            seen_observations.append((phase,point,owner))
+        print("QA_RECOVERY_PICKER_OBSERVATION=" + value, flush=True)
+
+    def handle(raw):
+        nonlocal bundle, state, ok_count
+        line = raw.decode("utf-8", errors="strict").rstrip("\r")
+        if line.startswith(("INSTRUMENTATION_FAILED:", "INSTRUMENTATION_ABORTED:",
+                            "INSTRUMENTATION_RESULT: shortMsg=", "INSTRUMENTATION_RESULT: longMsg=")):
+            raise SystemExit("QA_INSTRUMENT_ABORTED")
+        if line.startswith("INSTRUMENTATION_STATUS: "):
+            key, sep, value = line.removeprefix("INSTRUMENTATION_STATUS: ").partition("=")
+            require(sep and key not in bundle, "QA_STATUS_BUNDLE")
+            bundle[key] = value
+        elif line.startswith("INSTRUMENTATION_STATUS_CODE: "):
+            code = line.rsplit(" ", 1)[-1]
+            if code == "2":
+                require(state == "running", "QA_MARKER_BUNDLE")
+                if set(bundle) == {"qa_recovery_marker"}:
+                    marker = bundle["qa_recovery_marker"]
+                    require(len(seen_markers) < len(markers) and marker == markers[len(seen_markers)], "QA_MARKER_ORDER")
+                    seen_markers.append(marker)
+                    print("QA_RECOVERY_STAGE=" + marker, flush=True)
+                elif set(bundle) == {"qa_picker_observation"}:
+                    observation(bundle["qa_picker_observation"])
+                elif set(bundle) == {"qa_picker_scroll"}:
+                    parts = bundle["qa_picker_scroll"].split(";")
+                    require(len(parts) == 3, "QA_SCROLL_SHAPE")
+                    p, n, result = parts
+                    require(p in scans and p not in ended and n in ("1","2","3","4") and
+                            int(n) == scrolls[p]+1 == scans[p] and result in ("MORE","END"), "QA_SCROLL_ORDER")
+                    scrolls[p] += 1
+                    if result == "END":
+                        ended.add(p)
+                    print("QA_RECOVERY_PICKER_SCROLL=" + bundle["qa_picker_scroll"], flush=True)
+                else:
+                    raise SystemExit("QA_MARKER_BUNDLE")
+            else:
+                require(code in ("1", "0") and bundle.get("class") == identity and
+                        bundle.get("test") == method and bundle.get("numtests") == "1" and
+                        bundle.get("current") == "1", "QA_TEST_IDENTITY_OR_FAILURE")
+                if code == "1":
+                    require(state == "before", "QA_DUPLICATE_START")
+                    state = "running"
+                else:
+                    require(state == "running" and seen_markers == list(markers) and
+                            seen_observations == [(p,s,"EXACT") for p,s in expected_observations] and
+                            (not expected_observations or all(scans[p] == scrolls[p]+1 for p in scans)), "QA_INCOMPLETE_PASS")
+                    state = "passed"
+                print(f"QA_TEST_STATUS={identity}#{method}:{code}", flush=True)
+            bundle = {}
+        elif line.startswith("INSTRUMENTATION_CODE: "):
+            terminal.append(line.rsplit(" ", 1)[-1])
+        elif line == "OK (1 test)":
+            ok_count += 1
+
+    try:
+        selector.register(proc.stdout, selectors.EVENT_READ)
+        while True:
+            remaining = deadline - time.monotonic()
+            require(remaining > 0, "QA_WATCHDOG")
+            if not selector.select(min(remaining, 1.0)):
+                continue
+            chunk = os.read(proc.stdout.fileno(), 8192)
+            if not chunk:
+                break
+            size += len(chunk)
+            require(size <= MAX_STATUS, "QA_STATUS_LIMIT")
+            pending += chunk
+            while b"\n" in pending:
+                line, pending = pending.split(b"\n", 1)
+                handle(line)
+        if pending:
+            handle(pending)
+        require(proc.wait(timeout=max(0.01, deadline - time.monotonic())) == 0, "QA_INSTRUMENT_EXIT")
+    finally:
+        selector.close()
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait(timeout=5)
+        proc.stdout.close()
+    require(not bundle and state == "passed" and terminal == ["-1"] and ok_count == 1 and
+            seen_markers == list(markers), "QA_TEST_COMPLETION")
+
+def provider_diagnostics(point):
+    # Read-only diagnostics for the exact test APK on the already-owned fixture.
+    # No provider query/launch, package-state override, raw dump or raw prefs emitted.
+    package = "cn.levanll.inventory.next.test"
+    authority = package + ".recovery.documents"
+    fixed_path = "shared_prefs/qa-recovery-discovery.xml"
+    def bounded(command, cap=262144):
+        p = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=15)
+        if p.returncode or len(p.stdout) > cap:
+            raise ValueError()
+        return p.stdout
+    def shell(*args):
+        return bounded(base + ["shell", *args]).decode("utf-8", "strict").strip()
+    try:
+        devices = bounded([adb, "devices"], 4096).decode("ascii").splitlines()
+        if [x.split() for x in devices[1:] if x.strip()] != [[serial, "device"]] or serial != "emulator-5562":
+            raise ValueError()
+        if bounded(base+["emu","avd","name"],4096).decode("ascii").splitlines() != [avd,"OK"]:
+            raise ValueError()
+        if (shell("getprop","ro.build.fingerprint") != "google/sdk_gphone64_x86_64/emu64xa:14/UE1A.230829.050/12077443:userdebug/dev-keys"
+                or shell("getprop","ro.build.version.sdk") != "34" or
+                shell("getprop","ro.hardware") != "ranchu" or shell("getprop","ro.product.model") != "sdk_gphone64_x86_64"):
+            raise ValueError()
+        dump = shell("dumpsys","package",package)
+        users = re.findall(r"^\s*User 0:\s+([^\n]+)$", dump, re.M)
+        def field(key, allowed):
+            matches = re.findall(r"(?:^|\s)"+key+r"=(\S+)",users[0]) if len(users) == 1 else []
+            return matches[0] if len(matches) == 1 and matches[0] in allowed else "UNKNOWN"
+        fixed = [field("installed",("true","false")),field("stopped",("true","false")),
+                 field("enabled",("0","1","2","3","4"))]
+        for token in (authority,"android.content.action.DOCUMENTS_PROVIDER",
+                      "cn.levanll.inventory.qa.RecoveryQaDocumentsProvider"):
+            fixed.append("PRESENT" if token in dump else "ABSENT")
+        print("QA_RECOVERY_PROVIDER_PACKAGE="+point+";"+ ";".join(fixed),flush=True)
+        uid = re.fullmatch(r"package:"+re.escape(package)+r" uid:(1[0-9]{4})",shell("pm","list","packages","-U",package))
+        if uid is None or shell("run-as",package,"id","-u") != uid.group(1):
+            raise ValueError()
+        length = subprocess.run(base+["shell","run-as",package,"stat","-c","%s",fixed_path],
+             stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=15)
+        if length.returncode != 0:
+            print("QA_RECOVERY_PROVIDER_COUNTS="+point+";ABSENT_OR_UNAVAILABLE",flush=True)
+            return
+        count = length.stdout.decode("ascii").strip()
+        if re.fullmatch("[1-9][0-9]{0,3}",count) is None or int(count)>4096:
+            raise ValueError()
+        raw = bounded(base+["exec-out","run-as",package,"cat",fixed_path],4096)
+        if len(raw)!=int(count) or b"<!" in raw:
+            raise ValueError()
+        root = ET.fromstring(raw)
+        values = {}
+        if root.tag!="map" or root.attrib:
+            raise ValueError()
+        for child in root:
+            k=child.attrib.get("name")
+            v=child.attrib.get("value","")
+            if (child.tag!="int" or set(child.attrib)!={"name","value"} or len(child) or
+                    k not in ("started","roots_requested","roots_returned") or k in values or
+                    re.fullmatch("0|[1-9][0-9]{0,3}|10000",v) is None):
+                raise ValueError()
+            values[k]=v
+        print("QA_RECOVERY_PROVIDER_COUNTS="+point+";"+ ";".join(values.get(k,"0") for k in
+              ("started","roots_requested","roots_returned")),flush=True)
+    except Exception:
+        print("QA_RECOVERY_PROVIDER_DIAGNOSTIC="+point+";UNAVAILABLE",flush=True)
+
+instrument("cn.levanll.inventory.qa.RecoveryExportActivityQaTest",
+    "actualActivityRecreationDiscardsDisclosureAndRequiresFreshConsent",
+    ("LIFECYCLE_BODY", "PREFLIGHT_ARGUMENT", "PREFLIGHT_TARGET_ID", "PREFLIGHT_TEST_ID",
+     "PREFLIGHT_DB_ABSENT", "PREFLIGHT_PREFS_ABSENT", "PREFLIGHT_PICKER_PIN", "FRESH_OWNED",
+     "SEED_BEGIN", "SEED_COMPLETE", "LIFECYCLE_BASELINE", "LIFECYCLE_OLD_DISCLOSURE",
+     "LIFECYCLE_NEW_ACTIVITY_SAME_PID", "LIFECYCLE_RECREATED_CLOSED", "LIFECYCLE_REVIEW_REQUIRES_CONSENT",
+     "LIFECYCLE_FRESH_DISCLOSURE", "LIFECYCLE_FRESH_CANCEL_UNCHANGED"), 180)
+print("QA_RECOVERY_LIFECYCLE_A=PASS; actual Activity replacement; same PID; fresh consent; zero skipped; no picker launch",flush=True)
