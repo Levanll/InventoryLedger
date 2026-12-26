@@ -15,3 +15,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "InventoryCount"
 include(":app")
+include(":qaController")

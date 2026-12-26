@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <uses-permission tools:node="removeAll" />
+    <uses-permission-sdk-23 tools:node="removeAll" />
+    <permission tools:node="removeAll" />
+    <permission-tree tools:node="removeAll" />
+    <permission-group tools:node="removeAll" />
+    <queries tools:node="removeAll" />
+    <uses-feature tools:node="removeAll" />
+    <application android:allowBackup="false" android:testOnly="true"
+        android:label="Synthetic Recovery Controller"
+        tools:remove="android:appComponentFactory,android:name,android:process">
+        <activity tools:node="removeAll" />
+        <activity-alias tools:node="removeAll" />
+        <service tools:node="removeAll" />
+        <provider tools:node="removeAll" />
+        <receiver tools:node="removeAll" />
+        <meta-data tools:node="removeAll" />
+        <uses-library tools:node="removeAll" />
+    </application>
+    <instrumentation android:name="cn.levanll.qa.recoverycontroller.ControllerInstrumentation"
+        android:targetPackage="cn.levanll.qa.recoverycontroller"
+        android:functionalTest="true" />
+</manifest>
