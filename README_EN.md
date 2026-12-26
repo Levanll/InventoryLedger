@@ -249,6 +249,10 @@ Notable spots:
 
 ---
 
+### Next logical recovery document (development feature)
+
+On the Next development branch: Settings → Local check and recovery document → Save recovery document. Choose a destination manually to save the complete six-table logical data, including stock history, notes, retained zero-stock and deleted records, categories, rules, barcode/form memos and ID sequences; the app verifies immediate readback. The file is unencrypted and unredacted; text can contain sensitive or credential-like content, and the chosen provider may upload to cloud storage. Actual images, app preferences and separate credential stores are not included. Limits: 8 MiB, 100,000 rows, 64 KiB per text field. Failure/cancellation may leave a partial file. This is preservation export only, not import, restore or legacy migration; do not uninstall or clear original data because of export. Published APK features are determined by the corresponding verified release.
+
 ## Known limitations
 
 | Limitation | Cause | Impact |
@@ -257,7 +261,7 @@ Notable spots:
 | No commercial barcode database | Those services require paid API keys | Roughly 60–70% coverage, not 100% |
 | Single location only | Designed for personal / household / small-shop use | Split into separate items if you keep stock in multiple places |
 | No system notifications | Needs notification permission; the interruption isn't worth it for personal use | Expiry reminders appear when you open the app |
-| No cloud sync, no export | Privacy first, plus avoiding backend cost | Switching phones means re-entering data |
+| No cloud sync, import or restore yet | Privacy first; Next can manually export a logical recovery document | Switching phones still requires re-entering data; do not rely on the file for restore |
 
 ---
 
