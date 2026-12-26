@@ -1,0 +1,25 @@
+{
+  "candidate_branch": "compat/inventory-v1.4.2-candidate-20261227",
+  "old": {
+    "release_id": 443842061,
+    "asset_id": 742370401,
+    "signed_sha256": "d1dfbb495ada14c3a8d7261efa240a45dffc1b02f28c1ce7abf2d90a3fd719ea",
+    "signed_bytes": 2755238,
+    "cert_sha256": "8a15bedb28f4b45fec8151a8a017c2a4ae91fee42b04d15b2d3c4a8226251fbd",
+    "asset_name": "InventoryLedger-1.4.0.apk",
+    "target_commitish": "main",
+    "tag_ref_sha": "2f386293f4847de3607831c2387b9b41ee5454b8",
+    "tag_ref_type": "tag"
+  },
+  "new": {
+    "release_id": 498645249,
+    "asset_id": 947567163,
+    "signed_sha256": "d557212c2d1c2f0734fa9c22246acb55ccd6a8a8b8ab1b5931014a4c4926110e",
+    "signed_bytes": 2922617,
+    "cert_sha256": "8a15bedb28f4b45fec8151a8a017c2a4ae91fee42b04d15b2d3c4a8226251fbd",
+    "asset_name": "InventoryLedger-Compatibility-1.4.2.apk",
+    "target_commitish": "compat/inventory-v1.4.2-candidate-20261227",
+    "tag_ref_sha": "c812f8cfc5dc019d9b7b4383b4ba3ff850dcad71",
+    "tag_ref_type": "absent"
+  }
+}
