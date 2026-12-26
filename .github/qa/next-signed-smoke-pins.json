@@ -1,0 +1,9 @@
+{
+  "profile": "inventory",
+  "source_commit": "e87b98afa56a607accf2bdb2fdc8dad3443a6486",
+  "release_id": 498596238,
+  "asset_id": 947334301,
+  "signed_sha256": "e90bcd033c9cdf249f6504f7f272744c970b4f4cb4915908e5c4117a35ea70eb",
+  "signed_bytes": 2922617,
+  "cert_sha256": "8a15bedb28f4b45fec8151a8a017c2a4ae91fee42b04d15b2d3c4a8226251fbd"
+}
