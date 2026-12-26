@@ -1,0 +1,605 @@
+#!/usr/bin/env python3
+"""Owned synthetic Android instrumentation receipt and exact independent document oracle."""
+import hashlib
+import os
+import pathlib
+import re
+import selectors
+import subprocess
+import sys
+import time
+import xml.etree.ElementTree as XML
+import xml.etree.ElementTree as ET
+
+adb, serial, source, picker, component, avd, host_pid, host_start = sys.argv[1:]
+base = [adb, "-s", serial]
+runner = "cn.levanll.inventory.next.test/androidx.test.runner.AndroidJUnitRunner"
+if component.split("/", 1)[0] != picker or component not in (
+    "com.android.documentsui/com.android.documentsui.picker.PickActivity",
+    "com.google.android.documentsui/com.android.documentsui.picker.PickActivity",
+    "com.google.android.documentsui/com.google.android.documentsui.picker.PickActivity"):
+    raise SystemExit("QA_PICKER_PIN_INVALID")
+MAX_STATUS = 256 * 1024
+MAX_DOC = 8 * 1024 * 1024
+
+def require(ok, code):
+    if not ok:
+        raise SystemExit(code)
+
+def instrument(identity, method, markers, seconds):
+    command = base + ["shell", "am", "instrument", "-w", "-r",
+        "-e", "class", identity + "#" + method, "-e", "disposableEmulator", "true",
+        "-e", "expectedPickerPackage", picker, "-e", "expectedPickerComponent", component, runner]
+    proc = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    selector = selectors.DefaultSelector()
+    bundle = {}
+    seen_markers = []
+    digests = []
+    seen_observations = []
+    scans = {"GOOD": 0, "DENIED": 0}
+    scrolls = {"GOOD": 0, "DENIED": 0}
+    ended = set()
+    expected_observations = [] if method != 'actualSystemPickerExportCancelAndDeniedReadPreserveAllSyntheticData' else [
+        ('GOOD','INITIAL'), ('GOOD','NORMALIZED'), ('GOOD','OPEN_CONFIRMED'), ('GOOD','ROOT_SELECTED'),
+        ('CANCEL','INITIAL'), ('CANCEL','NORMALIZED'),
+        ('DENIED','INITIAL'), ('DENIED','NORMALIZED'), ('DENIED','OPEN_CONFIRMED'), ('DENIED','ROOT_SELECTED')]
+    state = "before"
+    terminal = []
+    ok_count = 0
+    size = 0
+    pending = b""
+    deadline = time.monotonic() + seconds
+
+    def observation(value):
+        fields = value.split(";")
+        require(len(value) <= 768 and len(fields) == 13, "QA_OBSERVATION_SHAPE")
+        phase, point, owner = fields[:3]
+        require(phase in ("GOOD","CANCEL","DENIED") and owner in ("EXACT","UNCONFIRMED") and
+            point in ("INITIAL","NORMALIZED","OPEN_CONFIRMED","ROOT_SELECTED",
+                      "HOLD_DRAWER_NORMALIZE","HOLD_OPEN_CLICK","HOLD_OPEN_STATE","HOLD_ROOT_CLICK",
+                      "HOLD_ROOT_STATE","HOLD_FILENAME","ROOT_SCAN","HOLD_ROOT_SCAN"), "QA_OBSERVATION_POINT")
+        for encoded in fields[3:7]:
+            cells=encoded.split(",")
+            require(len(cells)==6 and cells[0] in ("NA","ZERO","ONE","MANY"), "QA_OBSERVATION_NODE")
+            if cells[0] != "ONE":
+                require(cells[1:] == ["NA"]*5, "QA_OBSERVATION_NONUNIQUE")
+            else:
+                require(cells[1] in ("IMAGE_BUTTON","BUTTON","TEXT","LAYOUT","LIST","OTHER") and
+                        cells[2] in ("YES","NO") and cells[3] in ("YES","NO") and
+                        cells[4] in ("NONE","FOREIGN","DISABLED","BAD_BOUNDS","SELF","ANCESTOR") and
+                        cells[5] in ("OTHER","FOREIGN","ROOTS_LIST","CONTAINER_ROOTS","DRAWER_ROOTS","ROOTS_TOOLBAR","TOOLBAR"),
+                        "QA_OBSERVATION_ENUM")
+        require(all(x in ("NA","ZERO","ONE","MANY") for x in fields[7:12]), "QA_OBSERVATION_RESOURCE")
+        listing = fields[12].split(",")
+        require(len(listing) == 5 and listing[0] in ("NA","ZERO","ONE","MANY"), "QA_LIST_PROFILE")
+        if listing[0] == "ONE":
+            require(listing[1] in ("LIST_VIEW","OTHER") and all(x in ("YES","NO") for x in listing[2:]), "QA_LIST_PROFILE")
+        else:
+            require(listing[1:] == ["NA"]*4, "QA_LIST_PROFILE")
+        if point == "ROOT_SELECTED":
+            require(owner == "EXACT" and phase in ("GOOD","DENIED") and
+                    fields[5 if phase=="GOOD" else 6] == "MANY,NA,NA,NA,NA,NA" and
+                    fields[6 if phase=="GOOD" else 5] == "ZERO,NA,NA,NA,NA,NA" and
+                    fields[7:12] == ["ZERO","ZERO","ZERO","ONE","ZERO"], "QA_ROOT_TITLE_OBSERVATION")
+        if owner == "UNCONFIRMED":
+            require(fields[3:7] == ["NA,NA,NA,NA,NA,NA"]*4 and fields[7:12] == ["NA"]*5 and listing == ["NA"]*5, "QA_OBSERVATION_OWNER")
+        require(bool(expected_observations) and len(seen_observations) < len(expected_observations)+1, "QA_OBSERVATION_LIMIT")
+        if point == "ROOT_SCAN":
+            require(phase in scans and owner == "EXACT" and scans[phase] == scrolls[phase] and
+                    scans[phase] < 5 and len(seen_observations) < len(expected_observations) and
+                    expected_observations[len(seen_observations)] == (phase,"ROOT_SELECTED"), "QA_SCAN_ORDER")
+            scans[phase] += 1
+        elif not point.startswith("HOLD_"):
+            require(len(seen_observations)<len(expected_observations) and
+                    (phase,point)==expected_observations[len(seen_observations)], "QA_OBSERVATION_ORDER")
+        if point != "ROOT_SCAN":
+            seen_observations.append((phase,point,owner))
+        print("QA_RECOVERY_PICKER_OBSERVATION=" + value, flush=True)
+
+    def handle(raw):
+        nonlocal bundle, state, ok_count
+        line = raw.decode("utf-8", errors="strict").rstrip("\r")
+        if line.startswith(("INSTRUMENTATION_FAILED:", "INSTRUMENTATION_ABORTED:",
+                            "INSTRUMENTATION_RESULT: shortMsg=", "INSTRUMENTATION_RESULT: longMsg=")):
+            raise SystemExit("QA_INSTRUMENT_ABORTED")
+        if line.startswith("INSTRUMENTATION_STATUS: "):
+            key, sep, value = line.removeprefix("INSTRUMENTATION_STATUS: ").partition("=")
+            require(sep and key not in bundle, "QA_STATUS_BUNDLE")
+            bundle[key] = value
+        elif line.startswith("INSTRUMENTATION_STATUS_CODE: "):
+            code = line.rsplit(" ", 1)[-1]
+            if code == "2":
+                require(state == "running", "QA_MARKER_BUNDLE")
+                if set(bundle) == {"qa_recovery_marker"}:
+                    marker = bundle["qa_recovery_marker"]
+                    require(len(seen_markers) < len(markers) and marker == markers[len(seen_markers)], "QA_MARKER_ORDER")
+                    seen_markers.append(marker)
+                    print("QA_RECOVERY_STAGE=" + marker, flush=True)
+                elif set(bundle) == {"qa_process_digest"}:
+                    value=bundle["qa_process_digest"]
+                    require(not digests and re.fullmatch("[0-9a-f]{64}",value) is not None and
+                            method in ("seedOwnedProcessPreflightAndRecordDigest","verifyOwnedProcessPreflightDigestReadOnly"),
+                            "QA_PROCESS_DIGEST")
+                    digests.append(value)
+                    print("QA_RECOVERY_PROCESS_DIGEST="+value,flush=True)
+                elif set(bundle) == {"qa_picker_observation"}:
+                    observation(bundle["qa_picker_observation"])
+                elif set(bundle) == {"qa_picker_scroll"}:
+                    parts = bundle["qa_picker_scroll"].split(";")
+                    require(len(parts) == 3, "QA_SCROLL_SHAPE")
+                    p, n, result = parts
+                    require(p in scans and p not in ended and n in ("1","2","3","4") and
+                            int(n) == scrolls[p]+1 == scans[p] and result in ("MORE","END"), "QA_SCROLL_ORDER")
+                    scrolls[p] += 1
+                    if result == "END":
+                        ended.add(p)
+                    print("QA_RECOVERY_PICKER_SCROLL=" + bundle["qa_picker_scroll"], flush=True)
+                else:
+                    raise SystemExit("QA_MARKER_BUNDLE")
+            else:
+                require(code in ("1", "0") and bundle.get("class") == identity and
+                        bundle.get("test") == method and bundle.get("numtests") == "1" and
+                        bundle.get("current") == "1", "QA_TEST_IDENTITY_OR_FAILURE")
+                if code == "1":
+                    require(state == "before", "QA_DUPLICATE_START")
+                    state = "running"
+                else:
+                    require(state == "running" and seen_markers == list(markers) and
+                            seen_observations == [(p,s,"EXACT") for p,s in expected_observations] and
+                            (not expected_observations or all(scans[p] == scrolls[p]+1 for p in scans)), "QA_INCOMPLETE_PASS")
+                    state = "passed"
+                print(f"QA_TEST_STATUS={identity}#{method}:{code}", flush=True)
+            bundle = {}
+        elif line.startswith("INSTRUMENTATION_CODE: "):
+            terminal.append(line.rsplit(" ", 1)[-1])
+        elif line == "OK (1 test)":
+            ok_count += 1
+
+    try:
+        selector.register(proc.stdout, selectors.EVENT_READ)
+        while True:
+            remaining = deadline - time.monotonic()
+            require(remaining > 0, "QA_WATCHDOG")
+            if not selector.select(min(remaining, 1.0)):
+                continue
+            chunk = os.read(proc.stdout.fileno(), 8192)
+            if not chunk:
+                break
+            size += len(chunk)
+            require(size <= MAX_STATUS, "QA_STATUS_LIMIT")
+            pending += chunk
+            while b"\n" in pending:
+                line, pending = pending.split(b"\n", 1)
+                handle(line)
+        if pending:
+            handle(pending)
+        require(proc.wait(timeout=max(0.01, deadline - time.monotonic())) == 0, "QA_INSTRUMENT_EXIT")
+    finally:
+        selector.close()
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait(timeout=5)
+        proc.stdout.close()
+    require(not bundle and state == "passed" and terminal == ["-1"] and ok_count == 1 and
+            seen_markers == list(markers) and len(digests)==1, "QA_TEST_COMPLETION")
+    return digests[0]
+
+def provider_diagnostics(point):
+    # Read-only diagnostics for the exact test APK on the already-owned fixture.
+    # No provider query/launch, package-state override, raw dump or raw prefs emitted.
+    package = "cn.levanll.inventory.next.test"
+    authority = package + ".recovery.documents"
+    fixed_path = "shared_prefs/qa-recovery-discovery.xml"
+    def bounded(command, cap=262144):
+        p = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=15)
+        if p.returncode or len(p.stdout) > cap:
+            raise ValueError()
+        return p.stdout
+    def shell(*args):
+        return bounded(base + ["shell", *args]).decode("utf-8", "strict").strip()
+    try:
+        devices = bounded([adb, "devices"], 4096).decode("ascii").splitlines()
+        if [x.split() for x in devices[1:] if x.strip()] != [[serial, "device"]] or serial != "emulator-5562":
+            raise ValueError()
+        if bounded(base+["emu","avd","name"],4096).decode("ascii").splitlines() != [avd,"OK"]:
+            raise ValueError()
+        if (shell("getprop","ro.build.fingerprint") != "google/sdk_gphone64_x86_64/emu64xa:14/UE1A.230829.050/12077443:userdebug/dev-keys"
+                or shell("getprop","ro.build.version.sdk") != "34" or
+                shell("getprop","ro.hardware") != "ranchu" or shell("getprop","ro.product.model") != "sdk_gphone64_x86_64"):
+            raise ValueError()
+        dump = shell("dumpsys","package",package)
+        users = re.findall(r"^\s*User 0:\s+([^\n]+)$", dump, re.M)
+        def field(key, allowed):
+            matches = re.findall(r"(?:^|\s)"+key+r"=(\S+)",users[0]) if len(users) == 1 else []
+            return matches[0] if len(matches) == 1 and matches[0] in allowed else "UNKNOWN"
+        fixed = [field("installed",("true","false")),field("stopped",("true","false")),
+                 field("enabled",("0","1","2","3","4"))]
+        for token in (authority,"android.content.action.DOCUMENTS_PROVIDER",
+                      "cn.levanll.inventory.qa.RecoveryQaDocumentsProvider"):
+            fixed.append("PRESENT" if token in dump else "ABSENT")
+        print("QA_RECOVERY_PROVIDER_PACKAGE="+point+";"+ ";".join(fixed),flush=True)
+        uid = re.fullmatch(r"package:"+re.escape(package)+r" uid:(1[0-9]{4})",shell("pm","list","packages","-U",package))
+        if uid is None or shell("run-as",package,"id","-u") != uid.group(1):
+            raise ValueError()
+        length = subprocess.run(base+["shell","run-as",package,"stat","-c","%s",fixed_path],
+             stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=15)
+        if length.returncode != 0:
+            print("QA_RECOVERY_PROVIDER_COUNTS="+point+";ABSENT_OR_UNAVAILABLE",flush=True)
+            return
+        count = length.stdout.decode("ascii").strip()
+        if re.fullmatch("[1-9][0-9]{0,3}",count) is None or int(count)>4096:
+            raise ValueError()
+        raw = bounded(base+["exec-out","run-as",package,"cat",fixed_path],4096)
+        if len(raw)!=int(count) or b"<!" in raw:
+            raise ValueError()
+        root = ET.fromstring(raw)
+        values = {}
+        if root.tag!="map" or root.attrib:
+            raise ValueError()
+        for child in root:
+            k=child.attrib.get("name")
+            v=child.attrib.get("value","")
+            if (child.tag!="int" or set(child.attrib)!={"name","value"} or len(child) or
+                    k not in ("started","roots_requested","roots_returned") or k in values or
+                    re.fullmatch("0|[1-9][0-9]{0,3}|10000",v) is None):
+                raise ValueError()
+            values[k]=v
+        print("QA_RECOVERY_PROVIDER_COUNTS="+point+";"+ ";".join(values.get(k,"0") for k in
+              ("started","roots_requested","roots_returned")),flush=True)
+    except Exception:
+        print("QA_RECOVERY_PROVIDER_DIAGNOSTIC="+point+";UNAVAILABLE",flush=True)
+
+
+TARGET="cn.levanll.inventory.next"
+TEST=TARGET+".test"
+MAIN=TARGET+"/cn.levanll.inventory.MainActivity"
+DUMP="/data/local/tmp/qa-recovery-process-b1.xml"
+FP="google/sdk_gphone64_x86_64/emu64xa:14/UE1A.230829.050/12077443:userdebug/dev-keys"
+W,H=1080,1920
+
+class Hold(Exception):
+    pass
+
+def need(ok):
+    if not ok:
+        raise Hold()
+
+def raw(args, cap=262144, seconds=20):
+    try:
+        p=subprocess.run(args,stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=seconds)
+        need(p.returncode==0 and len(p.stdout)<=cap)
+        return p.stdout
+    except (OSError,subprocess.TimeoutExpired):
+        raise Hold() from None
+
+def shell(*args, cap=262144, seconds=20):
+    return raw(base+["shell",*args],cap,seconds).decode("utf-8","strict").strip()
+
+def offline():
+    need(shell("settings","get","global","airplane_mode_on")=="1" and
+         shell("settings","get","global","mobile_data")=="0" and
+         re.search(r"(?i)wifi is disabled",shell("cmd","wifi","status")) and
+         "Active default network: none" in shell("dumpsys","connectivity"))
+
+def host_identity():
+    need(re.fullmatch("[1-9][0-9]{0,8}",host_pid) is not None and re.fullmatch("[0-9]+",host_start) is not None)
+    stat=pathlib.Path("/proc",host_pid,"stat").read_text()
+    need(stat.split(")",1)[1].split()[19]==host_start)
+
+def owned():
+    host_identity()
+    devices=raw([adb,"devices"],4096).decode("ascii").splitlines()
+    need(serial=="emulator-5562" and [x.split() for x in devices[1:] if x.strip()]==[[serial,"device"]])
+    need(raw(base+["emu","avd","name"],4096).decode("ascii").splitlines()==[avd,"OK"])
+    need(shell("getprop","ro.build.fingerprint")==FP and shell("getprop","ro.build.type")=="userdebug" and
+         shell("getprop","ro.build.version.sdk")=="34" and shell("getprop","ro.hardware")=="ranchu" and
+         shell("getprop","ro.product.model")=="sdk_gphone64_x86_64")
+    need(shell("wm","size").splitlines()[-1].endswith("size: 1080x1920") and
+         shell("wm","density").splitlines()[-1].endswith("density: 360") and
+         shell("settings","get","system","font_scale")=="1.0")
+    offline()
+
+def uid(pkg):
+    need(pkg in (TARGET,TEST))
+    line=shell("pm","list","packages","-U",pkg)
+    matches=[re.fullmatch(r"package:"+re.escape(pkg)+r" uid:(1[0-9]{4})",x) for x in line.splitlines()]
+    matches=[x for x in matches if x]
+    need(len(matches)==1)
+    value=matches[0][1]
+    need(shell("run-as",pkg,"id","-u")==value)
+    return value
+
+def exact_main_pid():
+    listing=shell("ps","-A","-o","PID,NAME")
+    pids=[]
+    for line in listing.splitlines()[1:]:
+        cells=line.split()
+        if len(cells)==2 and (cells[1]==TARGET or cells[1].startswith(TARGET+":")):
+            need(cells[1]==TARGET and re.fullmatch("[1-9][0-9]{0,8}",cells[0]) is not None)
+            pids.append(cells[0])
+    need(len(pids)==1 and shell("pidof",TARGET)==pids[0])
+    pid=pids[0]
+    own=uid(TARGET)
+    cmd=raw(base+["exec-out","run-as",TARGET,"cat","/proc/"+pid+"/cmdline"],4096)
+    need(cmd==TARGET.encode("ascii")+b"\0")
+    status=shell("run-as",TARGET,"cat","/proc/"+pid+"/status")
+    us=re.findall(r"(?m)^Uid:\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s*$",status)
+    need(us==[(own,own,own,own)])
+    st=shell("run-as",TARGET,"cat","/proc/"+pid+"/stat")
+    need(st.startswith(pid+" (") and ")" in st)
+    ticks=st.rsplit(")",1)[1].split()[19]
+    need(re.fullmatch("[0-9]+",ticks) is not None)
+    return pid,ticks,own
+
+def normal(c):
+    pkg,act=c.split("/",1)
+    return pkg+"/"+(pkg+act if act.startswith(".") else act)
+
+record=re.compile(r"ActivityRecord\{([0-9a-fA-F]+)\s+u0\s+([A-Za-z0-9_.$/]+)\s+t([0-9]+)(?:\s|\})")
+def records(dump):
+    return [(x[1],normal(x[2]),x[3]) for x in record.finditer(dump)]
+
+def current(wanted):
+    dump=shell("dumpsys","activity","activities")
+    lines=[l for l in dump.splitlines() if re.search(r"(?:topResumedActivity|mResumedActivity)\s*[:=]",l)]
+    need(lines)
+    all_records=[]
+    for l in lines:
+        one=records(l)
+        need(len(one)==1 and one[0][1]==wanted)
+        all_records+=one
+    need(len(set(all_records))==1)
+    focus=[l for l in shell("dumpsys","window").splitlines() if "mCurrentFocus=" in l]
+    need(len(focus)==1)
+    focus_components=re.findall(r"(?<![A-Za-z0-9_.$/])([A-Za-z0-9_.$]+/[A-Za-z0-9_.$]+)(?=\s|\}|$)",focus[0])
+    need(len(focus_components)==1 and normal(focus_components[0])==wanted)
+    return all_records[0]
+
+def wait_current(wanted, seconds=20):
+    deadline=time.monotonic()+seconds
+    while time.monotonic()<deadline:
+        try: return current(wanted)
+        except Hold: time.sleep(.4)
+    raise Hold()
+
+pinned_main=None
+pinned_pid=None
+pinned_picker=None
+
+def no_active_instrumentation():
+    active=shell("dumpsys","activity","instrumentation")
+    need(TARGET not in active and runner not in active)
+
+def external_owner(wanted):
+    # Binding persists across the entire external picker interval, not merely
+    # within each local selector read. Current task/record and target PID,
+    # UID/start are rechecked before every snapshot or actual input.
+    need(pinned_main is not None and pinned_pid is not None)
+    expected=pinned_main if wanted==MAIN else pinned_picker if wanted==component else None
+    need(expected is not None and current(wanted)==expected and exact_main_pid()==pinned_pid)
+    no_active_instrumentation()
+    return expected
+
+def stopped_main(main_rec,picker_rec,pid_identity):
+    owned()
+    need(external_owner(component)==picker_rec and main_rec[2]==picker_rec[2] and
+         exact_main_pid()==pid_identity)
+    dump=shell("dumpsys","activity","activities")
+    headers=list(re.finditer(r"(?m)^([ \t]*)\* Hist #[0-9]+: ActivityRecord\{[^\n]+$",dump))
+    hits=[]
+    for x in headers:
+        rs=records(x.group(0))
+        if rs != [main_rec]:
+            continue
+        # The exact record's body consists ONLY of deeper-indented lines;
+        # stop at the first nonblank sibling/parent section. Never read
+        # fields from another activity or the tail of dumpsys.
+        indent=len(x.group(1))
+        lines=[]
+        for line in dump[x.end():].splitlines():
+            if line.strip() and len(line)-len(line.lstrip(" \t"))<=indent:
+                break
+            lines.append(line)
+        hits.append("\n".join(lines))
+    need(len(hits)==1)
+    block=hits[0]
+    for field,expected in (("state","STOPPED"),("stopped","true"),("finishing","false")):
+        vals=re.findall(r"(?<![A-Za-z0-9_])"+field+r"=([A-Za-z0-9_]+)(?=\s|$)",block)
+        need(vals==[expected])
+    need(len(re.findall(r"(?m)^\s*state=STOPPED(?:\s|$)",block))==1)
+    adj=shell("run-as",TARGET,"cat","/proc/"+pid_identity[0]+"/oom_score_adj")
+    need(re.fullmatch("[0-9]{1,4}",adj) is not None and (int(adj)==700 or 900<=int(adj)<=1000))
+    need(external_owner(component)==picker_rec and exact_main_pid()==pid_identity)
+    return "CACHED" if int(adj)>=900 else "PREVIOUS"
+
+def snap(wanted):
+    expected=external_owner(wanted)
+    shell("test","!","-e",DUMP);shell("test","!","-L",DUMP)
+    out=shell("uiautomator","dump",DUMP,seconds=30)
+    need("dumped to:" in out.lower())
+    data=raw(base+["exec-out","cat",DUMP],512*1024)
+    shell("rm","-f",DUMP)
+    need(b"<!" not in data)
+    root=XML.fromstring(data)
+    need(root.tag=="hierarchy" and any(n.get("package")==wanted.split("/")[0] for n in root.iter("node")))
+    need(external_owner(wanted)==expected)
+    return root
+
+def bounds(n):
+    m=re.fullmatch(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]",n.get("bounds",""))
+    need(m is not None)
+    x,y,r,b=map(int,m.groups())
+    need(0<=x<r<=W and 0<=y<b<=H)
+    return x,y,r,b
+
+def nodes(root,pkg,label,attr="text"):
+    return [n for n in root.iter("node") if n.get("package")==pkg and n.get(attr)==label]
+
+def lineage(root,n):
+    parents={c:p for p in root.iter() for c in p}
+    out=[]
+    while n in parents:
+        out.append(n)
+        n=parents[n]
+    return out
+
+def signature(root,n):
+    parents={c:p for p in root.iter() for c in p}
+    out=[]
+    while n in parents:
+        p=parents[n]
+        out.append((list(p).index(n),n.get("package"),n.get("class"),n.get("resource-id","")))
+        n=p
+    return tuple(reversed(out))
+
+def contains(a,b):
+    return a[0]<=b[0]<b[2]<=a[2] and a[1]<=b[1]<b[3]<=a[3]
+
+def clickable(root,pkg,label,attr="text"):
+    hits=nodes(root,pkg,label,attr)
+    if not hits:return None
+    need(len(hits)==1)
+    n=hits[0]; bb=bounds(n)
+    need(n.get("enabled")=="true")
+    for owner in lineage(root,n)[:4]:
+        need(owner.get("package")==pkg)
+        if owner.get("clickable")=="true":
+            ob=bounds(owner)
+            need(owner.get("enabled")=="true" and contains(ob,bb) and ob[3]-ob[1]<H//2)
+            return owner
+    raise Hold()
+
+def await_node(wanted, finder, seconds=20):
+    deadline=time.monotonic()+seconds
+    while time.monotonic()<deadline:
+        try:
+            root=snap(wanted); n=finder(root)
+            if n is not None and n is not False:return root,n
+        except Hold: pass
+        time.sleep(.3)
+    raise Hold()
+
+def act(wanted,finder):
+    root,n=await_node(wanted,finder)
+    b=bounds(n); sig=signature(root,n); r2=snap(wanted); n2=finder(r2)
+    need(n2 is not None and bounds(n2)==b and signature(r2,n2)==sig)
+    external_owner(wanted)
+    shell("input","tap",str((b[0]+b[2])//2),str((b[1]+b[3])//2))
+
+def visible(wanted,label,attr="text"):
+    pkg=wanted.split("/")[0]
+    def finder(root):
+        hits=nodes(root,pkg,label,attr)
+        if not hits:return None
+        need(len(hits)==1); bounds(hits[0]); return hits[0]
+    return await_node(wanted,finder)
+
+def scroll_find(wanted,label,attr="text",tap=True):
+    pkg=wanted.split("/")[0]
+    def finder(root):
+        if tap:return clickable(root,pkg,label,attr)
+        hits=nodes(root,pkg,label,attr)
+        if not hits:return None
+        need(len(hits)==1); bounds(hits[0]); return hits[0]
+    for step in range(6):
+        root=snap(wanted)
+        if finder(root) is not None:
+            if tap:act(wanted,finder)
+            return
+        need(step<5)
+        def list_node(r):
+            lists=[n for n in r.iter("node") if n.get("package")==pkg and n.get("scrollable")=="true" and n.get("enabled")=="true"]
+            need(len(lists)==1)
+            b=bounds(lists[0])
+            need(b[3]-b[1]>=150)
+            return lists[0]
+        n=list_node(root); b=bounds(n); sig=signature(root,n)
+        second=snap(wanted); n2=list_node(second)
+        need(bounds(n2)==b and signature(second,n2)==sig)
+        external_owner(wanted)
+        x=(b[0]+b[2])//2; delta=b[3]-b[1]
+        shell("input","swipe",str(x),str(b[1]+int(delta*.78)),str(x),str(b[1]+int(delta*.22)),"350")
+        time.sleep(.4)
+    raise Hold()
+
+def provider_absent():
+    owned();uid(TEST)
+    shell("run-as "+TEST+" sh -c 'test ! -e app_qa-recovery-documents/good.json && test ! -L app_qa-recovery-documents/good.json && test ! -e app_qa-recovery-documents/denied.json && test ! -L app_qa-recovery-documents/denied.json && test ! -e shared_prefs/qa-recovery-receipts.xml && test ! -L shared_prefs/qa-recovery-receipts.xml'")
+
+def b1():
+    global pinned_main,pinned_pid,pinned_picker
+    owned()
+    original=instrument("cn.levanll.inventory.qa.RecoveryExportActivityQaTest",
+        "seedOwnedProcessPreflightAndRecordDigest",
+        ("PROCESS_SEED_BODY","PREFLIGHT_ARGUMENT","PREFLIGHT_TARGET_ID","PREFLIGHT_TEST_ID",
+         "PREFLIGHT_DB_ABSENT","PREFLIGHT_PREFS_ABSENT","PREFLIGHT_PICKER_PIN","FRESH_OWNED",
+         "SEED_BEGIN","SEED_COMPLETE","PROCESS_BASELINE_DIGEST"),120)
+    provider_absent()
+    # No instrumentation is active while exercising actual external UI.
+    need("Status: ok" in shell("am","start","-W","-n",MAIN).splitlines())
+    main_rec=wait_current(MAIN); main_pid=exact_main_pid()
+    pinned_main=main_rec; pinned_pid=main_pid
+    external_owner(MAIN)
+    def inventory_selected(root):
+        hits=[]
+        for n in nodes(root,TARGET,"库存"):
+            if any(a.get("package")==TARGET and a.get("selected")=="true" for a in lineage(root,n)[:4]):
+                hits.append(n)
+        if not hits:return None
+        need(len(hits)==1);bounds(hits[0]);return hits[0]
+    await_node(MAIN,inventory_selected)
+    print("QA_RECOVERY_PROCESS_B1_EXTERNAL_LAUNCH=PASS",flush=True)
+    act(MAIN,lambda r:clickable(r,TARGET,"统计"))
+    print("QA_RECOVERY_PROCESS_B1_EXTERNAL_STATS=PASS",flush=True)
+    act(MAIN,lambda r:clickable(r,TARGET,"设置","content-desc"))
+    visible(MAIN,"设置")
+    print("QA_RECOVERY_PROCESS_B1_EXTERNAL_SETTINGS=PASS",flush=True)
+    scroll_find(MAIN,"本地检查与恢复文档")
+    visible(MAIN,"本地恢复合约检查")
+    print("QA_RECOVERY_PROCESS_B1_EXTERNAL_REVIEW=PASS",flush=True)
+    scroll_find(MAIN,"保存恢复文档")
+    visible(MAIN,"保存恢复文档")
+    print("QA_RECOVERY_PROCESS_B1_EXTERNAL_DISCLOSURE=PASS",flush=True)
+    scroll_find(MAIN,"选择位置并导出")
+    picker_rec=wait_current(component)
+    need(picker_rec[2]==main_rec[2] and picker_rec!=main_rec and exact_main_pid()==main_pid)
+    pinned_picker=picker_rec
+    external_owner(component)
+    print("QA_RECOVERY_PROCESS_B1_EXTERNAL_PICKER=PASS",flush=True)
+    # Observe exact initial system picker filename and closed drawer.
+    r=snap(component)
+    names=nodes(r,picker,"inventoryledger-recovery-v1.json")
+    need(len(names)==1 and names[0].get("class")=="android.widget.EditText" and names[0].get("enabled")=="true")
+    need(len(nodes(r,picker,"Show roots","content-desc"))==1 and not nodes(r,picker,"Hide roots","content-desc"))
+    for name in ("roots_list","container_roots","drawer_roots","roots_toolbar"):
+        need(not any(n.get("package")==picker and n.get("resource-id") in
+            ("com.android.documentsui:id/"+name,"com.google.android.documentsui:id/"+name) for n in r.iter("node")))
+    first=stopped_main(main_rec,picker_rec,main_pid)
+    time.sleep(.3)
+    need(stopped_main(main_rec,picker_rec,main_pid)==first)
+    print("QA_RECOVERY_PROCESS_B1_BACKGROUND=EXACT_STOPPED_SAME_TASK;"+first,flush=True)
+    # B1 external picker interval has no explicit kill, force-stop or instrumentation.
+    # Re-prove exact owned stopped target and picker immediately before the one Back.
+    need(stopped_main(main_rec,picker_rec,main_pid)==first)
+    need(external_owner(component)==picker_rec and exact_main_pid()==main_pid)
+    shell("input","keyevent","KEYCODE_BACK")
+    need(wait_current(MAIN)==main_rec and exact_main_pid()==main_pid)
+    external_owner(MAIN)
+    scroll_find(MAIN,"已取消，不会写入数据；系统可能留下空文件。",tap=False)
+    need(external_owner(MAIN)==main_rec and exact_main_pid()==main_pid)
+    print("QA_RECOVERY_PROCESS_B1_CANCEL_SAME_PID=PASS",flush=True)
+    provider_absent()
+    # Terminal read-only instrumentation can restart the target; same-PID proof
+    # applies only through the actual Back and observed cancellation above.
+    final=instrument("cn.levanll.inventory.qa.RecoveryExportActivityQaTest",
+        "verifyOwnedProcessPreflightDigestReadOnly",
+        ("PROCESS_VERIFY_BODY","PROCESS_EXISTING_SYNTHETIC_ONLY","PROCESS_FINAL_DIGEST"),120)
+    need(original==final)
+    provider_absent()
+    print("QA_RECOVERY_PROCESS_B1_TYPED_PREFS_GRANTS_UNCHANGED=PASS",flush=True)
+    print("QA_RECOVERY_PROCESS_B1=PASS; no explicit kill/force-stop/instrumentation during picker interval; actual cancellation only; terminal recapture may restart",flush=True)
+
+try:
+    b1()
+except (Hold,ValueError,IndexError,XML.ParseError,OSError):
+    raise SystemExit("QA_RECOVERY_PROCESS_B1_HOLD") from None
