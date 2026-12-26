@@ -36,6 +36,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           [[ "$(grep -Ec '^[[:space:]]*applicationId[[:space:]]*=' app/build.gradle.kts)" == 1 ]]
           grep -Eq '^[[:space:]]*applicationId[[:space:]]*=[[:space:]]*"cn\.levanll\.inventory\.next"[[:space:]]*$' app/build.gradle.kts
           [[ "$(git hash-object scripts/create_release.py)" == c99607ac0b8c2c8643b6bdc2604210704301be33 ]]
@@ -48,5 +49,57 @@ jobs:
           test -f "$sdk_root/platforms/android-34/android.jar"
           test -d "$sdk_root/build-tools/34.0.0"
 
-      - name: Compile debug Kotlin and run available unit tests
-        run: gradle --no-daemon --stacktrace :app:compileDebugKotlin :app:testDebugUnitTest
+      - name: Compile debug Kotlin, run unit tests and assemble unsigned release candidate
+        run: gradle --no-daemon --stacktrace :app:compileDebugKotlin :app:testDebugUnitTest :app:assembleRelease
+
+      - name: Verify unsigned candidate identity (not installable, not a release)
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk_root="${ANDROID_SDK_ROOT:-${ANDROID_HOME:?Android SDK is unavailable}}"
+          analyzer="$sdk_root/cmdline-tools/latest/bin/apkanalyzer"
+          signer="$sdk_root/build-tools/34.0.0/apksigner"
+          apk="app/build/outputs/apk/release/app-release-unsigned.apk"
+          test -x "$analyzer"
+          test -x "$signer"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test -d app/build/outputs/apk/release
+          apk_listing="$(find app/build/outputs/apk/release -type f -name '*.apk' -print)"
+          test "$apk_listing" = "$apk"
+          test -s "$apk"
+          test "$("$analyzer" manifest application-id "$apk")" = cn.levanll.inventory.next
+          test "$("$analyzer" manifest version-code "$apk")" = 7
+          test "$("$analyzer" manifest version-name "$apk")" = 1.4.1
+          test "$("$analyzer" manifest min-sdk "$apk")" = 24
+          test "$("$analyzer" manifest target-sdk "$apk")" = 34
+          test "$("$analyzer" manifest debuggable "$apk")" = false
+          python3 - "$apk" <<'PY'
+          import pathlib
+          import sys
+          import zipfile
+
+          path = pathlib.Path(sys.argv[1])
+          with zipfile.ZipFile(path) as archive:
+              assert archive.testzip() is None
+              assert len(archive.namelist()) == len(set(archive.namelist()))
+              assert not any(
+                  name.upper().startswith("META-INF/") and
+                  name.upper().endswith((".RSA", ".DSA", ".EC", ".SF"))
+                  for name in archive.namelist()
+              )
+              with path.open("rb") as stream:
+                  assert archive.start_dir >= 16
+                  stream.seek(archive.start_dir - 16)
+                  assert stream.read(16) != b"APK Sig Block 42"
+          PY
+          log="$(mktemp)"
+          trap 'rm -f "$log"' EXIT
+          if "$signer" verify --min-sdk-version 24 "$apk" >"$log" 2>&1; then
+            echo "Unexpected signed candidate." >&2
+            exit 1
+          fi
+          grep -Fq 'DOES NOT VERIFY' "$log"
+          printf 'NEXT_UNSIGNED_APK_SHA256=%s\n' "$(sha256sum "$apk" | cut -d' ' -f1)"
+          printf 'NEXT_UNSIGNED_APK_BYTES=%s\n' "$(stat -c %s "$apk")"
+          echo "NEXT_UNSIGNED_CANDIDATE_ONLY=verified"
+

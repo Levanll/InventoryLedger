@@ -1,21 +1,12 @@
-import java.util.Properties
-
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("com.google.devtools.ksp")
 }
 
-/**
- * 签名配置从 keystore/keystore.properties 读取，不写死在脚本里。
- * 该文件已在 .gitignore 中排除，不会随代码分发。
- */
-val keystorePropsFile = rootProject.file("keystore/keystore.properties")
-val keystoreProps = Properties().apply {
-    if (keystorePropsFile.exists()) {
-        keystorePropsFile.inputStream().use { load(it) }
-    }
-}
+// Next release candidates are deliberately unsigned. The local owner-controlled
+// signing step is separate from Gradle and must verify the exact final APK.
+// Never read keystore configuration or place signing credentials in AGP outputs.
 
 android {
     namespace = "cn.levanll.inventory"
@@ -27,25 +18,10 @@ android {
         minSdk = 24
         targetSdk = 34
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        versionCode = 6
-        versionName = "1.4.0"
+        versionCode = 7
+        versionName = "1.4.1"
 
         vectorDrawables { useSupportLibrary = true }
-    }
-
-    signingConfigs {
-        create("release") {
-            if (keystorePropsFile.exists()) {
-                storeFile = rootProject.file(keystoreProps.getProperty("storeFile"))
-                storePassword = keystoreProps.getProperty("storePassword")
-                keyAlias = keystoreProps.getProperty("keyAlias")
-                keyPassword = keystoreProps.getProperty("keyPassword")
-            }
-            // 使用 v2 + v3 签名，兼容 Android 7.0 与 11+
-            enableV1Signing = true
-            enableV2Signing = true
-            enableV3Signing = true
-        }
     }
 
     buildTypes {
@@ -57,7 +33,7 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            signingConfig = signingConfigs.getByName("release")
+            signingConfig = null
             isDebuggable = false
         }
         debug {
