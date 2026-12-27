@@ -45,15 +45,40 @@ internal class AndroidOriginalInstallFence(context:Context,authority:OriginalIns
     private fun higher(a:Throwable?,b:Throwable):Throwable=if(a==null||rank(b)>rank(a))b else a
 
     private data class Root(val file:File,val fd:FileDescriptor,val identity:Node,
-        val parent:File,val parentFd:FileDescriptor,val parentIdentity:Node)
+        val parent:File,val parentFd:FileDescriptor,val parentIdentity:Node,
+        val canonicalFile:File,val canonicalParent:File)
+    /** Pure shape only. Native lexical/canonical inode checks are separate. */
+    internal object FrameworkPathShape {
+        private fun clean(file:File)=file.isAbsolute&&file.path.split(File.separatorChar).none{it=="."||it==".."}
+        fun lexical(parent:File,infoParent:File,leaf:File):Boolean =
+            clean(parent)&&clean(infoParent)&&clean(leaf)&&parent==infoParent&&
+                parent.name==OriginalUpdateTrust.PACKAGE&&leaf==File(parent,"no_backup")
+        fun canonical(parent:File,leaf:File):Boolean =
+            clean(parent)&&clean(leaf)&&parent.name==OriginalUpdateTrust.PACKAGE&&
+                leaf==File(parent,"no_backup")
+    }
+
     private fun root():Root {
-        demand(app.packageName==OriginalUpdateTrust.PACKAGE&&app.applicationInfo.uid==uid)
+        demand(app.packageName==OriginalUpdateTrust.PACKAGE&&app.applicationInfo.uid==uid&&
+            !app.isDeviceProtectedStorage)
+        val parent=app.dataDir.absoluteFile
+        val infoParent=File(app.applicationInfo.dataDir?:throw IOException("Install marker unavailable")).absoluteFile
         val file=app.noBackupFilesDir.absoluteFile
-        val parent=file.parentFile?:throw IOException("Install marker unavailable")
-        // Lexical lstat first; no silent canonical symlink traversal.
+        // Exact framework data directory and direct child, never caller path.
+        demand(FrameworkPathShape.lexical(parent,infoParent,file))
+        // Lexical final components must be actual owned directories BEFORE
+        // canonical resolution. A verified Android ancestor alias is allowed
+        // only when both canonical final components match the exact nodes.
         val parentBefore=Os.lstat(parent.path)
         val before=Os.lstat(file.path)
-        demand(dir(parentBefore)&&dir(before)&&parent==parent.canonicalFile&&file==file.canonicalFile)
+        demand(dir(parentBefore)&&dir(before))
+        val canonicalParent=parent.canonicalFile
+        val canonicalFile=file.canonicalFile
+        demand(FrameworkPathShape.canonical(canonicalParent,canonicalFile))
+        val canonicalParentBefore=Os.lstat(canonicalParent.path)
+        val canonicalBefore=Os.lstat(canonicalFile.path)
+        demand(dir(canonicalParentBefore)&&dir(canonicalBefore)&&
+            node(canonicalParentBefore)==node(parentBefore)&&node(canonicalBefore)==node(before))
         // O_DIRECTORY is not a public SDK constant. Existing-path opens
         // are read-only/nonblocking/nofollow, then exact fstat directories.
         val parentFd=Os.open(parent.path,readFlags,0)
@@ -66,12 +91,10 @@ internal class AndroidOriginalInstallFence(context:Context,authority:OriginalIns
             val fd=Os.open(file.path,readFlags,0)
             rootFd=fd
             val pinned=Os.fstat(fd)
-            val after=Os.lstat(file.path);val parentAfter=Os.lstat(parent.path)
-            val parentPinnedAfter=Os.fstat(parentFd)
-            demand(dir(pinned)&&dir(after)&&dir(parentAfter)&&dir(parentPinnedAfter)&&node(before)==node(pinned)&&
-                node(after)==node(pinned)&&node(parentAfter)==node(parentPinned)&&
-                node(parentPinnedAfter)==node(parentPinned))
-            return Root(file,fd,node(pinned),parent,parentFd,node(parentPinned))
+            demand(dir(pinned)&&node(before)==node(pinned))
+            val result=Root(file,fd,node(pinned),parent,parentFd,node(parentPinned),canonicalFile,canonicalParent)
+            exact(result)
+            return result
         } catch(t:Throwable) {
             var terminal=t
             try{rootFd?.let{Os.close(it)}}catch(close:Throwable){terminal=higher(terminal,close)}
@@ -80,11 +103,17 @@ internal class AndroidOriginalInstallFence(context:Context,authority:OriginalIns
         }
     }
     private fun exact(root:Root) {
-        val parent=Os.lstat(root.parent.path);val parentFd=Os.fstat(root.parentFd)
-        val path=Os.lstat(root.file.path);val fd=Os.fstat(root.fd)
-        demand(dir(parent)&&dir(parentFd)&&node(parent)==root.parentIdentity&&
-            node(parentFd)==root.parentIdentity&&dir(path)&&dir(fd)&&
-            node(path)==root.identity&&node(fd)==root.identity)
+        fun same(file:File,expected:Node):Boolean {
+            val stat=Os.lstat(file.path)
+            return dir(stat)&&node(stat)==expected
+        }
+        // No canonical resolution before checking lexical final types.
+        demand(same(root.parent,root.parentIdentity)&&same(root.file,root.identity))
+        demand(root.parent.canonicalFile==root.canonicalParent&&root.file.canonicalFile==root.canonicalFile)
+        val parentFd=Os.fstat(root.parentFd);val fd=Os.fstat(root.fd)
+        demand(dir(parentFd)&&node(parentFd)==root.parentIdentity&&dir(fd)&&node(fd)==root.identity&&
+            same(root.canonicalParent,root.parentIdentity)&&same(root.canonicalFile,root.identity)&&
+            same(root.parent,root.parentIdentity)&&same(root.file,root.identity))
     }
     private fun path(root:Root)=File(root.file,markerName)
     private fun absent(root:Root):Boolean {
@@ -195,7 +224,8 @@ internal class AndroidOriginalInstallFence(context:Context,authority:OriginalIns
             write(opened,f,identity,bytes,bytes)
             // Transfer these exact descriptors to the single worker lease.
             return Lease(opened.file,opened.fd,opened.identity.dev,opened.identity.ino,
-                opened.parent,opened.parentFd,opened.parentIdentity.dev,opened.parentIdentity.ino,f,identity.dev,identity.ino,record)
+                opened.parent,opened.parentFd,opened.parentIdentity.dev,opened.parentIdentity.ino,
+                opened.canonicalFile,opened.canonicalParent,f,identity.dev,identity.ino,record)
         } catch(t:Throwable) {
             admittedObservation.hold()
             var terminal=t
@@ -209,9 +239,10 @@ internal class AndroidOriginalInstallFence(context:Context,authority:OriginalIns
 
     /** Same worker only; raw descriptors and paths never exposed. */
     inner class Lease internal constructor(file:File,rootFd:FileDescriptor,rootDev:Long,rootIno:Long,
-        parent:File,parentFd:FileDescriptor,parentDev:Long,parentIno:Long,markerFd:FileDescriptor,markerDev:Long,markerIno:Long,
+        parent:File,parentFd:FileDescriptor,parentDev:Long,parentIno:Long,canonicalFile:File,canonicalParent:File,
+        markerFd:FileDescriptor,markerDev:Long,markerIno:Long,
         first:OriginalInstallFence.Record) {
-        private val r=Root(file,rootFd,Node(rootDev,rootIno),parent,parentFd,Node(parentDev,parentIno))
+        private val r=Root(file,rootFd,Node(rootDev,rootIno),parent,parentFd,Node(parentDev,parentIno),canonicalFile,canonicalParent)
         private val identity=Node(markerDev,markerIno)
         private var f:FileDescriptor?=markerFd
         private var rootOpen=true

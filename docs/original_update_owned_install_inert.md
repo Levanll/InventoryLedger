@@ -26,9 +26,12 @@ observed noncanonical/partial/unreadable marker is Unknown; any valid marker
 also means restart HOLD, never absence/permission to enumerate, re-create,
 commit, abandon or launch. The actual inactive Android marker adapter uses
 the framework private noBackup directory (which the framework may create),
-lexical absolute nonlink root and parent lstat before canonical equality (no
-silent symlink resolution), own UID, retained exact read-only parent and root directory descriptors
-with lexical/fstat type, UID and dev/inode checks, and exact regular private
+exact normal framework dataDir (also ApplicationInfo.dataDir), direct lexical
+no_backup child, lexical final nonlink lstat before canonical resolution;
+verified ancestor alias only when exact canonical package parent and direct
+no_backup leaf have the same native UID/type/dev/inode as both lexical
+nodes. Retained exact read-only parent/root descriptors, lexical/canonical
+path identity rechecks before/after each native operation, and exact regular private
 0600 marker descriptor, exclusive fixed filename, read-only nonblocking/nofollow
 existing-path checks before/after, bounded exact reads, append-only writes,
 before marker creation fsync the pinned app data parent (the framework may
@@ -121,3 +124,16 @@ synthetic cases. Before activation, complete the actual integrated native
 worker, verified marker reconciliation, callback receiver/real PM resolver,
 explicit user Settings parity, synthetic API34/24 native acceptance and both
 historical original signed in-place upgrades preserving data. No public Next.
+
+
+API34 actual marker QA run 52180610742/job 161356909830 stopped before marker
+creation at the explicit ROOT_ALIAS_HOLD gate, with exact owned cleanup PASS.
+This only proves an observed framework ancestor/path alias, not marker fsync
+or durability. AOSP android-14.0.0_r1 ContextImpl.java blob82f4315d lines849–855
+constructs noBackupFilesDir as direct child no_backup of getDataDir (lines
+3184–3200). The narrow correction allows that verified direct-child ancestor
+alias shape only, with matching lexical/canonical owned directory identity and
+retained descriptors. No arbitrary final symlink, foreign parent/path, device-
+protected context, generic canonical fallback or blind retry. Actual new
+fixture must verify exact shape and inode identity; aliases are not universally
+assumed. Pure tests cover shape refusal, native identity still requires real QA.

@@ -121,4 +121,26 @@ class OriginalInstallFenceTest {
             assertEquals(1,calls)
         }
     }
+
+    @Test fun frameworkDirectChildShapeAllowsOnlyExactParentLeafAndCanonicalPackage() {
+        val shape=AndroidOriginalInstallFence.FrameworkPathShape
+        val p=java.io.File("/data/user/0/cn.levanll.inventory")
+        val c=java.io.File("/data/data/cn.levanll.inventory")
+        val leaf=java.io.File(p,"no_backup")
+        assertTrue(shape.lexical(p,p,leaf))
+        // An ancestor alias is a possible valid shape, not proof of inode
+        // identity. Product checks both lexical and canonical native nodes.
+        assertTrue(shape.canonical(c,java.io.File(c,"no_backup")))
+        assertFalse(shape.lexical(p,c,leaf))
+        assertFalse(shape.lexical(p,p,java.io.File(c,"no_backup")))
+        assertFalse(shape.lexical(p,p,java.io.File(p,"other")))
+        val relative=java.io.File("cn.levanll.inventory")
+        assertFalse(shape.lexical(relative,relative,java.io.File(relative,"no_backup")))
+        val dotted=java.io.File("/data/user/0/../0/cn.levanll.inventory")
+        assertFalse(shape.lexical(dotted,dotted,java.io.File(dotted,"no_backup")))
+        assertFalse(shape.canonical(c,java.io.File(c,"different")))
+        val foreign=java.io.File("/data/data/cn.foreign")
+        assertFalse(shape.lexical(foreign,foreign,java.io.File(foreign,"no_backup")))
+        assertFalse(shape.canonical(foreign,java.io.File(foreign,"no_backup")))
+    }
 }
