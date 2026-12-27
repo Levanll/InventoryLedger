@@ -37,6 +37,9 @@ import cn.levanll.inventory.domain.ExpiryReviewObservation
 import cn.levanll.inventory.domain.ExpiryReviewReader
 import cn.levanll.inventory.domain.recovery.RecoveryLocalObservation
 import cn.levanll.inventory.domain.recovery.RecoveryLocalReview
+import cn.levanll.inventory.domain.recovery.RecoveryDocumentExport
+import cn.levanll.inventory.domain.recovery.RecoveryDocumentWriteResult
+import cn.levanll.inventory.domain.recovery.SelectedRecoveryDocument
 import cn.levanll.inventory.domain.StatsService
 import cn.levanll.inventory.domain.UpdateChecker
 import cn.levanll.inventory.domain.UpdateDownloader
@@ -372,12 +375,24 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         RemovedItemReader(db).observe()
     }
 
+    private val recoveryIo = RecoveryIoLease()
+    internal val recoveryIoBusy = recoveryIo.busy
+
     /** Explicit caller-owned read of the existing local recovery contract, never a file or restore. */
-    internal suspend fun readLocalRecoveryReview(): RecoveryLocalObservation {
-        val version = settings.value.currentVersion
-        if (version.isBlank()) return RecoveryLocalObservation.Unavailable
-        return RecoveryLocalReview(db).observe(version)
-    }
+    internal suspend fun readLocalRecoveryReview(): RecoveryLocalObservation =
+        recoveryIo.runOr<RecoveryLocalObservation>(RecoveryLocalObservation.Unavailable) {
+            val version = settings.value.currentVersion
+            if (version.isBlank()) RecoveryLocalObservation.Unavailable
+            else RecoveryLocalReview(db).observe(version)
+        }
+
+    /** The exact current picker owns this document, never a remembered path or old app's data. */
+    internal suspend fun exportRecoveryDocument(document: SelectedRecoveryDocument): RecoveryDocumentWriteResult =
+        recoveryIo.runOr<RecoveryDocumentWriteResult>(RecoveryDocumentWriteResult.CaptureUnavailable) {
+            val version = settings.value.currentVersion
+            if (version.isBlank()) RecoveryDocumentWriteResult.CaptureUnavailable
+            else RecoveryDocumentExport(db).export(version, document)
+        }
 
     /** Read-only category graph for a future explicitly owned picker. */
     internal suspend fun readCategoryHierarchy(): CategoryHierarchyObservation = withContext(Dispatchers.IO) {
