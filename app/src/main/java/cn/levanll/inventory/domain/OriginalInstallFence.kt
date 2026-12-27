@@ -118,11 +118,14 @@ internal object OriginalInstallFence {
     }
 
     /** These exact referential witnesses are minted by the trusted durable marker adapter. */
-    class Created internal constructor(val record:Record,internal val markerToken:Any) {
+    class Created internal constructor(val record:Record,internal val markerToken:Any,
+        private val syntheticClearConsumer:((ClearedBeforeCommit)->Boolean)?=null) {
         init { require(record.phase==Phase.CREATED && encode(record)!=null) }
+        internal fun consumeSyntheticClear(proof:ClearedBeforeCommit):Boolean=syntheticClearConsumer?.invoke(proof)==true
     }
     class SourceRetired internal constructor(val record:Record,internal val created:Created,
-        internal val source:OriginalPrivateFileStage.Receipt) {
+        internal val retirement:OriginalPrivateFileStage.RetirementWitness) {
+        internal val source:OriginalPrivateFileStage.Receipt get()=retirement.source
         init {
             require(record.phase==Phase.SOURCE_RETIRED&&next(created.record,record)!=null&&
                 source.bytes==record.target.bytes&&source.sha256==record.target.sha256)
@@ -131,4 +134,10 @@ internal object OriginalInstallFence {
     class CommitReservation internal constructor(val record:Record,internal val retired:SourceRetired) {
         init { require(record.phase==Phase.COMMIT_RESERVED&&next(retired.record,record)!=null) }
     }
+
+    /** Exact verified precommit marker deletion, never an install outcome. */
+    class ClearedBeforeCommit internal constructor(internal val record:Record,
+        internal val created:Created?,internal val session:Session?,
+        internal val retirement:OriginalPrivateFileStage.RetirementWitness,
+        internal val markerToken:Any)
 }

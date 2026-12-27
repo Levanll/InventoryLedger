@@ -25,12 +25,15 @@ internal class AndroidOriginalSessionStager(
     private val inspector: AndroidOriginalArchiveInspector,
     private val source: OriginalPrivateFileStage.Receipt,
     private val checked: OriginalInstallTrust.Checked,
+    private val marker:AndroidOriginalInstallFence.Lease,
+    private val worker:OriginalInstallFence.WorkerAuthority,
+    private val initialMarker:OriginalInstallFence.Record,
     private val current: () -> Boolean
 ) {
     private val app = context.applicationContext
     private val gate = AtomicBoolean()
     private val uncertain = AtomicBoolean()
-    val cleanupUnconfirmed: Boolean get() = uncertain.get() || inspector.cleanupUnconfirmed
+    val cleanupUnconfirmed: Boolean get() = uncertain.get() || inspector.cleanupUnconfirmed || marker.cleanupUnconfirmed(worker)
     private val installer: PackageInstaller = app.packageManager.packageInstaller
     private var attempted = false
     private var creationAttempted = false
@@ -39,11 +42,19 @@ internal class AndroidOriginalSessionStager(
     private var ownedWitness: SessionWitness? = null
     private var ownedSession: PackageInstaller.Session? = null
     private var ready: StagedReceipt? = null
+    private var createdMarker:OriginalInstallFence.Created?=null
+    private var terminalCleanup:CleanupWitness?=null
+    private var issuedCleanup:CleanupWitness?=null
 
     // A staged receipt is not install authority, and no session ID/handle
     // escapes to the caller. The exact object is the only discard capability.
     class StagedReceipt internal constructor(internal val source: OriginalPrivateFileStage.Receipt,
-                                             internal val checked: OriginalInstallTrust.Checked)
+        internal val checked: OriginalInstallTrust.Checked,internal val created:OriginalInstallFence.Created)
+    /** Exact native known no-call Session cleanup; no generic boolean permit. */
+    class CleanupWitness internal constructor(internal val marker:AndroidOriginalInstallFence.Lease,
+        internal val initial:OriginalInstallFence.Record,internal val source:OriginalPrivateFileStage.Receipt,
+        internal val created:OriginalInstallFence.Created?,internal val session:OriginalInstallFence.Session?,
+        internal val noAllocation:Boolean)
     sealed interface Result {
         data class Ready(val receipt: StagedReceipt) : Result
         data class Rejected(val cleanupVerified: Boolean) : Result
@@ -126,10 +137,13 @@ internal class AndroidOriginalSessionStager(
         }
     }
 
+    internal fun belongsTo(lease:AndroidOriginalInstallFence.Lease,authority:OriginalInstallFence.WorkerAuthority,
+        initial:OriginalInstallFence.Record):Boolean=marker===lease&&worker===authority&&initialMarker===initial
+
     fun stage(): Result {
         if (!gate.compareAndSet(false, true)) return Result.NotAdmitted
         try {
-            if (attempted) return Result.NotAdmitted
+            if (attempted||!marker.isBoundStager(worker,this)) return Result.NotAdmitted
             attempted = true
             try {
                 requireCurrent()
@@ -138,6 +152,9 @@ internal class AndroidOriginalSessionStager(
                     checked.archive.bytes == source.bytes && checked.archive.sha256 == source.sha256 &&
                     inspector.verify(source) == checked)
                 requireCurrent()
+                demand(marker.currentRecord(worker)===initialMarker&&
+                    initialMarker.phase==OriginalInstallFence.Phase.CREATING&&
+                    initialMarker.target==OriginalInstallFence.from(checked))
                 // API26+ unknown-app setting is user-controlled. This lane
                 // never navigates, requests or changes that setting.
                 if (Build.VERSION.SDK_INT >= 26) demand(app.packageManager.canRequestPackageInstalls())
@@ -153,6 +170,15 @@ internal class AndroidOriginalSessionStager(
                 if (id <= 0) { uncertain.set(true); throw IOException("Update session unavailable") }
                 ownedId = id
                 ownInfo(id, first = true)
+                val witness=ownedWitness?:throw IOException("Update session unavailable")
+                val sessionIdentity=OriginalInstallFence.Session(id,witness.created?:0L)
+                // A marker failure is distinct from native Session identity:
+                // a known exact uncommitted Session can still be abandoned,
+                // but the uncertain durable marker remains held.
+                val recorded=marker.markCreated(worker,initialMarker.copy(
+                    phase=OriginalInstallFence.Phase.CREATED,session=sessionIdentity))
+                    ?:throw IOException("Update session marker unavailable")
+                createdMarker=recorded
                 requireCurrent()
                 openSessionAttempted = true
                 val session = try { installer.openSession(id) }
@@ -198,13 +224,65 @@ internal class AndroidOriginalSessionStager(
                 ownInfo(id)
                 oneBase(session)
                 requireCurrent()
-                val result = StagedReceipt(source, checked)
+                val result = StagedReceipt(source,checked,createdMarker?:throw IOException("Update session marker unavailable"))
                 ready = result
                 return Result.Ready(result)
             } catch (failure: Throwable) {
                 return reject(failure)
             }
         } finally { gate.set(false) }
+    }
+
+    /** Fresh same source signature and independently read exact Session before retirement. */
+    fun verifyBeforeRetirement(expected:StagedReceipt):OriginalInstallTrust.Checked? =
+        verifyStaged(expected,null)
+
+    /**
+     * Source already retired with exact verified witness. Re-observe actual
+     * installed identity and independently hash same exact staged bytes against
+     * the previously verified archive. No claim source still readable.
+     */
+    fun verifyAfterRetirement(expected:StagedReceipt,retired:OriginalInstallFence.SourceRetired):
+        OriginalInstallTrust.Checked?=verifyStaged(expected,retired)
+
+    private fun verifyStaged(expected:StagedReceipt,retired:OriginalInstallFence.SourceRetired?):
+        OriginalInstallTrust.Checked? {
+        if(!gate.compareAndSet(false,true))return null
+        try {
+            if(ready!==expected||expected.created!==createdMarker)return null
+            requireCurrent()
+            val id=ownedId?:return null
+            val session=ownedSession?:return null
+            val record=marker.currentRecord(worker)?:return null
+            if(retired==null){
+                demand(record===expected.created.record)
+            }else{
+                demand(retired.created===expected.created&&retired.source===source&&
+                    inspector.exactRetirement(retired.retirement)&&
+                    record.target==retired.record.target&&record.session==retired.record.session&&
+                    (record.phase==OriginalInstallFence.Phase.SOURCE_RETIRED||
+                        record.phase==OriginalInstallFence.Phase.COMMIT_RESERVED))
+            }
+            if(Build.VERSION.SDK_INT>=26)demand(app.packageManager.canRequestPackageInstalls())
+            requireCurrent()
+            ownInfo(id);oneBase(session)
+            withOwnedResource({session.openRead("base.apk")}){input->
+                demand(SessionBytes.matches(input,source.bytes,source.sha256){requireCurrent()})
+            }
+            requireCurrent()
+            ownInfo(id);oneBase(session)
+            val fresh=if(retired==null)inspector.verify(source)
+                else inspector.installedObservation()?.takeIf{it==checked.installed}?.let{checked.copy(installed=it)}
+            demand(fresh==checked)
+            requireCurrent()
+            ownInfo(id);oneBase(session)
+            if(Build.VERSION.SDK_INT>=26)demand(app.packageManager.canRequestPackageInstalls())
+            requireCurrent()
+            if(retired!=null)demand(inspector.exactRetirement(retired.retirement))
+            return fresh
+        }catch(t:CancellationException){throw t}
+        catch(_:Exception){return null}
+        finally{gate.set(false)}
     }
 
     /** Caller must discard this exact staged receipt if not continued by a separately reviewed future adapter. */
@@ -214,6 +292,26 @@ internal class AndroidOriginalSessionStager(
             if (ready !== expected) return Result.NotAdmitted
             return Result.Discarded(reject(IOException("Update staging cancelled")).cleanupVerified)
         } finally { gate.set(false) }
+    }
+
+    /** One observation of exact native terminal cleanup, including fatal/cancel cleanup. */
+    fun takeCleanupWitness():CleanupWitness? {
+        if(!gate.compareAndSet(false,true))return null
+        try {
+            val proof=terminalCleanup
+            terminalCleanup=null
+            return if(uncertain.get())null else proof?.also{issuedCleanup=it}
+        }finally{gate.set(false)}
+    }
+
+    internal fun consumeCleanup(expected:CleanupWitness,retirement:OriginalPrivateFileStage.RetirementWitness):Boolean {
+        if(!gate.compareAndSet(false,true))return false
+        try {
+            if(issuedCleanup!==expected||uncertain.get()||expected.source!==retirement.source||
+                !inspector.exactRetirement(retirement))return false
+            issuedCleanup=null
+            return true
+        }finally{gate.set(false)}
     }
 
     private inline fun <C : Closeable, T> withOwnedResource(open: () -> C, block: (C) -> T): T {
@@ -272,6 +370,17 @@ internal class AndroidOriginalSessionStager(
             }
         }
         if (!cleaned) uncertain.set(true)
+        if(cleaned&&!uncertain.get()){
+            // Exact known no-call cleanup only. This stager has no commit
+            // entry. Unknown durable marker/retirement still prevents clear.
+            val native=ownedWitness
+            val created=createdMarker
+            if(!creationAttempted&&id==null&&native==null&&created==null)
+                terminalCleanup=CleanupWitness(marker,initialMarker,source,null,null,true)
+            else if(abandoned&&id!=null&&native!=null&&native.id==id&&created!=null)
+                terminalCleanup=CleanupWitness(marker,initialMarker,source,created,
+                    OriginalInstallFence.Session(id,native.created?:0L),false)
+        }
         if (terminal is CancellationException || terminal is Error || terminal !is Exception) throw terminal
         return Result.Rejected(cleaned)
     }

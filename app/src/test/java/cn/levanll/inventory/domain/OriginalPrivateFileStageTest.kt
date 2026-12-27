@@ -656,4 +656,17 @@ class OriginalPrivateFileStageTest {
         assertEquals(1,f.storage.owned.discarded)
         assertTrue(f.stage.cleanupUnconfirmed)
     }
+
+    @Test fun exactTypedRetirementWitnessIsReferenceBoundAndOneShot() {
+        val f=Fixture()
+        val receipt=ready(f.stage.stage())
+        val forged=OriginalPrivateFileStage.Receipt(receipt.selection,receipt.fileToken,receipt.bytes,receipt.sha256)
+        assertNull(f.stage.finishRetirementWitness(forged))
+        val witness=f.stage.finishRetirementWitness(receipt)?:error("missing exact retirement")
+        assertSame(receipt,witness.source)
+        assertNull(f.stage.finishRetirementWitness(receipt))
+        assertFalse(f.stage.finishRetirement(receipt))
+        assertEquals(1,f.storage.owned.discarded)
+        assertFalse(f.stage.cleanupUnconfirmed)
+    }
 }

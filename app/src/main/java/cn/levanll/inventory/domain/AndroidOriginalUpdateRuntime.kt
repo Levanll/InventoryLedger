@@ -2,11 +2,13 @@ package cn.levanll.inventory.domain
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.os.Build
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 
 /**
  * Inactive native legacy-setting adapter. This must be the sole process writer
@@ -27,18 +29,29 @@ internal object AndroidOriginalUpdateRuntime {
         // Construction only, no request; the returned object owns one attempt.
         fun create(current: () -> Boolean): CheckWire
     }
-    internal val apacheFactory = CheckWireFactory { current -> ApacheOriginalUpdateWire(current) }
+    private val apacheFactory = CheckWireFactory { current -> ApacheOriginalUpdateWire(current) }
 
     internal class Bound internal constructor(
-        internal val factory: CheckWireFactory,
+        private val factory: CheckWireFactory,
         private val store: LegacyStore,
         private val app: Context
     ) {
         private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         private lateinit var ownerRef: OriginalUpdateOwner
-        val owner: OriginalUpdateOwner get() = ownerRef
+        private val owner: OriginalUpdateOwner get() = ownerRef
+        internal fun matchesFactory(expected:CheckWireFactory):Boolean=factory===expected
+        internal fun syntheticOwner(expected:CheckWireFactory):OriginalUpdateOwner?=
+            if(factory!==apacheFactory&&factory===expected&&
+                (app.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE)!=0)owner else null
+
+        fun state():OriginalUpdateOwner.State=owner.state()
+        suspend fun changeConsent(enabled:Boolean):OriginalUpdateOwner.ConsentResult=owner.changeConsent(enabled)
+        suspend fun cancelCheck(expected:OriginalUpdateCheckSession.Ticket):Boolean=owner.cancelCheck(expected)
+        suspend fun cancelDownload(expected:OriginalUpdateOwner.DownloadSelection):Boolean=owner.cancelDownload(expected)
+        suspend fun requestPrepareInstall(expected:OriginalUpdateOwner.DownloadSelection):Boolean=owner.requestPrepareInstall(expected)
+        suspend fun requestConfirmInstall(expected:OriginalUpdateOwner.DownloadSelection):Boolean=owner.requestConfirmInstall(expected)
         init {
-            ownerRef = OriginalUpdateOwner(scope, Dispatchers.IO, store, System::currentTimeMillis) { ticket, gate, installed ->
+            ownerRef = OriginalUpdateOwner(scope, Dispatchers.IO, store, System::currentTimeMillis, requiresNativeMarker=factory===apacheFactory) { ticket, gate, installed ->
                 // Trusted concrete/fake factory creates one wire for this
                 // exact ticket. No stopped singleton may serve a later check.
                 val wire = try { factory.create { gate.current(ticket) } }
@@ -74,16 +87,71 @@ internal object AndroidOriginalUpdateRuntime {
             }
         }
 
+        private val startupLock=Any()
+        private val startupAuthority=OriginalInstallFence.WorkerAuthority()
+        private val startupFence=AndroidOriginalInstallFence(app,startupAuthority)
+        private var startupAdmitted=false
+        private var startupHeld=false
+
         /**
-         * Inactive actual D1/D3/D4 delivery, same exact process owner.
-         * Retains only the native Inspector/receipt in the owning worker;
-         * verified data stays private until future explicit action/cleanup.
-         * No production UI caller, permission request or installer permit.
+         * Future production callers use only this binding. A fresh process
+         * sees exact marker Absent once before any request/attempt reservation,
+         * then the same physical owner serializes all its marker writes.
+         * Fake/debug binding cannot acquire production admission.
+         */
+        private suspend fun productionIdentity():OriginalUpdateOwner.Installed?=withContext(Dispatchers.IO){
+            val caller=currentCoroutineContext()
+            caller.ensureActive()
+            val admitted=synchronized(startupLock){
+                caller.ensureActive()
+                if(factory!==apacheFactory||startupHeld)return@synchronized null
+                fun hold(){if(!startupHeld){startupHeld=true;owner.quarantinePhysical()}}
+                try{
+                    val identity=AndroidOriginalArchiveInspector.observeInstalled(app)
+                    if(identity==null||identity.debuggable||
+                        app.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE!=0||
+                        identity.signerSha256.singleOrNull()!=OriginalUpdateTrust.SIGNER||
+                        identity.packageName!=OriginalUpdateTrust.PACKAGE||
+                        identity.versionCode !in 1L..2_100_000_000L){
+                        hold();return@synchronized null
+                    }
+                    if(!startupAdmitted){
+                        if(startupFence.observe(startupAuthority)!==AndroidOriginalInstallFence.Observation.Absent){
+                            hold();return@synchronized null
+                        }
+                        startupAdmitted=true
+                    }
+                    OriginalUpdateOwner.Installed(identity.packageName,identity.versionName,identity.versionCode.toInt())
+                }catch(t:Throwable){
+                    try{hold()}catch(other:Throwable){if(rank(other)>rank(t))throw other}
+                    throw t
+                }
+            }
+            caller.ensureActive()
+            admitted
+        }
+        suspend fun productionAvailable():Boolean=productionIdentity()!=null
+        suspend fun startProduction(trigger:OriginalUpdateCheckPolicy.Trigger):Boolean {
+            val installed=productionIdentity()?:return false
+            return owner.start(trigger,installed)
+        }
+
+        /**
+         * Inactive actual D1/D3/D4/D5 precommit delivery, same exact process
+         * owner. Verified private bytes, durable marker and native Session
+         * stay inside this worker through exact cleanup. No production UI
+         * caller, permission request, or OS commit; eligibility is inert.
          */
         suspend fun download(expected: OriginalUpdateOwner.CandidateReceipt): Boolean =
             owner.beginDownload(expected) { grant ->
                 var inspector: AndroidOriginalArchiveInspector? = null
                 var source: OriginalPrivateFileStage.Receipt? = null
+                var retirement:OriginalPrivateFileStage.RetirementWitness?=null
+                var retirementAttempted=false
+                var markerLease:AndroidOriginalInstallFence.Lease?=null
+                var stager:AndroidOriginalSessionStager?=null
+                var staged:AndroidOriginalSessionStager.StagedReceipt?=null
+                var permit:OriginalUpdateOwner.InstallPermit?=null
                 var primary: Throwable? = null
                 fun record(t: Throwable) {
                     if (primary == null || rank(t) > rank(primary!!)) primary = t
@@ -117,23 +185,100 @@ internal object AndroidOriginalUpdateRuntime {
                     if (!grant.current(grant.selection) || native.cleanupUnconfirmed) return@beginDownload
                     val checked = native.verify(exact) ?: return@beginDownload
                     if (native.cleanupUnconfirmed || !grant.accept(exact,checked)) return@beginDownload
-                    // Future reviewed installer commands will be serialized
-                    // here. This phase can only retain and explicitly discard.
-                    awaitCancellation()
+                    // Explicit current preparation only. No UI caller or
+                    // commit exists yet; this is the dormant precommit actor.
+                    if(!grant.awaitPrepare()||!grant.current(grant.selection))return@beginDownload
+                    if(Build.VERSION.SDK_INT>=26&&!app.packageManager.canRequestPackageInstalls())return@beginDownload
+                    val worker=grant.markerAuthority
+                    val fence=AndroidOriginalInstallFence(app,worker)
+                    val markerObservation=try{fence.observe(worker)}catch(t:Throwable){quarantine();throw t}
+                    if(markerObservation!==AndroidOriginalInstallFence.Observation.Absent){
+                        quarantine();return@beginDownload
+                    }
+                    if(!grant.current(grant.selection))return@beginDownload
+                    val target=OriginalInstallFence.from(checked)?:return@beginDownload
+                    val initial=OriginalInstallFence.Record(target,OriginalInstallFence.Phase.CREATING)
+                    val lease=try{fence.begin(worker,initial)}catch(t:Throwable){quarantine();throw t}
+                    if(lease==null){quarantine();return@beginDownload}
+                    markerLease=lease
+                    val sessionWorker=AndroidOriginalSessionStager(app,native,exact,checked,lease,worker,initial){
+                        grant.current(grant.selection)
+                    }
+                    stager=sessionWorker
+                    if(!grant.bindNativeMarker(lease)||!lease.bindStager(worker,sessionWorker)){
+                        quarantine();return@beginDownload
+                    }
+                    val ready=(sessionWorker.stage() as? AndroidOriginalSessionStager.Result.Ready)?.receipt
+                        ?:return@beginDownload
+                    staged=ready
+                    val prepared=OriginalUpdateOwner.PreparedInstall(ready,ready.created)
+                    if(!grant.publishStaged(prepared)||!grant.awaitConfirm())return@beginDownload
+                    if(sessionWorker.verifyBeforeRetirement(ready)!=checked)return@beginDownload
+                    retirementAttempted=true
+                    val retiredSource=native.retireVerified(exact)
+                    if(retiredSource==null){quarantine();return@beginDownload}
+                    retirement=retiredSource
+                    val retired=lease.markSourceRetired(worker,ready.created,retiredSource,
+                        ready.created.record.copy(phase=OriginalInstallFence.Phase.SOURCE_RETIRED))
+                    if(retired==null){quarantine();return@beginDownload}
+                    if(sessionWorker.verifyAfterRetirement(ready,retired)!=checked)return@beginDownload
+                    val reservation=lease.reserveCommit(worker,retired,
+                        retired.record.copy(phase=OriginalInstallFence.Phase.COMMIT_RESERVED))
+                    if(reservation==null){quarantine();return@beginDownload}
+                    val fresh=sessionWorker.verifyAfterRetirement(ready,retired)?:return@beginDownload
+                    permit=grant.reserveInstall(prepared,reservation,fresh)
+                    // No Session.commit in this slice. Even a final eligibility
+                    // permit follows exact known-no-call cleanup below. Future
+                    // reviewed native commit will replace this terminal path.
                 } catch (t: Throwable) {
                     record(t)
                     throw t
                 } finally {
+                    val worker=grant.markerAuthority
+                    val sessionWorker=stager
+                    val ready=staged
+                    var cleanup:AndroidOriginalSessionStager.CleanupWitness?=null
+                    if(sessionWorker!=null){
+                        if(ready!=null)try{
+                            val discarded=sessionWorker.discard(ready)
+                            if(discarded !is AndroidOriginalSessionStager.Result.Discarded||!discarded.cleanupVerified)
+                                quarantine()
+                        }catch(t:Throwable){record(t);quarantine()}
+                        try{cleanup=sessionWorker.takeCleanupWitness()}catch(t:Throwable){record(t);quarantine()}
+                        try{observePhysicalCleanup(sessionWorker)}catch(t:Throwable){record(t);quarantine()}
+                    }
                     val native = inspector
                     val exact = source
                     if (native != null) {
-                        if (exact != null) {
-                            try {
-                                if (!native.finishRetirement(exact)) quarantine()
-                            } catch (t: Throwable) { record(t); quarantine() }
+                        if(exact!=null&&!retirementAttempted){
+                            retirementAttempted=true
+                            try{retirement=native.retireVerified(exact);if(retirement==null)quarantine()}
+                            catch(t:Throwable){record(t);quarantine()}
                         }
+                        if(exact!=null&&retirement==null)quarantine()
                         try { observePhysicalCleanup(native) }
                         catch (t: Throwable) { record(t); quarantine() }
+                    }
+                    val lease=markerLease
+                    if(lease!=null){
+                        var cleared:OriginalInstallFence.ClearedBeforeCommit?=null
+                        val retiredSource=retirement
+                        val nativeCleanup=cleanup
+                        if(retiredSource!=null&&nativeCleanup!=null)try{
+                            cleared=lease.clearBeforeCommit(worker,nativeCleanup,retiredSource)
+                        }catch(t:Throwable){record(t);quarantine()}
+                        if(cleared==null){
+                            quarantine()
+                            // Descriptor-only abandonment; if clear already
+                            // attempted close, no descriptor is reused/reclosed.
+                            try{lease.close(worker)}catch(t:Throwable){record(t);quarantine()}
+                        }else{
+                            val exactPermit=permit
+                            try{if(exactPermit!=null&&!grant.reconcileBeforeCommit(exactPermit,cleared))quarantine()}
+                            catch(t:Throwable){record(t);quarantine()}
+                        }
+                        try{if(lease.cleanupUnconfirmed(worker))quarantine()}
+                        catch(t:Throwable){record(t);quarantine()}
                     }
                     primary?.let { throw it }
                 }
@@ -171,12 +316,25 @@ internal object AndroidOriginalUpdateRuntime {
      * transport. Each exact check creates a fresh owned wire. No different
      * factory or new owner can replace a process instance.
      */
-    fun bind(context: Context, factory: CheckWireFactory): Bound = synchronized(lock) {
+    fun bindProduction(context:Context):Bound=bindExact(context,apacheFactory)
+
+    /** Exact test factory only, no production owner accessor. */
+    internal class SyntheticBinding internal constructor(val owner:OriginalUpdateOwner,private val bound:Bound){
+        suspend fun observed():OriginalUpdateCheckPolicy.Observed=bound.observed()
+    }
+    fun bindForSyntheticTest(context:Context,factory:CheckWireFactory):SyntheticBinding {
+        check(factory!==apacheFactory&&
+            (context.applicationContext.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE)!=0)
+        val bound=bindExact(context,factory)
+        return SyntheticBinding(bound.syntheticOwner(factory)?:error("Synthetic binding refused"),bound)
+    }
+
+    private fun bindExact(context: Context, factory: CheckWireFactory): Bound = synchronized(lock) {
         val app = context.applicationContext
         check(app.packageName == OriginalUpdateTrust.PACKAGE)
         val old = instance
         if (old != null) {
-            check(old.factory === factory)
+            check(old.matchesFactory(factory))
             return@synchronized old
         }
         val prefs = app.getSharedPreferences(OriginalUpdateCheckPolicy.PREF, Context.MODE_PRIVATE)

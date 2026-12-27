@@ -40,6 +40,8 @@ internal class OriginalPrivateFileStage(
         val bytes: Long,
         val sha256: String
     )
+    /** Exact actual stage retirement observation; trusted native composite only. */
+    class RetirementWitness internal constructor(internal val source:Receipt)
     sealed interface Result {
         data class Ready(val receipt: Receipt) : Result
         data class Rejected(val cleanupVerified: Boolean) : Result
@@ -165,15 +167,17 @@ internal class OriginalPrivateFileStage(
      * its referential verified terminal witness, never a generic NotAdmitted
      * or a token-equivalent receipt, and never repeat a physical deletion.
      */
-    fun finishRetirement(expectedReceipt: Receipt): Boolean {
-        if (!gate.compareAndSet(false, true)) return false
+    fun finishRetirement(expectedReceipt:Receipt):Boolean=finishRetirementWitness(expectedReceipt)!=null
+
+    fun finishRetirementWitness(expectedReceipt: Receipt): RetirementWitness? {
+        if (!gate.compareAndSet(false, true)) return null
         try {
             if (receipt === expectedReceipt) {
                 rejectAndDiscard(Rejection(), false)
             }
-            if (verifiedRetirement !== expectedReceipt) return false
+            if (verifiedRetirement !== expectedReceipt) return null
             verifiedRetirement = null
-            return !cleanupUnconfirmed
+            return if(cleanupUnconfirmed)null else RetirementWitness(expectedReceipt)
         } finally { gate.set(false) }
     }
 

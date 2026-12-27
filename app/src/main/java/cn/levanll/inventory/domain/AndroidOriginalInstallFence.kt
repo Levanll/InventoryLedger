@@ -147,18 +147,40 @@ internal class AndroidOriginalInstallFence(context:Context,authority:OriginalIns
         demand(count<=OriginalInstallFence.MAX_BYTES&&count.toLong()==before.st_size&&after.st_size==before.st_size)
         return buffer.copyOf(count)
     }
-    private fun write(root:Root,fd:FileDescriptor,identity:Node,suffix:ByteArray,whole:ByteArray) {
-        exactFile(root,fd,identity)
+    private fun write(root:Root,fd:FileDescriptor,anchor:FileDescriptor,identity:Node,suffix:ByteArray,whole:ByteArray) {
+        demand(exactFile(root,fd,identity).st_size==exactFile(root,anchor,identity).st_size)
         var count=0
         while(count<suffix.size){
             val n=Os.write(fd,suffix,count,suffix.size-count)
             demand(n in 1..suffix.size-count);count+=n
         }
         Os.fsync(fd)
-        demand(read(root,fd,identity).contentEquals(whole))
+        demand(read(root,anchor,identity).contentEquals(whole))
+        exactFile(root,fd,identity)
         // Directory durability is required even for a newly created name.
         Os.fsync(root.fd)
-        demand(read(root,fd,identity).contentEquals(whole))
+        demand(read(root,anchor,identity).contentEquals(whole))
+        exactFile(root,fd,identity)
+    }
+
+    /** Independent exact detached RO bytes; no pathname substitution. */
+    private fun readDetached(root:Root,fd:FileDescriptor,identity:Node,expected:ByteArray):Boolean {
+        fun exactDetached():Boolean {
+            exact(root)
+            val stat=Os.fstat(fd)
+            return node(stat)==identity&&stat.st_nlink==0L&&OsConstants.S_ISREG(stat.st_mode)&&
+                stat.st_uid==uid&&(stat.st_mode and 0x1ff)==0x180&&stat.st_size==expected.size.toLong()&&absent(root)
+        }
+        if(!exactDetached())return false
+        if(Os.lseek(fd,0L,OsConstants.SEEK_SET)!=0L)return false
+        val buf=ByteArray(expected.size+1);var count=0
+        while(count<buf.size){
+            val n=Os.read(fd,buf,count,buf.size-count)
+            if(n !in 0..(buf.size-count))return false
+            if(n==0)break
+            count+=n
+        }
+        return count==expected.size&&buf.copyOf(count).contentEquals(expected)&&exactDetached()
     }
 
     /** Read-only startup check; missing means exact ENOENT only. */
@@ -208,6 +230,7 @@ internal class AndroidOriginalInstallFence(context:Context,authority:OriginalIns
         val bytes=OriginalInstallFence.encode(record)?:run{admittedObservation.hold();return null}
         var r:Root?=null
         var fd:FileDescriptor?=null
+        var anchor:FileDescriptor?=null
         try {
             val opened=root();r=opened
             demand(absent(opened))
@@ -221,15 +244,19 @@ internal class AndroidOriginalInstallFence(context:Context,authority:OriginalIns
             val f=Os.open(path(opened).path,writeFlags or OsConstants.O_CREAT or OsConstants.O_EXCL,0x180);fd=f
             val initial=Os.fstat(f);demand(regular(initial)&&initial.st_size==0L)
             val identity=node(initial)
-            write(opened,f,identity,bytes,bytes)
+            exactFile(opened,f,identity)
+            val pinned=Os.open(path(opened).path,readFlags,0);anchor=pinned
+            demand(exactFile(opened,pinned,identity).st_size==0L)
+            write(opened,f,pinned,identity,bytes,bytes)
             // Transfer these exact descriptors to the single worker lease.
             return Lease(opened.file,opened.fd,opened.identity.dev,opened.identity.ino,
                 opened.parent,opened.parentFd,opened.parentIdentity.dev,opened.parentIdentity.ino,
-                opened.canonicalFile,opened.canonicalParent,f,identity.dev,identity.ino,record)
+                opened.canonicalFile,opened.canonicalParent,f,pinned,identity.dev,identity.ino,record)
         } catch(t:Throwable) {
             admittedObservation.hold()
             var terminal=t
             try{fd?.let{Os.close(it)}}catch(close:Throwable){terminal=higher(terminal,close)}
+            try{anchor?.let{Os.close(it)}}catch(close:Throwable){terminal=higher(terminal,close)}
             try{r?.let{Os.close(it.fd)}}catch(close:Throwable){terminal=higher(terminal,close)}
             try{r?.let{Os.close(it.parentFd)}}catch(close:Throwable){terminal=higher(terminal,close)}
             if(terminal is Error||terminal is CancellationException)throw terminal
@@ -240,34 +267,41 @@ internal class AndroidOriginalInstallFence(context:Context,authority:OriginalIns
     /** Same worker only; raw descriptors and paths never exposed. */
     inner class Lease internal constructor(file:File,rootFd:FileDescriptor,rootDev:Long,rootIno:Long,
         parent:File,parentFd:FileDescriptor,parentDev:Long,parentIno:Long,canonicalFile:File,canonicalParent:File,
-        markerFd:FileDescriptor,markerDev:Long,markerIno:Long,
+        markerFd:FileDescriptor,readAnchor:FileDescriptor,
+        markerDev:Long,markerIno:Long,
         first:OriginalInstallFence.Record) {
         private val r=Root(file,rootFd,Node(rootDev,rootIno),parent,parentFd,Node(parentDev,parentIno),canonicalFile,canonicalParent)
         private val identity=Node(markerDev,markerIno)
         private var f:FileDescriptor?=markerFd
+        private var anchor:FileDescriptor?=readAnchor
+        private val initial=first
         private var rootOpen=true
         private var parentOpen=true
         private var record=first
         private val token=Any()
         private var uncertain=false
+        private var boundStager:AndroidOriginalSessionStager?=null
         private var created:OriginalInstallFence.Created?=null
         private var retired:OriginalInstallFence.SourceRetired?=null
+        private var reserved:OriginalInstallFence.CommitReservation?=null
+        private var clearedProof:OriginalInstallFence.ClearedBeforeCommit?=null
         fun cleanupUnconfirmed(expected:OriginalInstallFence.WorkerAuthority):Boolean=
             access.run(expected,true){uncertain||admittedObservation.held}
         fun currentRecord(expected:OriginalInstallFence.WorkerAuthority):OriginalInstallFence.Record?=
-            access.run<OriginalInstallFence.Record?>(expected,null){if(uncertain||admittedObservation.held||!rootOpen||!parentOpen||f==null)null else record}
+            access.run<OriginalInstallFence.Record?>(expected,null){if(uncertain||admittedObservation.held||!rootOpen||!parentOpen||f==null||anchor==null)null else record}
 
         /** Append exactly next phase, durable readback, no hidden retry. */
         private fun refuse():Boolean {uncertain=true;admittedObservation.hold();return false}
         private fun advance(next:OriginalInstallFence.Record):Boolean {
             if(uncertain||admittedObservation.held||!rootOpen||!parentOpen)return refuse()
             val fd=f?:return refuse()
+            val pinned=anchor?:return refuse()
             val suffix=OriginalInstallFence.next(record,next)?:return refuse()
             val before=OriginalInstallFence.encode(record)?:return refuse()
             val after=OriginalInstallFence.encode(next)?:return refuse()
             return try {
-                demand(read(r,fd,identity).contentEquals(before))
-                write(r,fd,identity,suffix,after)
+                demand(read(r,pinned,identity).contentEquals(before))
+                write(r,fd,pinned,identity,suffix,after)
                 record=next
                 true
             }catch(t:Throwable){
@@ -278,6 +312,23 @@ internal class AndroidOriginalInstallFence(context:Context,authority:OriginalIns
         }
 
         private inline fun <T> mint(block:()->T):T = try{block()}catch(t:Throwable){refuse();throw t}
+
+        internal fun bindStager(worker:OriginalInstallFence.WorkerAuthority,stager:AndroidOriginalSessionStager):Boolean=
+            access.run(worker,false){
+                if(uncertain||admittedObservation.held||boundStager!=null||record!==initial||
+                    !stager.belongsTo(this,worker,initial))return@run false
+                boundStager=stager
+                true
+            }
+
+        internal fun isBoundStager(worker:OriginalInstallFence.WorkerAuthority,stager:AndroidOriginalSessionStager):Boolean=
+            access.run(worker,false){!uncertain&&!admittedObservation.held&&boundStager===stager}
+
+        internal fun ownsCreated(worker:OriginalInstallFence.WorkerAuthority,expected:OriginalInstallFence.Created):Boolean=
+            access.run(worker,false){!uncertain&&!admittedObservation.held&&boundStager!=null&&created===expected}
+
+        internal fun ownsReservation(worker:OriginalInstallFence.WorkerAuthority,expected:OriginalInstallFence.CommitReservation):Boolean=
+            access.run(worker,false){!uncertain&&!admittedObservation.held&&boundStager!=null&&reserved===expected}
 
         fun markCreated(worker:OriginalInstallFence.WorkerAuthority,next:OriginalInstallFence.Record):OriginalInstallFence.Created? =
             access.run<OriginalInstallFence.Created?>(worker,null){
@@ -292,12 +343,12 @@ internal class AndroidOriginalInstallFence(context:Context,authority:OriginalIns
          * not an independent proof of prior source deletion.
          */
         fun markSourceRetired(worker:OriginalInstallFence.WorkerAuthority,expected:OriginalInstallFence.Created,
-            source:OriginalPrivateFileStage.Receipt,next:OriginalInstallFence.Record):OriginalInstallFence.SourceRetired? =
+            retirement:OriginalPrivateFileStage.RetirementWitness,next:OriginalInstallFence.Record):OriginalInstallFence.SourceRetired? =
             access.run<OriginalInstallFence.SourceRetired?>(worker,null){
                 if(created!==expected||retired!=null||next.phase!=OriginalInstallFence.Phase.SOURCE_RETIRED||
-                    source.bytes!=next.target.bytes||source.sha256!=next.target.sha256){refuse();return@run null}
+                    retirement.source.bytes!=next.target.bytes||retirement.source.sha256!=next.target.sha256){refuse();return@run null}
                 if(!advance(next))return@run null
-                mint{OriginalInstallFence.SourceRetired(next,expected,source).also{retired=it}}
+                mint{OriginalInstallFence.SourceRetired(next,expected,retirement).also{retired=it}}
             }
 
         /** A reservation is a restart-risk witness, not a commit permit. */
@@ -306,19 +357,83 @@ internal class AndroidOriginalInstallFence(context:Context,authority:OriginalIns
             access.run<OriginalInstallFence.CommitReservation?>(worker,null){
                 if(retired!==expected||next.phase!=OriginalInstallFence.Phase.COMMIT_RESERVED){refuse();return@run null}
                 if(!advance(next))return@run null
-                mint{OriginalInstallFence.CommitReservation(next,expected)}
+                mint{OriginalInstallFence.CommitReservation(next,expected).also{reserved=it}}
             }
 
-        // No marker deletion API in this inactive slice. Exact verified
-        // precommit/no-call or terminal restart reconciliation must be added
-        // with the actual native owner; unknown or malformed remains blocked.
+        /**
+         * Only exact native known-no-call cleanup and exact source retirement.
+         * No restart clear, arbitrary path or generic boolean waiver.
+         */
+        fun clearBeforeCommit(worker:OriginalInstallFence.WorkerAuthority,
+            cleanup:AndroidOriginalSessionStager.CleanupWitness,
+            retirement:OriginalPrivateFileStage.RetirementWitness):OriginalInstallFence.ClearedBeforeCommit? =
+            access.run<OriginalInstallFence.ClearedBeforeCommit?>(worker,null){
+                if(uncertain||admittedObservation.held||!rootOpen||!parentOpen||
+                    cleanup.marker!==this||cleanup.initial!==initial||cleanup.source!==retirement.source||
+                    retirement.source.bytes!=record.target.bytes||retirement.source.sha256!=record.target.sha256){
+                    refuse();return@run null
+                }
+                val known=if(record.phase==OriginalInstallFence.Phase.CREATING)
+                    cleanup.noAllocation&&cleanup.created==null&&cleanup.session==null
+                else !cleanup.noAllocation&&created!=null&&cleanup.created===created&&cleanup.session==record.session
+                if(!known||retired?.let{it.retirement!==retirement}==true){refuse();return@run null}
+                val writer=f
+                val pinned=anchor
+                val bytes=OriginalInstallFence.encode(record)
+                val issuer=boundStager
+                if(writer==null||pinned==null||bytes==null||issuer==null){refuse();return@run null}
+                // The exact native stager must have issued and consume its
+                // one-use terminal proof, bound to its own Inspector's actual
+                // retirement reference. Matching fields are insufficient.
+                val issued=try{issuer.consumeCleanup(cleanup,retirement)}catch(t:Throwable){refuse();throw t}
+                if(!issued){refuse();return@run null}
+                try {
+                    demand(read(r,pinned,identity).contentEquals(bytes))
+                    exactFile(r,writer,identity)
+                    // No writable descriptor remains before unlink. The
+                    // independent exact RO anchor pins the inode through fsync.
+                    f=null
+                    Os.close(writer)
+                    demand(read(r,pinned,identity).contentEquals(bytes))
+                    Os.remove(path(r).path)
+                    demand(readDetached(r,pinned,identity,bytes))
+                    Os.fsync(r.fd)
+                    demand(readDetached(r,pinned,identity,bytes))
+                    closeOwned()
+                    if(uncertain||admittedObservation.held)null
+                    else OriginalInstallFence.ClearedBeforeCommit(record,cleanup.created,cleanup.session,retirement,token)
+                        .also{clearedProof=it}
+                }catch(t:Throwable){
+                    refuse()
+                    // Never retry unlink or a previously attempted FD close.
+                    var terminal=t
+                    try{closeOwned()}catch(close:Throwable){terminal=higher(terminal,close)}
+                    if(terminal is Error||terminal is CancellationException)throw terminal
+                    null
+                }
+            }
+
+        internal fun consumeCleared(worker:OriginalInstallFence.WorkerAuthority,
+            expected:OriginalInstallFence.ClearedBeforeCommit):Boolean=access.run(worker,false){
+            if(clearedProof!==expected||uncertain||admittedObservation.held||rootOpen||parentOpen||
+                f!=null||anchor!=null)return@run false
+            clearedProof=null
+            true
+        }
 
         /** Close each known descriptor at most once, never delete on close. */
         fun close(worker:OriginalInstallFence.WorkerAuthority):Boolean=access.run(worker,false){
-            if(!rootOpen&&!parentOpen&&f==null)return@run false
+            if(!rootOpen&&!parentOpen&&f==null&&anchor==null)return@run false
+            closeOwned()
+            !uncertain&&!admittedObservation.held
+        }
+
+        private fun closeOwned(){
             var error:Throwable?=null
             val fd=f;f=null
             if(fd!=null)try{Os.close(fd)}catch(t:Throwable){error=t;refuse()}
+            val pinned=anchor;anchor=null
+            if(pinned!=null)try{Os.close(pinned)}catch(t:Throwable){error=higher(error,t);refuse()}
             if(rootOpen){
                 rootOpen=false
                 try{Os.close(r.fd)}catch(t:Throwable){error=higher(error,t);refuse()}
@@ -328,7 +443,6 @@ internal class AndroidOriginalInstallFence(context:Context,authority:OriginalIns
                 try{Os.close(r.parentFd)}catch(t:Throwable){error=higher(error,t);refuse()}
             }
             error?.let{throw it}
-            !uncertain&&!admittedObservation.held
         }
     }
 }

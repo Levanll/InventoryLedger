@@ -23,6 +23,7 @@ internal class OriginalUpdateOwner(
     private val worker: CoroutineDispatcher,
     private val store: Store,
     private val clock: () -> Long,
+    private val requiresNativeMarker:Boolean=false,
     private val work: CheckWork
 ) {
     sealed interface Mutation {
@@ -106,8 +107,10 @@ internal class OriginalUpdateOwner(
         var prepared:PreparedInstall?=null
         var permit:InstallPermit?=null
         val markerAuthority=OriginalInstallFence.WorkerAuthority()
+        var markerLease:AndroidOriginalInstallFence.Lease?=null
         var callbackMade=false
         var callbackGate:OriginalInstallerCallbackGate?=null
+        var job:Job?=null
     }
     private var download: DownloadActive? = null
     /** Kept until actual Job completion, even when logical owner is detached. */
@@ -122,6 +125,7 @@ internal class OriginalUpdateOwner(
     // survives logical revoke/drain/ABA; no new root until future verified
     // reconciliation. The durable marker must guard a fresh process later.
     private var unresolvedInstall = false
+    private var unresolvedPermit:InstallPermit?=null
     private var disposed = false
 
     fun state(): State = synchronized(lock) { liveScopeLocked(); state }
@@ -516,6 +520,7 @@ internal class OriginalUpdateOwner(
                 return@synchronized null
             }
             physical = job
+            a.job=job
             job.invokeOnCompletion {
                 synchronized(lock) {
                     if (physical === job) physical = null
@@ -573,10 +578,12 @@ internal class OriginalUpdateOwner(
         private val requestGate: (OriginalInstallSession.Selection, OriginalBoundedTransport.Purpose) -> Boolean,
         private val receiptGate: (OriginalPrivateFileStage.Receipt, OriginalInstallTrust.Checked) -> Boolean,
         private val awaitPrepareGate:suspend ()->Boolean,
+        private val nativeMarkerGate:(AndroidOriginalInstallFence.Lease)->Boolean,
         private val stagedGate:(PreparedInstall)->Boolean,
         private val awaitConfirmGate:suspend ()->Boolean,
         private val reserveGate:(PreparedInstall,OriginalInstallFence.CommitReservation,OriginalInstallTrust.Checked)->InstallPermit?,
-        private val callbackFactory:(InstallPermit,String,Int)->OriginalInstallerCallbackGate?
+        private val callbackFactory:(InstallPermit,String,Int)->OriginalInstallerCallbackGate?,
+        private val reconcileNoCallGate:(InstallPermit,OriginalInstallFence.ClearedBeforeCommit)->Boolean
     ) : OriginalBoundedTransport.DownloadOwner {
         override fun current(selection: OriginalInstallSession.Selection): Boolean = currentGate(selection)
         override fun authorize(selection: OriginalInstallSession.Selection,
@@ -587,6 +594,7 @@ internal class OriginalUpdateOwner(
             receiptGate(source,checked)
 
         suspend fun awaitPrepare():Boolean=awaitPrepareGate()
+        internal fun bindNativeMarker(lease:AndroidOriginalInstallFence.Lease):Boolean=nativeMarkerGate(lease)
         fun publishStaged(expected:PreparedInstall):Boolean=stagedGate(expected)
         suspend fun awaitConfirm():Boolean=awaitConfirmGate()
         /**
@@ -598,6 +606,8 @@ internal class OriginalUpdateOwner(
             fresh:OriginalInstallTrust.Checked):InstallPermit?=reserveGate(expected,reservation,fresh)
         fun callbackGate(expected:InstallPermit,nonce:String,sdk:Int):OriginalInstallerCallbackGate?=
             callbackFactory(expected,nonce,sdk)
+        fun reconcileBeforeCommit(expected:InstallPermit,cleared:OriginalInstallFence.ClearedBeforeCommit):Boolean=
+            reconcileNoCallGate(expected,cleared)
     }
 
     private fun downloadGrant(a: DownloadActive, task: CoroutineContext) = DownloadGrant(a.choice.selection,a.markerAuthority,
@@ -644,9 +654,18 @@ internal class OriginalUpdateOwner(
                     state is State.PreparingInstall
             }
         },
+        nativeMarkerGate = { lease -> synchronized(lock) {
+            if(!requiresNativeMarker||a.markerLease!=null||state !is State.PreparingInstall||
+                downloadCurrentLocked(a,task)==null||state !is State.PreparingInstall||
+                lease.currentRecord(a.markerAuthority)?.phase!=OriginalInstallFence.Phase.CREATING)
+                return@synchronized false
+            a.markerLease=lease
+            true
+        } },
         stagedGate = { expected -> synchronized(lock) {
             if(state !is State.PreparingInstall||a.prepared!=null||
-                expected.staged.source!==a.source||expected.staged.checked!=a.checked||
+                expected.staged.source!==a.source||expected.staged.checked!=a.checked||expected.staged.created!==expected.marker||
+                (requiresNativeMarker&&a.markerLease?.ownsCreated(a.markerAuthority,expected.marker)!=true)||
                 OriginalInstallFence.from(expected.staged.checked)!=expected.marker.record.target||
                 downloadCurrentLocked(a,task)==null||state !is State.PreparingInstall||a.prepared!=null)
                 return@synchronized false
@@ -664,6 +683,7 @@ internal class OriginalUpdateOwner(
         reserveGate = { expected,reservation,fresh -> synchronized(lock) {
             if(state !is State.ConfirmingInstall||a.prepared!==expected||a.permit!=null||
                 reservation.retired.created!==expected.marker||reservation.retired.source!==a.source||
+                (requiresNativeMarker&&a.markerLease?.ownsReservation(a.markerAuthority,reservation)!=true)||
                 reservation.record.target!=expected.marker.record.target||
                 reservation.record.session!=expected.marker.record.session||fresh!=a.checked)
                 return@synchronized null
@@ -685,6 +705,7 @@ internal class OriginalUpdateOwner(
             unresolvedInstall=true
             InstallPermit(permit,expected,reservation).also{
                 a.permit=it
+                unresolvedPermit=it
                 state=State.CommitReserved(a.choice)
             }
         } },
@@ -694,6 +715,31 @@ internal class OriginalUpdateOwner(
                 state !is State.CommitReserved||a.permit!==expected||a.callbackMade)return@synchronized null
             val id=expected.reservation.record.session?.id?:return@synchronized null
             OriginalInstallerCallbackGate(id,nonce,sdk).also{a.callbackMade=true;a.callbackGate=it}
+        } },
+        reconcileNoCallGate = { expected,cleared -> synchronized(lock) {
+            // The exact physical old actor may finish known no-call cleanup
+            // even after revoke. No generic current-state/boolean waiver.
+            if(!unresolvedInstall||unresolvedPermit!==expected||a.permit!==expected||
+                physical!==a.job||physical?.isCompleted!=false||
+                cleared.record!==expected.reservation.record||cleared.created!==expected.prepared.marker||
+                cleared.session!=expected.reservation.record.session||
+                cleared.retirement!==expected.reservation.retired.retirement||
+                cleared.markerToken!==expected.prepared.marker.markerToken)return@synchronized false
+            // Exact issuing lease, exact stored proof reference, one consume.
+            // Field equality alone is not evidence of physical marker clear.
+            val consumed=if(requiresNativeMarker)
+                a.markerLease?.consumeCleared(a.markerAuthority,cleared)==true
+            else expected.prepared.marker.consumeSyntheticClear(cleared)
+            if(!consumed)return@synchronized false
+            if(!unresolvedInstall||unresolvedPermit!==expected||a.permit!==expected||
+                physical!==a.job||physical?.isCompleted!=false)return@synchronized false
+            unresolvedPermit=null
+            unresolvedInstall=false
+            a.callbackGate?.detach()
+            if(download===a)invalidateLocked(State.Unavailable)
+            // Do not re-enable consent or clear any independent process
+            // quarantine. Actual physical Job remains until completion.
+            true
         } }
     )
 

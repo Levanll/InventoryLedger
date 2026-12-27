@@ -1,3 +1,92 @@
+# Current progression: dormant native precommit binding (phase 3)
+
+The phase 2 description below is historical source/model evidence. The new
+inactive worker now connects exact explicit preparation and confirmation to
+the actual native precommit path, but still has **no Session.commit,
+PendingIntent/receiver, installer launch, active Settings/UI caller, permission
+request, live updater, signing or release**. If the dormant worker reaches a
+final eligibility permit in this slice it deliberately performs exact known
+no-call cleanup, not an installation. Do not enable the old updater flag.
+
+The actual production binding has a private owner and private exact Apache
+factory; only the guarded production start/state/consent/command facade is
+available. A separate exact nonproduction factory binding exposes a synthetic
+owner only inside a debuggable app, never the actual Apache factory or a
+nondebug original. No raw production owner/start bypass. Before any check,
+and before any attempt reservation, a fresh process observes actual current
+original package/UID/base/nondebug trusted signer/version/code via
+PackageManager and one exact startup marker observation Absent. Present or
+Unknown permanently holds this process, with explicit durable disable still
+allowed. The same process then serializes all actual marker writes under its
+physical owner; later checks re-observe installed identity, not a competing
+startup read during its own live marker. A caller cancelled after a successful
+read-only admission loses its return, does not automatically enable or send.
+No user preference rewrite or request from this admission itself.
+
+After D1/D3/D4 actual private download, transport closure and exact signed-source
+verification, the same worker waits explicit current prepare. API26+ existing
+unknown-app permission is only observed, never opened or changed automatically.
+The actual noBackup marker must durably record CREATING before the sole native
+createSession. The native stager captures exact immutable Session identity and
+persists CREATED immediately; its StagedReceipt carries the exact CREATED
+reference, checked by the owner before publishing explicit final confirmation.
+A marker append failure does not fabricate unknown native Session identity:
+known exact uncommitted Session may still be abandoned once, but an uncertain
+marker remains held.
+
+On explicit final confirmation, the native stager freshly verifies the same
+signed source and installed identity plus independent exact Session readback.
+The source is physically retired before any irreversible call; the exact
+D3/Inspector one-shot verified retirement witness binds SOURCE_RETIRED.
+The actual worker re-observes installed identity and independently hashes the
+same Session bytes against the previously signature-verified archive, not a
+claim the retired source is still readable. COMMIT_RESERVED is then durably
+appended/read back, exact Session/installed identity/permission rechecked,
+and the same owner consumes C1 eligibility once through its final serialized
+grant. This source has no OS commit invocation.
+
+Normal precommit cleanup: the actual native stager mints one exact typed
+known-no-allocation or once-abandoned/two-null/closed Session witness only
+after verified native cleanup; unknown identity/allocation/close has no such
+witness. The exact same Inspector stores its successful native retirement witness;
+retired Session rechecks and native D5 cleanup proof require that precise
+reference. Before any native allocation, the lease binds one exact concrete stager;
+its initial marker and worker identity are checked. The lease invokes that
+bound issuer's one-use validation directly, never a consumer supplied by the
+candidate witness. The witness contains no callback. A matching-fields fake
+cleanup or source witness does not authorize native unlink. Native uncertainty
+wins; no generic boolean or matching-token waiver. The marker
+lease now retains its independent read-only inode anchor as well as writer
+and parent/root directory descriptors. Exact marker clear requires the
+same native marker lease/initial identity, exact Session CREATED record
+where allocated, and exact verified source retirement. It closes the known
+writer once before unlink, retains exact RO anchor through unlink, nlink0, bounded independent read of
+exact detached marker bytes and root identity/absence both before and after
+directory fsync, then closes every known
+descriptor once. Any uncertainty blocks rather than retrying deletion or
+closing an attempted descriptor. No arbitrary path or restart clear route.
+The lease stores the exact cleared witness only after successful physical
+clear and closure. The production owner independently binds its exact native
+lease before allocation, checks the exact issued CREATED and reservation,
+and invokes that same lease's one-use cleared-proof consumer. Native CREATED
+has no callback. The separately selected pure synthetic owner can exercise
+an injected fake CREATED consumer; it does not authorize production or
+physical unlink. Matching fields and forged proofs cannot consume. Only that exact consumed proof may reconcile the same unresolved
+permit/physical old actor, even if logically revoked; no generic hold reset,
+automatic consent enable or independent quarantine bypass. New work still
+waits old physical drain. This is verified no-call cleanup, not a postcommit
+install outcome. Fresh process explicit restart reconciliation and actual
+native commit/callback/foreground UI still need separate acceptance.
+
+Synthetic JVM additions exercise exact one-shot typed D3 retirement, forged
+receipt refusal and exact no-call reconciliation with stale/wrong marker token/
+retirement proof and structurally identical forged clear proof, exact issued
+single consumption, revoke and physical drain, no automatic consent re-enable.
+Actual native precommit marker clear and production signed staging remain
+separate device gates; no debug signer pin override or actual Session commit
+is tested here. Both historical original signed in-place upgrades still
+required before any release. No public Next.
+
 # Original updater phase 2: inert permit, durable marker and callback model
 
 This change remains disconnected from the application's active UI and from
