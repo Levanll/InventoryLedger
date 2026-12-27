@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -30,6 +31,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -44,6 +46,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -581,6 +584,14 @@ private fun DetailScreen(
     onRetry: (StatsDetailPhase.Unavailable) -> Unit
 ) {
     val request = detail.request
+    val wholeMonth = request.target is StatsDetailTarget.WholeMonth
+    var filter by remember(request) { mutableStateOf(StatsDetailFilter()) }
+    val readyRows = (detail as? StatsDetailPhase.Ready)?.rows
+    // Draft typing does not scan the records; apply explicitly once. Key by
+    // the exact ready state and applied filter, never by another month/item.
+    val selectedRows = remember(detail, filter.type, filter.appliedName) {
+        if (readyRows == null) emptyList() else selectStatsDetailRows(readyRows, filter, wholeMonth)
+    }
     val title = when (val target = request.target) {
         StatsDetailTarget.WholeMonth -> I18n.s(
             "${request.month.label()}全部流水", "All records in ${request.month.label()}"
@@ -636,6 +647,13 @@ private fun DetailScreen(
                     }
                 }
                 is StatsDetailPhase.Ready -> {
+                    item(key = "filters") {
+                        StatsDetailFilterControls(
+                            filter = filter, wholeMonth = wholeMonth,
+                            total = detail.rows.size, shown = selectedRows.size,
+                            onChange = { transform -> filter = transform(filter) }
+                        )
+                    }
                     if (detail.rows.isEmpty()) {
                         item(key = "empty") {
                             val message = when (request.target) {
@@ -644,12 +662,126 @@ private fun DetailScreen(
                             }
                             Text(message, modifier = Modifier.fillMaxWidth().testTag("stats.detail.empty"))
                         }
+                    } else if (selectedRows.isEmpty()) {
+                        item(key = "no_matches") {
+                            Text(I18n.s("没有符合筛选条件的流水。", "No records match these filters."),
+                                modifier = Modifier.fillMaxWidth().testTag("stats.detail.noMatches"))
+                        }
                     } else {
-                        items(detail.rows, key = { it.id }) { d -> DetailRowItem(d) }
+                        items(selectedRows, key = { it.id }) { d -> DetailRowItem(d) }
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun StatsDetailFilterControls(
+    filter: StatsDetailFilter,
+    wholeMonth: Boolean,
+    total: Int,
+    shown: Int,
+    onChange: ((StatsDetailFilter) -> StatsDetailFilter) -> Unit
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth().testTag("stats.detail.filters"),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Text(
+            I18n.s("显示 $shown / $total 笔流水", "Showing $shown of $total records"),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.fillMaxWidth().testTag("stats.detail.filterCount")
+        )
+        if (total > 0) {
+            Text(I18n.s("流水类型", "Record type"), fontWeight = FontWeight.Medium)
+            val fontScale = LocalDensity.current.fontScale
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val compact = maxWidth < 300.dp || fontScale > 1.3f
+                val choices = StatsDetailTypeFilter.entries
+                Column(
+                    modifier = Modifier.fillMaxWidth().selectableGroup(),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    if (compact) {
+                        choices.forEach { choice ->
+                            StatsDetailFilterOption(choice, filter.type == choice,
+                                Modifier.fillMaxWidth()) { onChange { current -> current.copy(type = choice) } }
+                        }
+                    } else {
+                        choices.chunked(2).forEach { pair ->
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                pair.forEach { choice ->
+                                    StatsDetailFilterOption(choice, filter.type == choice,
+                                        Modifier.weight(1f)) { onChange { current -> current.copy(type = choice) } }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if (wholeMonth) {
+                OutlinedTextField(
+                    value = filter.nameDraft,
+                    onValueChange = { value -> onChange { current -> current.editName(value) } },
+                    modifier = Modifier.fillMaxWidth().testTag("stats.detail.filterName"),
+                    label = { Text(I18n.s("商品名称", "Item name")) },
+                    supportingText = { Text(I18n.s("最多128个字符，过长编辑不会应用。", "Up to 128 characters. Longer edits are not applied.")) },
+                    singleLine = true
+                )
+                if (filter.hasPendingName) {
+                    Text(I18n.s("应用名称筛选后更新结果。", "Apply the name filter to update results."),
+                        modifier = Modifier.fillMaxWidth().testTag("stats.detail.filterPending"),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                TextButton(
+                    onClick = { onChange { current -> current.applyName() } },
+                    enabled = filter.hasPendingName,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("stats.detail.filterApply")
+                ) { Text(I18n.s("应用名称筛选", "Apply name filter"), textAlign = TextAlign.Center, onTextLayout = {}) }
+            }
+            TextButton(
+                onClick = { onChange { StatsDetailFilter() } },
+                enabled = !filter.isDefault,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("stats.detail.filterClear")
+            ) { Text(I18n.s("清除筛选", "Clear filters"), textAlign = TextAlign.Center, onTextLayout = {}) }
+            Text(
+                I18n.s("按记录类型筛选，保留已撤销的流水，不等于净消耗。", "Filters use the recorded type, including reverted entries. Not net usage."),
+                fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.fillMaxWidth().testTag("stats.detail.filterDisclosure")
+            )
+        }
+    }
+}
+
+@Composable
+private fun StatsDetailFilterOption(
+    option: StatsDetailTypeFilter,
+    selected: Boolean,
+    modifier: Modifier,
+    onClick: () -> Unit
+) {
+    val label = when (option) {
+        StatsDetailTypeFilter.ALL -> I18n.s("全部", "All")
+        StatsDetailTypeFilter.INBOUND -> I18n.s("入库", "Inbound")
+        StatsDetailTypeFilter.OUTBOUND -> I18n.s("出库", "Outbound")
+        StatsDetailTypeFilter.ADJUSTMENT -> I18n.s("调整", "Adjustments")
+    }
+    Box(
+        modifier = modifier
+            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .background(if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant)
+            .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
+            .testTag("stats.detail.filterType." + option.name.lowercase(Locale.ROOT))
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        // Use the measured annotated-text layout for accessibility/test layout evidence.
+        // The empty callback selects that path without retaining text layout or changing state.
+        Text(label, textAlign = TextAlign.Center,
+            color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+            onTextLayout = {})
     }
 }
 
