@@ -2,7 +2,7 @@
 
 **Lightweight offline inventory for Android — barcode scan · expiry tracking · 3-level categories**
 
-> **Development branch: InventoryLedger Next 1.4.3 (versionCode 9, release candidate).** The independent application ID `cn.levanll.inventory.next` installs alongside the original edition `cn.levanll.inventory`, using separate private data and settings. It does not overwrite, read or automatically migrate original-package data. Keep your old app and data. Use verified installers under published standalone Next tags on [Releases](https://github.com/Levanll/InventoryLedger/releases) (the proposed tag is `next-v1.4.3`; before publication, use the published [Next v1.4.1](https://github.com/Levanll/InventoryLedger/releases/tag/next-v1.4.1)). Next requires manual installation of a verified signed APK; its in-app update channel remains unconfigured and makes no legacy requests. If you already use Next, do not uninstall it or clear its data. Original-package users can separately review the published [v1.4.2 compatibility upgrade](https://github.com/Levanll/InventoryLedger/releases/tag/legacy-v1.4.2); the legacy v1.4.0 stable download links below remain unchanged. Cross-package data migration and restore are not currently supported.
+> **Development branch: InventoryLedger Next 1.4.3 (versionCode 9, published Next prerelease).** The independent application ID `cn.levanll.inventory.next` installs alongside the original edition `cn.levanll.inventory`, using separate private data and settings. It does not overwrite, read or automatically migrate original-package data. Keep your old app and data. Use verified installers under published standalone Next tags on [Releases](https://github.com/Levanll/InventoryLedger/releases) (the published [Next v1.4.3](https://github.com/Levanll/InventoryLedger/releases/tag/next-v1.4.3) does not contain subsequent development features). Next requires manual installation of a verified signed APK; its in-app update channel remains unconfigured and makes no legacy requests. If you already use Next, do not uninstall it or clear its data. Original-package users can separately review the published [v1.4.2 compatibility upgrade](https://github.com/Levanll/InventoryLedger/releases/tag/legacy-v1.4.2); the legacy v1.4.0 stable download links below remain unchanged. Cross-package data migration and restore are not currently supported.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Kotlin](https://img.shields.io/badge/Kotlin-1.9.24-7F52FF?style=flat-square&logo=kotlin)](https://kotlinlang.org/)
@@ -24,7 +24,7 @@ A personal inventory app for Android: add items by scanning a barcode or typing,
 
 The following features, screenshots and in-app update descriptions use legacy v1.4.0 as their baseline. Next requires manual installation of a verified signed APK; its in-app update channel is unavailable.
 
-Three things set it apart from other inventory apps: **it understands three category levels** (Beauty & Care → Skincare → Serum, with same-category items always grouped together and never split by expiry), **it runs entirely offline** (local Room database, no account, no cloud sync — the network is used only for barcode lookup and update checks, both optional and both safe to fail), and **its data is auditable** (records are append-only, undo writes a compensating entry, and monthly movements trace back to the individual transaction).
+Three things set it apart from other inventory apps: **it understands three category levels** (Beauty & Care → Skincare → Serum, with same-category items always grouped together and never split by expiry), **it works offline** (local Room database, no account or inventory cloud sync; barcode lookup and update checks may connect to the network, and the provider chosen for a manual development-branch export may also connect), and **its data is auditable** (records are append-only, undo writes a compensating entry, and monthly movements trace back to the individual transaction).
 
 ---
 
@@ -56,7 +56,7 @@ A notes app can't do categories. A professional WMS is far too heavy.
 | ↩️ | **Everything is undoable** | Records are append-only; undo writes a reversing entry and never mutates history. One-tap undo | You need to be able to take a mistake back — and to see what changed, when |
 | 📊 | **Monthly stock & usage** | See monthly inbound and outbound record counts, and compare outbound record counts to the previous month | Per-item transactions still show quantities with their units; unlike units are not added together |
 | 🌐 | **Chinese / English, switchable** | Both the Inventory and Stats headers carry an `EN` / `中文` toggle. Takes effect immediately, no restart, and the choice is remembered | Labels, category names, units and date formats all follow — not just the page title |
-| 📴 | **No account, no cloud** | Everything is in a local Room database. Network is used only for barcode lookup; failure affects nothing | Household and small-shop inventory has no reason to live on someone else's server |
+| 📴 | **No account, no cloud** | Inventory records are kept in a local Room database. User-initiated barcode lookup and the chosen document provider may use the network | Household and small-shop inventory has no reason to live on someone else's server |
 
 ---
 
@@ -89,7 +89,7 @@ Adjust quantities with `−/+` on each row. Reaching zero asks whether to delete
 | OS | Android 7.0 (API 24) and above |
 | Storage | About 10 MB |
 | Permissions | Camera (requested only when scanning, can be denied); Network (barcode lookup and update checks); Install apps (in-app updates only) |
-| Network | Optional. Everything except barcode lookup and update checks works offline; update checks can be turned off |
+| Network | Core inventory works offline; online barcode lookup, update checks and network-dependent document providers may be unavailable |
 
 ---
 
@@ -249,6 +249,10 @@ Notable spots:
 
 ---
 
+### Next logical recovery document (development feature, not in v1.4.3)
+
+Settings → Local check and recovery document → Save recovery document. Choose a destination manually, then return and confirm again before capturing and writing the complete six-table logical data, including stock history, notes, retained zero-stock and deleted records, categories, rules, barcode/form memos and ID sequences. The app verifies immediate readback. The file is unencrypted and unredacted; text may contain sensitive or credential-like content, and the chosen provider may upload it to the cloud. Actual images, app preferences and separate credential stores are not included. Limits: 8 MiB, 100,000 rows, 64 KiB per text field. Failure or cancellation may leave an empty or partial file. This is preservation export only, not import, restore or legacy migration; do not uninstall or clear original data because of export. Published APK features are determined by the corresponding verified release.
+
 ## Known limitations
 
 | Limitation | Cause | Impact |
@@ -257,7 +261,7 @@ Notable spots:
 | No commercial barcode database | Those services require paid API keys | Roughly 60–70% coverage, not 100% |
 | Single location only | Designed for personal / household / small-shop use | Split into separate items if you keep stock in multiple places |
 | No system notifications | Needs notification permission; the interruption isn't worth it for personal use | Expiry reminders appear when you open the app |
-| No cloud sync, no export | Privacy first, plus avoiding backend cost | Switching phones means re-entering data |
+| No inventory cloud sync, import or restore yet | Privacy first; the development branch can manually export a logical recovery document | Switching phones still requires re-entering data; do not rely on the document for restore |
 
 ---
 
@@ -287,9 +291,9 @@ Notable spots:
 
 | Question | Answer |
 |---|---|
-| Does it upload my data? | No account, inventory cloud sync or analytics; inventory records remain in the local Room database. A user-initiated barcode lookup may reach the network on a local miss; see the next row. In legacy v1.4.0, if update checks are enabled, the app requests version information from GitHub on launch without sending inventory records |
+| Does it upload my data? | No account, inventory cloud sync or analytics; inventory records remain in the local Room database. When a user manually saves a recovery document, the chosen provider may upload it to the cloud. A user-initiated barcode lookup may reach the network on a local miss; see the next row. In legacy v1.4.0, if update checks are enabled, the app requests version information from GitHub on launch without sending inventory records |
 | Does it use the network? | A user-initiated barcode lookup may send the barcode to `openfoodfacts.org` and `go-upc.com` on a local miss. Providers also receive ordinary connection metadata (such as IP address and User-Agent); this is not anonymous networking. Legacy v1.4.0 also supports optional startup update checks against the `api.github.com` version endpoint |
-| Can I use it fully offline? | Yes. Everything except barcode lookup and legacy v1.4.0 update checks works without a network |
+| Can I use it fully offline? | Core inventory works offline. Network-dependent barcode lookup, legacy v1.4.0 update checks and the chosen document provider may be unavailable |
 | What permissions? | Camera (scanning), network (lookup and update checks), and install apps (in-app updates only). **No storage, contacts, location or notification permissions** |
 | Where is the data? | The public legacy edition uses `/data/data/cn.levanll.inventory/databases/inventory.db`; the development Next edition uses the separate private app directory for `cn.levanll.inventory.next` and does not read the old database |
 | How do I delete everything? | Uninstall the app; Android removes the private directory |

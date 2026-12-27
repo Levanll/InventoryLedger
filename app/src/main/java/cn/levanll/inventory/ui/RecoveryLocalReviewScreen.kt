@@ -1,6 +1,8 @@
 package cn.levanll.inventory.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivityResultRegistryOwner
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -41,56 +43,90 @@ import kotlinx.coroutines.flow.collect
 @Composable
 internal fun RecoveryLocalReviewScreen(vm: MainViewModel, onClose: () -> Unit, isCurrent: () -> Boolean = { true }) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val context = LocalContext.current
+    val registry = LocalActivityResultRegistryOwner.current?.activityResultRegistry
     val scope = rememberCoroutineScope()
     val settings by vm.settings.collectAsState()
     val inventory by vm.inventory.collectAsState()
     val count by vm.physicalCountDialog.collectAsState()
     val download by vm.download.collectAsState()
+    val ioBusy by vm.recoveryIoBusy.collectAsState()
     var resumed by remember(lifecycle) { mutableStateOf(lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) }
-    fun gateWith(
+    fun routeWith(
         settings: SettingsUiState = vm.settings.value,
         download: DownloadUiState = vm.download.value,
         inventory: InventoryUiState = vm.inventory.value,
         count: CountDialogState = vm.physicalCountDialog.value
-    ): Boolean = isCurrent() && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
+    ): Boolean = isCurrent() &&
         recoveryReviewAllowed(settings, download, inventory.allowsRestockAfterExpiry, count === CountDialogState.Closed)
-    fun gateNow(): Boolean = gateWith()
-    val controller = remember(vm, scope, lifecycle) {
+    fun foreground() = lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+    val export = remember(vm, scope, lifecycle, registry, context) {
+        RecoveryExportUiController(scope, RegistryRecoveryPicker(registry, lifecycle),
+            { uri -> prepareSelectedRecoveryDocument(context, uri) }, vm::exportRecoveryDocument,
+            { routeWith() }, ::foreground, { !vm.recoveryIoBusy.value })
+    }
+    fun gateNow(): Boolean = routeWith() && foreground() && export.state.value is RecoveryExportUiState.Closed
+    val controller = remember(vm, scope, lifecycle, export) {
         RecoveryReviewUiController(scope, vm::readLocalRecoveryReview, ::gateNow)
     }
-    // Capture the exact instance rendered by this composition. A delayed
-    // callback must not read a newly published state through a delegated getter.
+    // Capture exact instances rendered by this composition, not a newly
+    // published state through a delegated getter in a delayed callback.
     val displayedState = controller.state.collectAsState().value
+    val exportState = export.state.collectAsState().value
     val allowed = resumed && recoveryReviewAllowed(settings, download,
         inventory.allowsRestockAfterExpiry, count === CountDialogState.Closed) && gateNow()
 
-    DisposableEffect(controller, lifecycle) {
+    fun observeRoute(observedAllowed: Boolean) {
+        if (!observedAllowed || !gateNow()) controller.preempt()
+        export.reconcile(observedAllowed)
+    }
+    DisposableEffect(controller, export, lifecycle) {
         val observer = LifecycleEventObserver { _, _ ->
-            resumed = lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
-            if (!gateNow()) controller.preempt()
+            resumed = foreground()
+            observeRoute(routeWith())
         }
         lifecycle.addObserver(observer)
         onDispose {
             lifecycle.removeObserver(observer)
+            export.dispose()
             controller.dispose()
         }
     }
-    // Refuse an observed blocked state or a fresh blocked gate. StateFlow can
-    // conflate transient values; this is not detection of every unseen event.
-    LaunchedEffect(vm, controller) {
-        vm.settings.collect { observed -> if (!gateWith(settings = observed) || !gateNow()) controller.preempt() }
+    // Refuse observed blocked state and fresh blocked gates. StateFlow can
+    // conflate transient values; no claim of detecting every unseen event.
+    LaunchedEffect(vm, controller, export) {
+        vm.settings.collect { observed -> observeRoute(routeWith(settings = observed)) }
     }
-    LaunchedEffect(vm, controller) {
-        vm.download.collect { observed -> if (!gateWith(download = observed) || !gateNow()) controller.preempt() }
+    LaunchedEffect(vm, controller, export) {
+        vm.download.collect { observed -> observeRoute(routeWith(download = observed)) }
     }
-    LaunchedEffect(vm, controller) {
-        vm.inventory.collect { observed -> if (!gateWith(inventory = observed) || !gateNow()) controller.preempt() }
+    LaunchedEffect(vm, controller, export) {
+        vm.inventory.collect { observed -> observeRoute(routeWith(inventory = observed)) }
     }
-    LaunchedEffect(vm, controller) {
-        vm.physicalCountDialog.collect { observed -> if (!gateWith(count = observed) || !gateNow()) controller.preempt() }
+    LaunchedEffect(vm, controller, export) {
+        vm.physicalCountDialog.collect { observed -> observeRoute(routeWith(count = observed)) }
+    }
+    LaunchedEffect(vm, export) {
+        vm.recoveryIoBusy.collect { observed -> export.reconcile(observedIoAvailable = !observed) }
     }
     fun close() {
-        try { onClose() } finally { controller.dispose() }
+        try { onClose() } finally {
+            export.dispose()
+            controller.dispose()
+        }
+    }
+    if (exportState !is RecoveryExportUiState.Closed) {
+        BackHandler { export.close(exportState) }
+        RecoveryExportDisclosure(exportState,
+            allowed = resumed && routeWith(settings, download, inventory, count) && routeWith() &&
+                foreground() && !ioBusy && !vm.recoveryIoBusy.value,
+            onChoose = { export.choose(exportState) },
+            onConfirm = { export.confirm(exportState) },
+            onClose = { export.close(exportState) },
+            modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
+                .statusBarsPadding().navigationBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp)
+                .testTag("recovery.export.screen"))
+        return
     }
     BackHandler { close() }
 
@@ -118,16 +154,27 @@ internal fun RecoveryLocalReviewScreen(vm: MainViewModel, onClose: () -> Unit, i
                     "The check reads complete records required by the contract in local memory, including private fields."), "memory")
             }
             item(key = "privacy") {
-                RecoveryReviewText(I18n.s("仅显示发现类别及数量，不显示原始记录，不导出、不上传。",
-                    "Only finding categories and counts are shown. No raw records, export or upload."), "privacy")
+                RecoveryReviewText(I18n.s("本地检查仅显示发现类别及数量，不显示原始记录，不导出、不上传。",
+                    "This local check shows only finding categories and counts. It does not show raw records, export or upload."), "privacy")
             }
             item(key = "limits") {
                 RecoveryReviewText(I18n.s("检查有数据量上限；异常或超限时不会显示部分结果。",
                     "The check has data limits. Invalid or excessive data produces no partial result."), "limits")
             }
             item(key = "safety") {
-                RecoveryReviewText(I18n.s("这不是备份、导出、恢复或恢复安全证明。不会修改库存。",
-                    "This is not a backup, export, restore or proof of restore safety. It does not change stock."), "safety")
+                RecoveryReviewText(I18n.s("本地检查不是备份、导出、恢复或恢复安全证明。不会修改库存。",
+                    "The local check is not a backup, export, restore or proof of restore safety. It does not change stock."), "safety")
+            }
+            item(key = "export") {
+                TextButton(onClick = {
+                    export.open(exportState) {
+                        controller.state.value === displayedState && displayedState !is RecoveryReviewUiState.Loading
+                    }
+                    if (export.state.value !is RecoveryExportUiState.Closed) controller.preempt()
+                }, enabled = allowed && !ioBusy && displayedState !is RecoveryReviewUiState.Loading,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("recovery.review.export")) {
+                    Text(I18n.s("保存恢复文档", "Save recovery document"), modifier = Modifier.fillMaxWidth())
+                }
             }
             // If a higher-priority condition has just arrived, immediately
             // hide rows even before the flow observer finishes invalidation.
@@ -202,8 +249,8 @@ internal fun RecoveryLocalReviewScreen(vm: MainViewModel, onClose: () -> Unit, i
             }
         }
         TextButton(
-            onClick = { controller.check(displayedState) },
-            enabled = allowed && displayedState !is RecoveryReviewUiState.Loading,
+            onClick = { if (!vm.recoveryIoBusy.value) controller.check(displayedState) },
+            enabled = allowed && !ioBusy && displayedState !is RecoveryReviewUiState.Loading,
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("recovery.review.check"),
             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
         ) {
