@@ -1,6 +1,10 @@
 package cn.levanll.inventory.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -15,8 +19,13 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -39,6 +48,10 @@ internal fun RestockDialog(
         is RestockDialogState.Terminal -> state.owner
     }
     val terminal = state as? RestockDialogState.Terminal
+    // Exact completed read identity. Refresh/new owner resets All; a stale
+    // option callback can only change its detached selection instance.
+    val selection = remember(terminal) { mutableStateOf(RestockFilter.ALL) }
+    val chosen = selection.value
     Dialog(
         onDismissRequest = { onClose(owner) },
         properties = DialogProperties(usePlatformDefaultWidth = false)
@@ -92,7 +105,39 @@ internal fun RestockDialog(
                                     modifier = Modifier.fillMaxWidth().testTag(if (result.needs.isEmpty()) "restock.empty" else "restock.ready")
                                 )
                             }
-                            items(result.needs, key = { it.id }) { need -> RestockNeedRow(need) }
+                            val visible = restockVisibleNeeds(result.needs, chosen)
+                            item(key = "filter-count") {
+                                Text(I18n.s("显示 ${visible.size} / ${result.needs.size} 条商品记录",
+                                    "Showing ${visible.size} of ${result.needs.size} item records"),
+                                    modifier = Modifier.fillMaxWidth().testTag("restock.filter.count"))
+                            }
+                            if (result.needs.isNotEmpty()) {
+                                item(key = "filter-heading") {
+                                    Text(I18n.s("按账面库存状态查看", "Filter by recorded stock status"),
+                                        modifier = Modifier.fillMaxWidth().testTag("restock.filter.heading"),
+                                        style = MaterialTheme.typography.titleMedium)
+                                }
+                                RestockFilter.entries.forEach { option ->
+                                    item(key = "filter-${option.name}") {
+                                        RestockFilterOption(option, restockFilterCount(result.needs, option),
+                                            selected = chosen == option, onClick = { selection.value = option })
+                                    }
+                                }
+                                if (visible.isEmpty()) {
+                                    item(key = "filter-empty") {
+                                        Text(I18n.s("本次清单中没有该状态的商品记录。",
+                                            "No item records with this status in this review."),
+                                            modifier = Modifier.fillMaxWidth().testTag("restock.filter.empty"))
+                                    }
+                                }
+                            } else {
+                                item(key = "filter-zero-counts") {
+                                    Text(I18n.s("已用完 0 · 低于阈值 0 · 达到阈值 0",
+                                        "Depleted 0 · Below threshold 0 · At threshold 0"),
+                                        modifier = Modifier.fillMaxWidth().testTag("restock.filter.zeroCounts"))
+                                }
+                            }
+                            items(visible, key = { it.id }) { need -> RestockNeedRow(need) }
                         }
                         else -> item(key = "unavailable") {
                             Text(restockUnavailable(result), color = MaterialTheme.colorScheme.error,
@@ -118,6 +163,30 @@ internal fun RestockDialog(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun RestockFilterOption(
+    option: RestockFilter, count: Int, selected: Boolean, onClick: () -> Unit
+) {
+    val label = when (option) {
+        RestockFilter.ALL -> I18n.s("全部 · $count", "All · $count")
+        RestockFilter.DEPLETED -> I18n.s("已用完 · $count", "Depleted · $count")
+        RestockFilter.BELOW -> I18n.s("低于阈值 · $count", "Below threshold · $count")
+        RestockFilter.AT_THRESHOLD -> I18n.s("达到阈值 · $count", "At threshold · $count")
+    }
+    Box(
+        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .background(if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant)
+            .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
+            .testTag("restock.filter." + option.name.lowercase(java.util.Locale.ROOT))
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(label, textAlign = TextAlign.Center, onTextLayout = {},
+            color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
