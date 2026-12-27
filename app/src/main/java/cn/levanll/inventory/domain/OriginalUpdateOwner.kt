@@ -108,6 +108,8 @@ internal class OriginalUpdateOwner(
         var permit:InstallPermit?=null
         val markerAuthority=OriginalInstallFence.WorkerAuthority()
         var markerLease:AndroidOriginalInstallFence.Lease?=null
+        var nativeStager:AndroidOriginalSessionStager?=null
+        var issuedGrant:OwnedDownloadGrant?=null
         var callbackMade=false
         var callbackGate:OriginalInstallerCallbackGate?=null
         var job:Job?=null
@@ -570,47 +572,82 @@ internal class OriginalUpdateOwner(
         return raw
     }
 
-    /** This capability only exists while the exact owning task is active. */
-    class DownloadGrant internal constructor(
-        val selection: OriginalInstallSession.Selection,
-        val markerAuthority:OriginalInstallFence.WorkerAuthority,
+    /** Worker capability interface. A counterfeit implementation is not
+     * native authority; only the private original owner mint is admitted. */
+    interface DownloadGrant:OriginalBoundedTransport.DownloadOwner {
+        val selection:OriginalInstallSession.Selection
+        val markerAuthority:OriginalInstallFence.WorkerAuthority
+        fun accept(source:OriginalPrivateFileStage.Receipt,checked:OriginalInstallTrust.Checked):Boolean
+        suspend fun awaitPrepare():Boolean
+        fun publishStaged(expected:PreparedInstall):Boolean
+        suspend fun awaitConfirm():Boolean
+        fun reserveInstall(expected:PreparedInstall,reservation:OriginalInstallFence.CommitReservation,
+            fresh:OriginalInstallTrust.Checked):InstallPermit?
+        /** Pure synthetic model only; production mint is not virtual. */
+        fun callbackGate(expected:InstallPermit,nonce:String,sdk:Int):OriginalInstallerCallbackGate?
+        fun reconcileBeforeCommit(expected:InstallPermit,cleared:OriginalInstallFence.ClearedBeforeCommit):Boolean
+    }
+
+    /** Inaccessible concrete grant mint; all privileged closures are created
+     * by this owner, not constructor-visible to callers or tests. */
+    private class OwnedDownloadGrant(
+        override val selection: OriginalInstallSession.Selection,
+        override val markerAuthority:OriginalInstallFence.WorkerAuthority,
         private val currentGate: (OriginalInstallSession.Selection) -> Boolean,
         private val requestGate: (OriginalInstallSession.Selection, OriginalBoundedTransport.Purpose) -> Boolean,
         private val receiptGate: (OriginalPrivateFileStage.Receipt, OriginalInstallTrust.Checked) -> Boolean,
         private val awaitPrepareGate:suspend ()->Boolean,
-        private val nativeMarkerGate:(AndroidOriginalInstallFence.Lease)->Boolean,
+        private val nativeMarkerGate:(OwnedDownloadGrant,AndroidOriginalInstallFence.Lease,AndroidOriginalSessionStager)->Boolean,
         private val stagedGate:(PreparedInstall)->Boolean,
         private val awaitConfirmGate:suspend ()->Boolean,
         private val reserveGate:(PreparedInstall,OriginalInstallFence.CommitReservation,OriginalInstallTrust.Checked)->InstallPermit?,
         private val callbackFactory:(InstallPermit,String,Int)->OriginalInstallerCallbackGate?,
+        private val nativeCallbackFactory:(OwnedDownloadGrant,InstallPermit,AndroidOriginalSessionStager,Job,String,Int)->OriginalInstallerCallbackGate?,
+        private val nativeCommitClaim:(OwnedDownloadGrant,InstallPermit,AndroidOriginalInstallerCallback.Registration,
+            AndroidOriginalInstallerCallback.PreparedSender)->OriginalInstallerCallbackGate.NativeClaim?,
         private val reconcileNoCallGate:(InstallPermit,OriginalInstallFence.ClearedBeforeCommit)->Boolean
-    ) : OriginalBoundedTransport.DownloadOwner {
+    ) : DownloadGrant {
         override fun current(selection: OriginalInstallSession.Selection): Boolean = currentGate(selection)
         override fun authorize(selection: OriginalInstallSession.Selection,
                                purpose: OriginalBoundedTransport.Purpose): Boolean = requestGate(selection,purpose)
-
-        /** Trusted native D3 + D4 receipt only. No installer permit or path. */
-        fun accept(source: OriginalPrivateFileStage.Receipt, checked: OriginalInstallTrust.Checked): Boolean =
+        override fun accept(source:OriginalPrivateFileStage.Receipt,checked:OriginalInstallTrust.Checked):Boolean=
             receiptGate(source,checked)
-
-        suspend fun awaitPrepare():Boolean=awaitPrepareGate()
-        internal fun bindNativeMarker(lease:AndroidOriginalInstallFence.Lease):Boolean=nativeMarkerGate(lease)
-        fun publishStaged(expected:PreparedInstall):Boolean=stagedGate(expected)
-        suspend fun awaitConfirm():Boolean=awaitConfirmGate()
-        /**
-         * Trusted worker: durable marker already records exact source retirement
-         * and commit-risk reservation; fresh same staged bytes/installed C1
-         * observation supplied after that readback. No actual commit here.
-         */
-        fun reserveInstall(expected:PreparedInstall,reservation:OriginalInstallFence.CommitReservation,
+        override suspend fun awaitPrepare():Boolean=awaitPrepareGate()
+        fun bindNative(lease:AndroidOriginalInstallFence.Lease,issuer:AndroidOriginalSessionStager):Boolean=
+            nativeMarkerGate(this,lease,issuer)
+        override fun publishStaged(expected:PreparedInstall):Boolean=stagedGate(expected)
+        override suspend fun awaitConfirm():Boolean=awaitConfirmGate()
+        override fun reserveInstall(expected:PreparedInstall,reservation:OriginalInstallFence.CommitReservation,
             fresh:OriginalInstallTrust.Checked):InstallPermit?=reserveGate(expected,reservation,fresh)
-        fun callbackGate(expected:InstallPermit,nonce:String,sdk:Int):OriginalInstallerCallbackGate?=
+        override fun callbackGate(expected:InstallPermit,nonce:String,sdk:Int):OriginalInstallerCallbackGate?=
             callbackFactory(expected,nonce,sdk)
-        fun reconcileBeforeCommit(expected:InstallPermit,cleared:OriginalInstallFence.ClearedBeforeCommit):Boolean=
+        fun nativeCallback(expected:InstallPermit,issuer:AndroidOriginalSessionStager,job:Job,nonce:String,sdk:Int):OriginalInstallerCallbackGate?=
+            nativeCallbackFactory(this,expected,issuer,job,nonce,sdk)
+        fun claimNative(expected:InstallPermit,registration:AndroidOriginalInstallerCallback.Registration,
+            prepared:AndroidOriginalInstallerCallback.PreparedSender):OriginalInstallerCallbackGate.NativeClaim?=
+            nativeCommitClaim(this,expected,registration,prepared)
+        override fun reconcileBeforeCommit(expected:InstallPermit,cleared:OriginalInstallFence.ClearedBeforeCommit):Boolean=
             reconcileNoCallGate(expected,cleared)
     }
 
-    private fun downloadGrant(a: DownloadActive, task: CoroutineContext) = DownloadGrant(a.choice.selection,a.markerAuthority,
+    companion object {
+        private fun concrete(grant:DownloadGrant):OwnedDownloadGrant?=grant as? OwnedDownloadGrant
+        /** Native preflight only; real actor/genuine native binding still
+         * checked under owner lock at every privileged issuer entry. */
+        internal fun hasConcreteIssuer(grant:DownloadGrant):Boolean=concrete(grant)!=null
+        internal fun bindNativeStager(grant:DownloadGrant,lease:AndroidOriginalInstallFence.Lease,
+            issuer:AndroidOriginalSessionStager):Boolean=concrete(grant)?.bindNative(lease,issuer)==true
+        internal fun registerNativeCallback(grant:DownloadGrant,expected:InstallPermit,issuer:AndroidOriginalSessionStager,
+            job:Job,nonce:String,sdk:Int):OriginalInstallerCallbackGate?=
+            concrete(grant)?.nativeCallback(expected,issuer,job,nonce,sdk)
+        internal fun claimNativeCommit(grant:DownloadGrant,expected:InstallPermit,
+            registration:AndroidOriginalInstallerCallback.Registration,
+            prepared:AndroidOriginalInstallerCallback.PreparedSender):OriginalInstallerCallbackGate.NativeClaim?=
+            concrete(grant)?.claimNative(expected,registration,prepared)
+    }
+
+    private fun downloadGrant(a: DownloadActive, task: CoroutineContext):DownloadGrant {
+        val issued=OwnedDownloadGrant(a.choice.selection,a.markerAuthority,
         currentGate = { selection -> synchronized(lock) {
             selection === a.choice.selection && downloadCurrentLocked(a, task) != null
         } },
@@ -654,12 +691,15 @@ internal class OriginalUpdateOwner(
                     state is State.PreparingInstall
             }
         },
-        nativeMarkerGate = { lease -> synchronized(lock) {
-            if(!requiresNativeMarker||a.markerLease!=null||state !is State.PreparingInstall||
-                downloadCurrentLocked(a,task)==null||state !is State.PreparingInstall||
-                lease.currentRecord(a.markerAuthority)?.phase!=OriginalInstallFence.Phase.CREATING)
+        nativeMarkerGate = { realGrant,lease,issuer -> synchronized(lock) {
+            if(!requiresNativeMarker||a.issuedGrant!==realGrant||a.markerLease!=null||a.nativeStager!=null||
+                state !is State.PreparingInstall||downloadCurrentLocked(a,task)==null||state !is State.PreparingInstall||
+                a.issuedGrant!==realGrant||a.markerLease!=null||a.nativeStager!=null||
+                lease.currentRecord(a.markerAuthority)?.phase!=OriginalInstallFence.Phase.CREATING||
+                !lease.bindStager(a.markerAuthority,issuer))
                 return@synchronized false
             a.markerLease=lease
+            a.nativeStager=issuer
             true
         } },
         stagedGate = { expected -> synchronized(lock) {
@@ -710,11 +750,43 @@ internal class OriginalUpdateOwner(
             }
         } },
         callbackFactory = { expected,nonce,sdk -> synchronized(lock) {
-            if(state !is State.CommitReserved||a.permit!==expected||a.callbackMade||
+            if(requiresNativeMarker||state !is State.CommitReserved||a.permit!==expected||a.callbackMade||
                 nonce.length!=64||!nonce.matches(Regex("[0-9a-f]{64}"))||sdk !in 24..34||downloadCurrentLocked(a,task)==null||
                 state !is State.CommitReserved||a.permit!==expected||a.callbackMade)return@synchronized null
             val id=expected.reservation.record.session?.id?:return@synchronized null
             OriginalInstallerCallbackGate(id,nonce,sdk).also{a.callbackMade=true;a.callbackGate=it}
+        } },
+        nativeCallbackFactory = { realGrant,expected,issuer,job,nonce,sdk -> synchronized(lock) {
+            // Only private real owner grant with independently bound native
+            // stager/marker and exact physical coroutine may mint the gate.
+            if(!requiresNativeMarker||a.issuedGrant!==realGrant||a.nativeStager!==issuer||a.markerLease==null||
+                state !is State.CommitReserved||!unresolvedInstall||unresolvedPermit!==expected||a.permit!==expected||a.callbackMade||
+                physical!==job||a.job!==job||task[Job]!==job||!job.isActive||
+                nonce.length!=64||!nonce.matches(Regex("[0-9a-f]{64}"))||sdk !in 24..34||
+                downloadCurrentLocked(a,task)==null||state !is State.CommitReserved||a.permit!==expected||a.callbackMade||
+                a.issuedGrant!==realGrant||a.nativeStager!==issuer||physical!==job||!job.isActive)
+                return@synchronized null
+            val id=expected.reservation.record.session?.id?:return@synchronized null
+            OriginalInstallerCallbackGate(id,nonce,sdk).also{a.callbackMade=true;a.callbackGate=it}
+        } },
+        nativeCommitClaim = { realGrant,expected,registration,prepared -> synchronized(lock) {
+            // Sender retrieval already happened under the registry's own lock.
+            // Recheck exact current actor and actual Job after that boundary.
+            val job=a.job?:return@synchronized null
+            if(!requiresNativeMarker||a.issuedGrant!==realGrant||a.nativeStager!==registration.issuer||
+                registration.grant!==realGrant||a.markerLease==null||state !is State.CommitReserved||
+                !unresolvedInstall||unresolvedPermit!==expected||a.permit!==expected||
+                registration.permit!==expected||a.callbackGate!==registration.gate||
+                prepared.registration!==registration||registration.job!==job||physical!==job||task[Job]!==job||!job.isActive||
+                downloadCurrentLocked(a,task)==null)return@synchronized null
+            if(!requiresNativeMarker||a.issuedGrant!==realGrant||a.nativeStager!==registration.issuer||
+                registration.grant!==realGrant||state !is State.CommitReserved||a.permit!==expected||
+                !unresolvedInstall||unresolvedPermit!==expected||a.callbackGate!==registration.gate||
+                physical!==job||task[Job]!==job||!job.isActive||!liveScopeLocked()||
+                download!==a||selected!==a.choice||blocked||transition!=null)return@synchronized null
+            // Owner -> registry only, no Binder call. Gate reads actual Job
+            // again immediately at begin; a later race may win.
+            AndroidOriginalInstallerCallback.claimPreparedForOwner(registration,prepared,expected,job)
         } },
         reconcileNoCallGate = { expected,cleared -> synchronized(lock) {
             // The exact physical old actor may finish known no-call cleanup
@@ -742,6 +814,12 @@ internal class OriginalUpdateOwner(
             true
         } }
     )
+        synchronized(lock){
+            if(download===a&&a.issuedGrant==null&&physical===a.job&&task[Job]===a.job&&task.isActive)
+                a.issuedGrant=issued
+        }
+        return issued
+    }
 
     private suspend fun executeDownload(a: DownloadActive, workerWork: DownloadWork) {
         val task = currentCoroutineContext()

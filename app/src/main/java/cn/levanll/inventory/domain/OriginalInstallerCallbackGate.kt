@@ -1,5 +1,7 @@
 package cn.levanll.inventory.domain
 
+import kotlinx.coroutines.Job
+
 /**
  * Inactive process-only installer callback state. A typed callback is supplied
  * only by the eventual trusted Android adapter after exact nonce/session and
@@ -33,12 +35,33 @@ internal class OriginalInstallerCallbackGate(private val sessionId:Int,private v
     private var terminalStatus:Int?=null
     private var commitStarted=false
     private var retiredBeforeCall=false
+    private var nativeClaim:NativeClaim?=null
     private var observedPending=false
     private var launched=false
     private var poisoned=false
 
     @Synchronized fun state():State=state
-    @Synchronized fun beginCommit():Boolean {
+    @Synchronized fun beginCommit():Boolean=beginOwned()
+    /** Actual registry claim only, after exact owner check and sender
+     * retrieval. Read actual Job at this synchronized linearization. */
+    internal class NativeClaim internal constructor()
+    @Synchronized internal fun beginCommitForActiveJob(job:Job):NativeClaim? {
+        if(!job.isActive)return null
+        val claim=NativeClaim()
+        if(!job.isActive||!beginOwned())return null
+        nativeClaim=claim
+        return claim
+    }
+    /** Exact independently issued token once, never a matching-field assertion. */
+    @Synchronized internal fun consumeNativeClaim(expected:NativeClaim):Boolean {
+        if(nativeClaim!==expected||poisoned)return false
+        // No actual Binder call has happened yet; an unexpected matching
+        // status before sender release cannot authorize a real call.
+        if(terminal!=null||observedPending){poison();return false}
+        nativeClaim=null
+        return true
+    }
+    private fun beginOwned():Boolean {
         if(state!==State.Reserved||commitStarted||retiredBeforeCall)return false
         commitStarted=true
         state=State.InFlight

@@ -723,6 +723,18 @@ class OriginalUpdateOwnerTest {
                 permits.incrementAndGet()
                 assertNull(grant.reserveInstall(prepared,reservation,checked))
                 assertNull(grant.callbackGate(permit,"not nonce",34))
+                // A delegated counterfeit can supply arbitrary virtual
+                // results but cannot acquire the real issuer's private type.
+                var fakeCalls=0
+                val counterfeit=object:OriginalUpdateOwner.DownloadGrant by grant {
+                    override fun callbackGate(expected:OriginalUpdateOwner.InstallPermit,nonce:String,sdk:Int):OriginalInstallerCallbackGate? {
+                        fakeCalls++
+                        return OriginalInstallerCallbackGate(31,"ab".repeat(32),34)
+                    }
+                }
+                assertTrue(OriginalUpdateOwner.hasConcreteIssuer(grant))
+                assertFalse(OriginalUpdateOwner.hasConcreteIssuer(counterfeit))
+                assertEquals(0,fakeCalls)
                 val callback=grant.callbackGate(permit,"ab".repeat(32),34)?:error("no callback")
                 assertNull(grant.callbackGate(permit,"ab".repeat(32),34))
                 reserved.complete(callback)
@@ -741,6 +753,17 @@ class OriginalUpdateOwnerTest {
                 assertFalse(owner.cancelDownload(choice))
                 assertFalse(owner.start(manual,installed))
                 assertEquals(OriginalInstallerCallbackGate.State.Reserved,callback.state())
+                // Pure gate observations only; no native Session/PI call.
+                assertTrue(callback.beginCommit())
+                val pending=OriginalInstallerCallbackGate.PrivilegedAction(
+                    "android.content.pm.action.CONFIRM_INSTALL","com.android.packageinstaller",
+                    "com.android.packageinstaller.InstallStart",1000,31,true,true)
+                assertTrue(callback.pending(31,"ab".repeat(32),pending))
+                assertEquals(OriginalInstallerCallbackGate.State.InFlight,callback.state())
+                assertTrue(callback.commitReturned(true,true))
+                assertTrue(callback.state() is OriginalInstallerCallbackGate.State.Pending)
+                assertFalse(owner.cancelDownload(choice))
+                assertFalse(owner.start(manual,installed))
                 assertEquals(OriginalUpdateOwner.ConsentResult.UNVERIFIED,owner.changeConsent(true))
                 assertEquals(true,store.snapshot()[p.ENABLED])
                 if(naturalReturn){

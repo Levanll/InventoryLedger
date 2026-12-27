@@ -15,8 +15,8 @@ import java.util.concurrent.CancellationException
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Inactive native pre-commit staging only. No commit, PendingIntent,
- * installer launch, permission request, arbitrary path or synthetic signer.
+ * Dormant native exact staging and sole guarded commit. No production UI
+ * caller, installer launch, permission request, arbitrary path or synthetic signer.
  * The same owning worker serializes operations; owner cancellation changes
  * current() rather than calling session methods concurrently.
  */
@@ -36,6 +36,10 @@ internal class AndroidOriginalSessionStager(
     val cleanupUnconfirmed: Boolean get() = uncertain.get() || inspector.cleanupUnconfirmed || marker.cleanupUnconfirmed(worker)
     private val installer: PackageInstaller = app.packageManager.packageInstaller
     private var attempted = false
+    private val commitAttempted=AtomicBoolean()
+    val commitWasAttempted:Boolean get()=commitAttempted.get()
+    private val markerCloseAttempted=AtomicBoolean()
+    val markerCloseWasAttempted:Boolean get()=markerCloseAttempted.get()
     private var creationAttempted = false
     private var openSessionAttempted = false
     private var ownedId: Int? = null
@@ -248,8 +252,14 @@ internal class AndroidOriginalSessionStager(
     private fun verifyStaged(expected:StagedReceipt,retired:OriginalInstallFence.SourceRetired?):
         OriginalInstallTrust.Checked? {
         if(!gate.compareAndSet(false,true))return null
+        try{return verifyStagedOwned(expected,retired)}
+        finally{gate.set(false)}
+    }
+
+    private fun verifyStagedOwned(expected:StagedReceipt,retired:OriginalInstallFence.SourceRetired?):
+        OriginalInstallTrust.Checked? {
         try {
-            if(ready!==expected||expected.created!==createdMarker)return null
+            if(commitAttempted.get()||ready!==expected||expected.created!==createdMarker)return null
             requireCurrent()
             val id=ownedId?:return null
             val session=ownedSession?:return null
@@ -282,6 +292,95 @@ internal class AndroidOriginalSessionStager(
             return fresh
         }catch(t:CancellationException){throw t}
         catch(_:Exception){return null}
+    }
+
+    private fun exactPermit(expected:OriginalUpdateOwner.InstallPermit):Boolean {
+        val staged=ready?:return false
+        val reservation=expected.reservation
+        val receipt=expected.permit.receipt
+        return !commitAttempted.get()&&expected.prepared.staged===staged&&
+            expected.prepared.marker===createdMarker&&staged.created===createdMarker&&
+            reservation.retired.created===createdMarker&&reservation.retired.source===source&&
+            receipt.selection===source.selection&&receipt.fileToken===source.fileToken&&receipt.checked==checked&&
+            marker.isBoundStager(worker,this)&&marker.ownsReservation(worker,reservation)&&
+            marker.currentRecord(worker)===reservation.record&&
+            inspector.exactRetirement(reservation.retired.retirement)
+    }
+    /** Exact native issuer registration admission, before any PendingIntent. */
+    internal fun canRegisterCommit(expected:OriginalUpdateOwner.InstallPermit):Boolean {
+        if(!gate.compareAndSet(false,true))return false
+        try{requireCurrent();return exactPermit(expected)}
+        catch(t:CancellationException){throw t}
+        catch(_:Exception){return false}
+        finally{gate.set(false)}
+    }
+
+    enum class CommitResult { NOT_ADMITTED, ATTEMPTED_WAIT, ATTEMPTED_HELD }
+
+    /**
+     * Dormant sole actual call. No caller-supplied IntentSender. Fresh exact
+     * native Session/installed identity/permission/readback after durable
+     * reservation and C1 permit, then owner current immediately before the
+     * exact registry's one sender claim. After claim the race may win; no
+     * cancellation promise. Once attempted, never abandon or clear marker.
+     */
+    internal fun commit(expected:OriginalUpdateOwner.InstallPermit,
+        registration:AndroidOriginalInstallerCallback.Registration,
+        grant:OriginalUpdateOwner.DownloadGrant):CommitResult {
+        if(!gate.compareAndSet(false,true))return CommitResult.NOT_ADMITTED
+        try{
+            if(registration.permit!==expected||registration.issuer!==this||registration.grant!==grant||!exactPermit(expected))
+                return CommitResult.NOT_ADMITTED
+            val staged=ready?:return CommitResult.NOT_ADMITTED
+            val session=ownedSession?:return CommitResult.NOT_ADMITTED
+            if(verifyStagedOwned(staged,expected.reservation.retired)!=checked||!exactPermit(expected))
+                return CommitResult.NOT_ADMITTED
+            requireCurrent()
+            val prepared=AndroidOriginalInstallerCallback.prepareNativeSender(registration,expected,this)
+                ?:return CommitResult.NOT_ADMITTED
+            // Actual sender retrieval is complete. The same original owner
+            // rechecks current persisted consent and actual physical Job,
+            // then the exact registry begins the gate under that owner lock.
+            val claim=OriginalUpdateOwner.claimNativeCommit(grant,expected,registration,prepared)
+                ?:return CommitResult.NOT_ADMITTED
+            // The arbitrary grant callback never supplies the sender. Only
+            // the independently bound registry's exact issued token can
+            // release its private actual PI sender once.
+            val sender=AndroidOriginalInstallerCallback.consumeClaimedForNative(registration,expected,this,grant,claim)
+                ?:return CommitResult.NOT_ADMITTED
+            // Only local assignments between exact claim and attempted call;
+            // the already-admitted owner may race later revoke. Never retry.
+            commitAttempted.set(true)
+            ready=null
+            ownedSession=null
+            var accepted=false
+            var drained=false
+            var terminal:Throwable?=null
+            try{session.commit(sender);accepted=true}
+            catch(t:Throwable){terminal=t;uncertain.set(true)}
+            finally{
+                // Exact known handle detached and closed once even on throw.
+                // No abandon, deletion or replacement Session.
+                try{session.close();drained=true}catch(t:Throwable){
+                    terminal=terminal?.let{merge(it,t)}?:t;uncertain.set(true)
+                }
+            }
+            // Retain durable COMMIT_RESERVED bytes, close only known marker
+            // descriptors. A failed close must not publish pending authority.
+            var markerClosed=false
+            markerCloseAttempted.set(true)
+            try{markerClosed=marker.close(worker);if(!markerClosed)uncertain.set(true)}
+            catch(t:Throwable){terminal=terminal?.let{merge(it,t)}?:t;uncertain.set(true)}
+            val callbackAdmitted=try{
+                AndroidOriginalInstallerCallback.nativeCommitReturned(registration,this,accepted,drained&&markerClosed)
+            }catch(t:Throwable){
+                terminal=terminal?.let{merge(it,t)}?:t;uncertain.set(true);false
+            }
+            terminal?.let{if(it is Error||it is CancellationException||it !is Exception)throw it}
+            return if(accepted&&drained&&markerClosed&&callbackAdmitted&&!uncertain.get())
+                CommitResult.ATTEMPTED_WAIT else CommitResult.ATTEMPTED_HELD
+        }catch(t:CancellationException){throw t}
+        catch(e:Exception){if(commitAttempted.get()){uncertain.set(true);return CommitResult.ATTEMPTED_HELD};return CommitResult.NOT_ADMITTED}
         finally{gate.set(false)}
     }
 
@@ -289,7 +388,7 @@ internal class AndroidOriginalSessionStager(
     fun discard(expected: StagedReceipt): Result {
         if (!gate.compareAndSet(false, true)) return Result.NotAdmitted
         try {
-            if (ready !== expected) return Result.NotAdmitted
+            if (commitAttempted.get()||ready !== expected) return Result.NotAdmitted
             return Result.Discarded(reject(IOException("Update staging cancelled")).cleanupVerified)
         } finally { gate.set(false) }
     }
@@ -300,14 +399,14 @@ internal class AndroidOriginalSessionStager(
         try {
             val proof=terminalCleanup
             terminalCleanup=null
-            return if(uncertain.get())null else proof?.also{issuedCleanup=it}
+            return if(commitAttempted.get()||uncertain.get())null else proof?.also{issuedCleanup=it}
         }finally{gate.set(false)}
     }
 
     internal fun consumeCleanup(expected:CleanupWitness,retirement:OriginalPrivateFileStage.RetirementWitness):Boolean {
         if(!gate.compareAndSet(false,true))return false
         try {
-            if(issuedCleanup!==expected||uncertain.get()||expected.source!==retirement.source||
+            if(commitAttempted.get()||issuedCleanup!==expected||uncertain.get()||expected.source!==retirement.source||
                 !inspector.exactRetirement(retirement))return false
             issuedCleanup=null
             return true
@@ -333,6 +432,7 @@ internal class AndroidOriginalSessionStager(
     }
 
     private fun reject(failure: Throwable): Result.Rejected {
+        if(commitAttempted.get()){uncertain.set(true);throw IllegalStateException("Attempted update cannot be abandoned")}
         ready = null
         val id = ownedId
         val session = ownedSession
@@ -371,8 +471,8 @@ internal class AndroidOriginalSessionStager(
         }
         if (!cleaned) uncertain.set(true)
         if(cleaned&&!uncertain.get()){
-            // Exact known no-call cleanup only. This stager has no commit
-            // entry. Unknown durable marker/retirement still prevents clear.
+            // Exact known no-call cleanup only. Attempted call paths never enter
+            // reject. Unknown durable marker/retirement still prevents clear.
             val native=ownedWitness
             val created=createdMarker
             if(!creationAttempted&&id==null&&native==null&&created==null)

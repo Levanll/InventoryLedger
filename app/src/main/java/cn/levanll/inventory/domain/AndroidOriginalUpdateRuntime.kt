@@ -137,10 +137,9 @@ internal object AndroidOriginalUpdateRuntime {
         }
 
         /**
-         * Inactive actual D1/D3/D4/D5 precommit delivery, same exact process
-         * owner. Verified private bytes, durable marker and native Session
-         * stay inside this worker through exact cleanup. No production UI
-         * caller, permission request, or OS commit; eligibility is inert.
+         * Dormant actual D1/D3/D4/D5 delivery and guarded native commit, same
+         * exact process owner. No production UI caller, permission request,
+         * automatically launched installer or installed-success assertion.
          */
         suspend fun download(expected: OriginalUpdateOwner.CandidateReceipt): Boolean =
             owner.beginDownload(expected) { grant ->
@@ -152,6 +151,7 @@ internal object AndroidOriginalUpdateRuntime {
                 var stager:AndroidOriginalSessionStager?=null
                 var staged:AndroidOriginalSessionStager.StagedReceipt?=null
                 var permit:OriginalUpdateOwner.InstallPermit?=null
+                var callback:AndroidOriginalInstallerCallback.Registration?=null
                 var primary: Throwable? = null
                 fun record(t: Throwable) {
                     if (primary == null || rank(t) > rank(primary!!)) primary = t
@@ -185,8 +185,8 @@ internal object AndroidOriginalUpdateRuntime {
                     if (!grant.current(grant.selection) || native.cleanupUnconfirmed) return@beginDownload
                     val checked = native.verify(exact) ?: return@beginDownload
                     if (native.cleanupUnconfirmed || !grant.accept(exact,checked)) return@beginDownload
-                    // Explicit current preparation only. No UI caller or
-                    // commit exists yet; this is the dormant precommit actor.
+                    // Explicit current preparation only. No UI caller;
+                    // this is the dormant guarded native actor.
                     if(!grant.awaitPrepare()||!grant.current(grant.selection))return@beginDownload
                     if(Build.VERSION.SDK_INT>=26&&!app.packageManager.canRequestPackageInstalls())return@beginDownload
                     val worker=grant.markerAuthority
@@ -205,7 +205,7 @@ internal object AndroidOriginalUpdateRuntime {
                         grant.current(grant.selection)
                     }
                     stager=sessionWorker
-                    if(!grant.bindNativeMarker(lease)||!lease.bindStager(worker,sessionWorker)){
+                    if(!OriginalUpdateOwner.bindNativeStager(grant,lease,sessionWorker)){
                         quarantine();return@beginDownload
                     }
                     val ready=(sessionWorker.stage() as? AndroidOriginalSessionStager.Result.Ready)?.receipt
@@ -226,10 +226,29 @@ internal object AndroidOriginalUpdateRuntime {
                         retired.record.copy(phase=OriginalInstallFence.Phase.COMMIT_RESERVED))
                     if(reservation==null){quarantine();return@beginDownload}
                     val fresh=sessionWorker.verifyAfterRetirement(ready,retired)?:return@beginDownload
-                    permit=grant.reserveInstall(prepared,reservation,fresh)
-                    // No Session.commit in this slice. Even a final eligibility
-                    // permit follows exact known-no-call cleanup below. Future
-                    // reviewed native commit will replace this terminal path.
+                    val exactPermit=grant.reserveInstall(prepared,reservation,fresh)?:return@beginDownload
+                    permit=exactPermit
+                    // No UI currently invokes this actor. The only native
+                    // callback address is bound to the exact live grant,
+                    // permit and concrete stager; no arbitrary IntentSender.
+                    val registration=AndroidOriginalInstallerCallback.register(app,grant,exactPermit,sessionWorker)
+                    if(registration==null){
+                        if(AndroidOriginalInstallerCallback.cleanupUnconfirmed())quarantine()
+                        return@beginDownload
+                    }
+                    callback=registration
+                    when(sessionWorker.commit(exactPermit,registration,grant)){
+                        AndroidOriginalSessionStager.CommitResult.NOT_ADMITTED->return@beginDownload
+                        AndroidOriginalSessionStager.CommitResult.ATTEMPTED_HELD->{quarantine();return@beginDownload}
+                        AndroidOriginalSessionStager.CommitResult.ATTEMPTED_WAIT->{
+                            // Keep the exact physical actor through pending
+                            // status; no UI yet consumes it. Revoke may detach
+                            // and cancel this wait, not an attempted OS call.
+                            if(!AndroidOriginalInstallerCallback.awaitTerminal(registration,sessionWorker)||
+                                !AndroidOriginalInstallerCallback.retireReported(registration,sessionWorker))quarantine()
+                            if(AndroidOriginalInstallerCallback.cleanupUnconfirmed())quarantine()
+                        }
+                    }
                 } catch (t: Throwable) {
                     record(t)
                     throw t
@@ -237,14 +256,23 @@ internal object AndroidOriginalUpdateRuntime {
                     val worker=grant.markerAuthority
                     val sessionWorker=stager
                     val ready=staged
+                    val attemptedCommit=sessionWorker?.commitWasAttempted==true
+                    var callbackClean=true
+                    val registration=callback
+                    if(!attemptedCommit&&registration!=null)try{
+                        callbackClean=AndroidOriginalInstallerCallback.discardReserved(registration)
+                        if(!callbackClean)quarantine()
+                    }catch(t:Throwable){callbackClean=false;record(t);quarantine()}
+                    try{if(AndroidOriginalInstallerCallback.cleanupUnconfirmed()){callbackClean=false;quarantine()}}
+                    catch(t:Throwable){callbackClean=false;record(t);quarantine()}
                     var cleanup:AndroidOriginalSessionStager.CleanupWitness?=null
                     if(sessionWorker!=null){
-                        if(ready!=null)try{
+                        if(!attemptedCommit&&ready!=null)try{
                             val discarded=sessionWorker.discard(ready)
                             if(discarded !is AndroidOriginalSessionStager.Result.Discarded||!discarded.cleanupVerified)
                                 quarantine()
                         }catch(t:Throwable){record(t);quarantine()}
-                        try{cleanup=sessionWorker.takeCleanupWitness()}catch(t:Throwable){record(t);quarantine()}
+                        if(!attemptedCommit)try{cleanup=sessionWorker.takeCleanupWitness()}catch(t:Throwable){record(t);quarantine()}
                         try{observePhysicalCleanup(sessionWorker)}catch(t:Throwable){record(t);quarantine()}
                     }
                     val native = inspector
@@ -260,11 +288,20 @@ internal object AndroidOriginalUpdateRuntime {
                         catch (t: Throwable) { record(t); quarantine() }
                     }
                     val lease=markerLease
-                    if(lease!=null){
+                    if(lease!=null&&attemptedCommit){
+                        // COMMIT_RESERVED and source-retired witness must
+                        // survive any reported/unknown OS result, process
+                        // death or consent revoke. Never precommit clear.
+                        if(sessionWorker?.markerCloseWasAttempted!=true)try{
+                            if(!lease.close(worker))quarantine()
+                        }catch(t:Throwable){record(t);quarantine()}
+                        try{if(lease.cleanupUnconfirmed(worker))quarantine()}
+                        catch(t:Throwable){record(t);quarantine()}
+                    }else if(lease!=null){
                         var cleared:OriginalInstallFence.ClearedBeforeCommit?=null
                         val retiredSource=retirement
                         val nativeCleanup=cleanup
-                        if(retiredSource!=null&&nativeCleanup!=null)try{
+                        if(callbackClean&&retiredSource!=null&&nativeCleanup!=null)try{
                             cleared=lease.clearBeforeCommit(worker,nativeCleanup,retiredSource)
                         }catch(t:Throwable){record(t);quarantine()}
                         if(cleared==null){

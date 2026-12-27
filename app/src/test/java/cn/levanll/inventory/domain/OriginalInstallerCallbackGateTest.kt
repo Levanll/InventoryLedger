@@ -2,6 +2,7 @@ package cn.levanll.inventory.domain
 
 import org.junit.Assert.*
 import org.junit.Test
+import kotlinx.coroutines.launch
 
 class OriginalInstallerCallbackGateTest {
     private val nonce="12".repeat(32)
@@ -144,5 +145,53 @@ class OriginalInstallerCallbackGateTest {
             assertFalse(current.commitReturned(true,true))
             assertEquals(OriginalInstallerCallbackGate.State.Hold,current.state())
         }
+    }
+    @Test fun actualCoroutineCancellationDuringBlockedSenderRetrievalPreventsClaimAndCall()=kotlinx.coroutines.runBlocking {
+        val inside=java.util.concurrent.CountDownLatch(1)
+        val release=java.util.concurrent.CountDownLatch(1)
+        val calls=java.util.concurrent.atomic.AtomicInteger()
+        val callback=gate()
+        val worker=launch(kotlinx.coroutines.Dispatchers.Default){
+            val job=kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job]!!
+            // Synthetic blocking sender retrieval, not a real PendingIntent.
+            inside.countDown()
+            assertTrue(release.await(5,java.util.concurrent.TimeUnit.SECONDS))
+            if(callback.beginCommitForActiveJob(job)!=null)calls.incrementAndGet()
+        }
+        try{
+            assertTrue(inside.await(5,java.util.concurrent.TimeUnit.SECONDS))
+            worker.cancel()
+            release.countDown()
+            worker.join()
+            assertEquals(0,calls.get())
+            assertEquals(OriginalInstallerCallbackGate.State.Reserved,callback.state())
+            assertTrue(callback.retireReservedNoCall())
+        }finally{release.countDown();worker.cancel()}
+    }
+    @Test fun fakeGrantReturningConstructedClaimCannotReachModeledCallAndExactOnlyOnce() {
+        val actualJob=kotlinx.coroutines.Job()
+        val callback=gate()
+        try{
+            val issued=callback.beginCommitForActiveJob(actualJob)?:error("exact native claim unavailable")
+            val fakeGrant:()->OriginalInstallerCallbackGate.NativeClaim={OriginalInstallerCallbackGate.NativeClaim()}
+            val calls=java.util.concurrent.atomic.AtomicInteger()
+            if(callback.consumeNativeClaim(fakeGrant()))calls.incrementAndGet()
+            assertEquals(0,calls.get())
+            if(callback.consumeNativeClaim(issued))calls.incrementAndGet()
+            assertEquals(1,calls.get())
+            assertFalse(callback.consumeNativeClaim(issued))
+            assertFalse(callback.retireReservedNoCall())
+        }finally{actualJob.cancel()}
+    }
+    @Test fun unexpectedExactStatusBeforeNativeSenderConsumptionHoldsWithoutCall() {
+        val job=kotlinx.coroutines.Job()
+        val callback=gate()
+        try{
+            val claim=callback.beginCommitForActiveJob(job)!!
+            assertTrue(callback.terminal(id,nonce,0))
+            assertFalse(callback.consumeNativeClaim(claim))
+            assertFalse(callback.commitReturned(false,false))
+            assertEquals(OriginalInstallerCallbackGate.State.Hold,callback.state())
+        }finally{job.cancel()}
     }
 }
