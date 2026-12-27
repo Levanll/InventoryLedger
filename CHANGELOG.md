@@ -2,6 +2,18 @@
 
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 格式，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [Next 1.4.3] - 发布候选 / Release candidate
+
+独立 Next 包名 `cn.levanll.inventory.next`，versionCode 9；正式安装包尚须完成签名和发布验收。原包名稳定渠道及手动兼容升级版不变。
+
+### 改进 / Improved
+
+- **临期清单**：增加全部、已过期、紧急临期（剩余不超过 3 个整天）、临期（剩余 4–7 个整天）的数量和筛选；保留原始快照顺序、记录编号，区分清单本身为空与当前筛选无匹配。刷新或重新打开后恢复全部；只查看已录入日期，不判断商品实际安全状况，不改变库存。已完成隔离 Android 14 / API 34 三种合成场景的中英文验证。
+- **内部恢复基础**：新增受限的完整逻辑快照文档写入基础，尚未提供可供用户调用的备份导出或恢复入口。不能将其视为可用的备份、恢复或跨包迁移功能。
+
+- **Expiry review:** Adds counts and filters for All, Expired, Urgent (3 or fewer whole days left) and Expiring soon (4–7 whole days left). Preserves snapshot order and record identifiers, distinguishes an empty review from an empty filtered result, and resets to All on refresh or reopen. Uses recorded dates only, not an assessment of actual product safety; does not change stock. Three synthetic Android 14 / API 34 scenarios passed in Chinese and English.
+- **Internal recovery foundation:** Adds a bounded logical snapshot document-writing foundation without a user-accessible backup export or restore route. This is not usable backup, restore or cross-package migration.
+
 ## [1.4.0] - 2026-11-13
 
 新增应用内更新：发现新版本后可一键下载安装。

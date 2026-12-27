@@ -2,7 +2,7 @@
 
 **轻量本地库存管理 · 扫码识别 · 保质期追踪 · 三级分类 ｜ Lightweight offline inventory for Android**
 
-> **开发主线：InventoryLedger Next 1.4.1（首个正式发布候选）**。独立新包名 `cn.levanll.inventory.next` 与公开旧版 `cn.levanll.inventory` 并行安装，使用独立的私有数据库和设置；不会覆盖、读取或自动迁移旧版数据。请保留旧版及其数据。Next 安装包以 [独立发布标签 next-v1.4.1](https://github.com/Levanll/InventoryLedger/releases/tag/next-v1.4.1) 上实际存在且已完成验收的正式 APK 为准，发布前该链接可能尚不可用。当前需要手动下载安装，应用内更新渠道仍未配置，不会请求旧版更新；下方旧版 v1.4.0 下载链接不变。当前没有从旧版迁移或恢复数据的功能。
+> **开发主线：InventoryLedger Next 1.4.3（versionCode 9，发布候选）**。新功能通过独立包名 `cn.levanll.inventory.next` 提供，与旧版 `cn.levanll.inventory` 并行安装，使用独立私有数据库和设置；不会覆盖、读取或自动迁移旧版数据。请保留旧版及其数据。已验收的安装包以 [Releases](https://github.com/Levanll/InventoryLedger/releases) 中实际发布的独立 Next 标签为准（本次候选标签为 `next-v1.4.3`；发布前请使用已发布的 [Next v1.4.1](https://github.com/Levanll/InventoryLedger/releases/tag/next-v1.4.1)）。Next 仅支持手动安装正式签名 APK，应用内更新渠道仍未配置，不会请求旧版更新；已安装 Next 的用户请勿卸载或清除数据。原包名用户可另行查看已发布的 [v1.4.2 兼容升级版](https://github.com/Levanll/InventoryLedger/releases/tag/legacy-v1.4.2)，下方旧版 v1.4.0 稳定下载渠道不变。当前没有跨包数据迁移或恢复数据的功能。
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Kotlin](https://img.shields.io/badge/Kotlin-1.9.24-7F52FF?style=flat-square&logo=kotlin)](https://kotlinlang.org/)
