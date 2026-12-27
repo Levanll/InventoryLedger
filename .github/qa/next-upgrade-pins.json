@@ -1,0 +1,25 @@
+{
+  "candidate_branch": "next",
+  "old": {
+    "release_id": 498596238,
+    "asset_id": 947334301,
+    "signed_sha256": "e90bcd033c9cdf249f6504f7f272744c970b4f4cb4915908e5c4117a35ea70eb",
+    "signed_bytes": 2922617,
+    "cert_sha256": "8a15bedb28f4b45fec8151a8a017c2a4ae91fee42b04d15b2d3c4a8226251fbd",
+    "asset_name": "InventoryLedger-Next-1.4.1.apk",
+    "target_commitish": "next",
+    "tag_ref_sha": "e87b98afa56a607accf2bdb2fdc8dad3443a6486",
+    "tag_ref_type": "commit"
+  },
+  "new": {
+    "release_id": 499111579,
+    "asset_id": 949950883,
+    "signed_sha256": "78226b3a56654262773c83d91b8844463dc2e8b0bd58b8bc0e67b4fc7b6dcdac",
+    "signed_bytes": 2922617,
+    "cert_sha256": "8a15bedb28f4b45fec8151a8a017c2a4ae91fee42b04d15b2d3c4a8226251fbd",
+    "asset_name": "InventoryLedger-Next-1.4.3.apk",
+    "target_commitish": "next",
+    "tag_ref_sha": "1fd3378dd6a01cc69f0d4576100a0256dc988e1b",
+    "tag_ref_type": "absent"
+  }
+}
