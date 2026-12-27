@@ -1,6 +1,10 @@
 package cn.levanll.inventory.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -14,8 +18,13 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -74,6 +83,10 @@ internal fun ExpiryReviewDialog(
         else -> return
     }
     val terminal = state as? RestockDialogState.ExpiryTerminal
+    // Each terminal instance is one completed read. Even a refresh with the
+    // same dialog owner starts a new selection; old callbacks retain only old state.
+    val selection = remember(terminal) { mutableStateOf(ExpiryReviewFilter.ALL) }
+    val chosen = selection.value
     Dialog(
         onDismissRequest = { onClose(owner) },
         properties = DialogProperties(usePlatformDefaultWidth = false)
@@ -133,13 +146,44 @@ internal fun ExpiryReviewDialog(
                                 ) else I18n.s("共 ${result.entries.size} 条记录", "${result.entries.size} records"),
                                     if (result.entries.isEmpty()) "empty" else "ready")
                             }
-                            result.entries.forEachIndexed { index, entry ->
+                            val visible = expiryReviewVisibleEntries(result.entries, chosen)
+                            val originalOrdinals = result.entries.mapIndexed { index, entry -> entry.id to index + 1 }.toMap()
+                            item(key = "filter-count") {
+                                ReviewText(I18n.s("显示 ${visible.size} / ${result.entries.size} 条记录",
+                                    "Showing ${visible.size} of ${result.entries.size} records"), "filter.count")
+                            }
+                            if (result.entries.isNotEmpty()) {
+                                item(key = "filter-heading") {
+                                    ReviewText(I18n.s("按状态查看", "Filter by recorded status"), "filter.heading", title = true)
+                                }
+                                ExpiryReviewFilter.entries.forEach { option ->
+                                    item(key = "filter-${option.name}") {
+                                        ExpiryReviewFilterOption(
+                                            option, expiryReviewFilterCount(result.entries, option),
+                                            selected = chosen == option, onClick = { selection.value = option }
+                                        )
+                                    }
+                                }
+                                if (visible.isEmpty()) {
+                                    item(key = "filter-empty") {
+                                        ReviewText(I18n.s("本次清单中没有该状态的记录。",
+                                            "No records with this status in this review."), "filter.empty")
+                                    }
+                                }
+                            } else {
+                                item(key = "filter-empty-counts") {
+                                    ReviewText(I18n.s("已过期 0 · 紧急临期 0 · 临期 0",
+                                        "Expired 0 · Urgent 0 · Expiring soon 0"), "filter.zeroCounts")
+                                }
+                            }
+                            visible.forEach { entry ->
                                 val id = entry.id
                                 val name = expiryReviewTextPreview(entry.name)
                                 val spec = expiryReviewTextPreview(entry.spec)
                                 val unit = expiryReviewTextPreview(UnitNames.of(entry.unit))
                                 item(key = "$id-id") {
-                                    ReviewText(I18n.s("第 ${index + 1} 条 · 编号 $id", "Record ${index + 1} · ID $id"),
+                                    val ordinal = originalOrdinals.getValue(id)
+                                    ReviewText(I18n.s("第 $ordinal 条 · 编号 $id", "Record $ordinal · ID $id"),
                                         "item.$id", title = true)
                                 }
                                 item(key = "$id-name-label") { PreviewLabel(I18n.s("名称", "Name"), name, "name.$id") }
@@ -228,6 +272,31 @@ internal fun ExpiryReviewDialog(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun ExpiryReviewFilterOption(
+    option: ExpiryReviewFilter, count: Int, selected: Boolean, onClick: () -> Unit
+) {
+    val label = when (option) {
+        ExpiryReviewFilter.ALL -> I18n.s("全部 · $count", "All · $count")
+        ExpiryReviewFilter.EXPIRED -> I18n.s("已过期 · $count", "Expired · $count")
+        ExpiryReviewFilter.URGENT -> I18n.s("紧急临期（≤3 整天）· $count", "Urgent (≤3 whole days) · $count")
+        ExpiryReviewFilter.SOON -> I18n.s("临期（4–7 整天）· $count", "Expiring soon (4–7 whole days) · $count")
+    }
+    Box(
+        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .background(if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant)
+            .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
+            .testTag("expiry.review.filter." + option.name.lowercase(java.util.Locale.ROOT))
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        // Keep actual measured layout available without retaining text layout or state.
+        Text(label, textAlign = TextAlign.Center, onTextLayout = {},
+            color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
