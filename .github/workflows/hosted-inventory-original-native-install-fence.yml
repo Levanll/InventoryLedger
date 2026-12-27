@@ -1,0 +1,194 @@
+name: Inventory original native install fence API34 debug QA (isolated)
+
+on:
+  push:
+    branches: [qa/inventory-original-native-install-fence-20261227-r1]
+
+permissions: {}
+
+jobs:
+  native-install-fence:
+    if: github.repository == 'Levanll/InventoryLedger' && github.ref == 'refs/heads/qa/inventory-original-native-install-fence-20261227-r1' && github.run_attempt == '1'
+    permissions:
+      contents: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 42
+    steps:
+      - name: Admit first hosted attempt before any action
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$RUNNER_OS" = Linux
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify exact product and QA paths
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-list --parents -n1 HEAD)" = "$GITHUB_SHA f0f9f08627bf6bd66eeee33dcd3b874904e3d4b0"
+          test "$(git rev-parse 'HEAD^1^{tree}')" = 8b607607627fed5e514614aa8900c7df59471746
+          test "$(git diff --name-status HEAD^1 HEAD)" = "$(printf 'A\t.github/qa/original-native-install-fence-gate.py\nA\t.github/qa/original-native-install-fence-hosted.sh\nA\t.github/workflows/hosted-inventory-original-native-install-fence.yml\nA\tapp/src/androidTest/java/cn/levanll/inventory/domain/AndroidOriginalInstallFenceDeviceTest.kt')"
+          test "$(git rev-parse HEAD:app/src/main/java/cn/levanll/inventory/domain/AndroidOriginalUpdateRuntime.kt)" = 785fb35e9d14632eb46b21be85e07d4fe593999b
+          test "$(git rev-parse HEAD:app/src/main/java/cn/levanll/inventory/domain/OriginalUpdateOwner.kt)" = 5a591d4ce9c9968500e0a0bac4cbfd8661ea470e
+          test "$(git rev-parse HEAD:app/src/androidTest/java/cn/levanll/inventory/domain/AndroidOriginalInstallFenceDeviceTest.kt)" = 9cd4fed437e3b899f1a6bd745dbf4a9dff16b0fd
+          test "$(git rev-parse HEAD:.github/qa/original-native-install-fence-gate.py)" = 094e8659da74c1dd40c986c25795d4c7989693dc
+          test "$(git rev-parse HEAD:.github/qa/original-native-install-fence-hosted.sh)" = 5177f34c2bba7c03e95f741abb7166092de59a2d
+          test "$(git rev-parse HEAD:app/src/main/java/cn/levanll/inventory/domain/AndroidOriginalInstallFence.kt)" = 82acc335578047765090798442dd8171f8b96d25
+          test "$(git rev-parse HEAD:app/src/main/java/cn/levanll/inventory/domain/OriginalInstallFence.kt)" = 5cabc7e3f57e89e1e4dfeec0ea4bb6870e6a8066
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test ! -e keystore/keystore.properties
+          test ! -L keystore/keystore.properties
+          echo QA_INSTALL_FENCE_EXACT_SOURCE=PASS
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a
+        with:
+          gradle-version: '8.9'
+          cache-disabled: true
+      - name: Install official Android compile tooling
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk="${ANDROID_SDK_ROOT:-${ANDROID_HOME:?Android SDK unavailable}}"
+          manager=""
+          for d in "$sdk/cmdline-tools/latest/bin" "$sdk/cmdline-tools/12.0/bin" "$sdk/tools/bin"; do
+            if test -x "$d/sdkmanager" && test -x "$d/avdmanager"; then manager="$d"; break; fi
+          done
+          test -n "$manager"
+          echo "$manager" >> "$GITHUB_PATH"
+          timeout 8m "$manager/sdkmanager" --sdk_root="$sdk" --install 'platforms;android-34' 'build-tools;34.0.0' </dev/null
+      - name: Compile exact debug app and native install fence fixture; verify APK identity
+        shell: bash
+        env:
+          QA_INSTALL_FENCE_API: "34"
+        run: |
+          set -euo pipefail
+          test "$QA_INSTALL_FENCE_API" = 34
+          timeout 17m gradle --no-daemon --stacktrace :app:assembleDebug :app:assembleDebugAndroidTest
+          app=app/build/outputs/apk/debug/app-debug.apk
+          testapk=app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+          test -s "$app"
+          test -s "$testapk"
+          sdk="${ANDROID_SDK_ROOT:-${ANDROID_HOME:?}}"
+          tools="$sdk/build-tools/34.0.0"
+          analyzer="$sdk/cmdline-tools/latest/bin/apkanalyzer"
+          test -x "$analyzer"
+          umask 077
+          runner_temp="$(realpath -e -- "$RUNNER_TEMP")"
+          reports="$(mktemp -d "$runner_temp/native-install-fence-metadata.XXXXXXXX")"
+          reports="$(realpath -e -- "$reports")"
+          reports_id="$(stat -c '%d:%i' -- "$reports")"
+          readonly runner_temp reports reports_id
+          preserve=false
+          own_reports() {
+            [[ -d "$reports" && ! -L "$reports" &&
+               "$(realpath -e -- "$reports")" == "$reports" &&
+               "$(dirname -- "$reports")" == "$runner_temp" &&
+               "$(basename -- "$reports")" == native-install-fence-metadata.* &&
+               "$(stat -c '%d:%i' -- "$reports")" == "$reports_id" ]]
+          }
+          cleanup_reports() {
+            status=$?
+            trap - EXIT
+            if test "$status" = 0 && test "$preserve" = true; then exit 0; fi
+            if own_reports && links="$(find "$reports" -xdev -type l -print -quit)" &&
+               test -z "$links" && own_reports; then
+              timeout 30s rm -rf --one-file-system -- "$reports" || status=2
+              test ! -e "$reports" && test ! -L "$reports" || status=2
+            else status=2; fi
+            if test "$status" = 0; then echo QA_INSTALL_FENCE_HOST_METADATA_CLEANUP=PASS; else echo QA_INSTALL_FENCE_HOST_METADATA_CLEANUP=HOLD; fi
+            exit "$status"
+          }
+          trap cleanup_reports EXIT
+          signer() {
+            local report digest
+            report="$(timeout 60s "$tools/apksigner" verify --verbose --print-certs "$1")" || return 1
+            test "$(grep -Fxc 'Number of signers: 1' <<< "$report")" = 1 || return 1
+            test "$(grep -Fxc 'Verifies' <<< "$report")" = 1 || return 1
+            digest="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' <<< "$report")" || return 1
+            [[ "$digest" =~ ^[0-9a-f]{64}$ ]] || return 1
+            printf '%s' "$digest" || return 1
+          }
+          app_cert="$(signer "$app")"
+          test_cert="$(signer "$testapk")"
+          test "$app_cert" = "$test_cert"
+          test "$app_cert" != 8a15bedb28f4b45fec8151a8a017c2a4ae91fee42b04d15b2d3c4a8226251fbd
+          printf 'QA_INSTALL_FENCE_DEBUG_SIGNER=%s;%s\n' "$QA_INSTALL_FENCE_API" "$app_cert"
+          test ! -L "$app"
+          test ! -L "$testapk"
+          app_sha="$(sha256sum -- "$app")"; app_sha="${app_sha%% *}"
+          test_sha="$(sha256sum -- "$testapk")"; test_sha="${test_sha%% *}"
+          app_bytes="$(stat -c%s -- "$app")"; test_bytes="$(stat -c%s -- "$testapk")"
+          [[ "$app_sha" =~ ^[0-9a-f]{64}$ && "$test_sha" =~ ^[0-9a-f]{64}$ &&
+             "$app_bytes" =~ ^[1-9][0-9]{0,8}$ && "$test_bytes" =~ ^[1-9][0-9]{0,8}$ ]]
+          printf 'QA_INSTALL_FENCE_APK_SHA256=%s;%s;%s\n' "$QA_INSTALL_FENCE_API" "$app_sha" "$test_sha"
+          printf 'QA_INSTALL_FENCE_APK_BYTES=%s;%s;%s\n' "$QA_INSTALL_FENCE_API" "$app_bytes" "$test_bytes"
+          "$tools/aapt" dump badging "$app" > "$reports/app.badging"
+          "$tools/aapt" dump badging "$testapk" > "$reports/test.badging"
+          "$analyzer" manifest print "$app" > "$reports/app.xml"
+          "$analyzer" manifest print "$testapk" > "$reports/test.xml"
+          python3 - "$reports" <<'PY'
+          import pathlib,sys,xml.etree.ElementTree as ET
+          r=pathlib.Path(sys.argv[1]);a="{http://schemas.android.com/apk/res/android}"
+          p="cn.levanll.inventory";t=p+".test"
+          def unique(lines,prefix):
+              xs=[x for x in lines if x.startswith(prefix)]
+              assert len(xs)==1
+              return xs[0]
+          al=(r/"app.badging").read_text().splitlines()
+          tl=(r/"test.badging").read_text().splitlines()
+          assert unique(al,"package: ").startswith(f"package: name='{p}' versionCode='10' versionName='1.4.4'")
+          assert unique(tl,"package: ").startswith(f"package: name='{t}' ")
+          assert unique(al,"sdkVersion:")=="sdkVersion:'24'"
+          assert unique(al,"targetSdkVersion:")=="targetSdkVersion:'34'"
+          assert unique(tl,"sdkVersion:")=="sdkVersion:'24'"
+          assert unique(tl,"targetSdkVersion:")=="targetSdkVersion:'34'"
+          am=ET.parse(r/"app.xml").getroot();tm=ET.parse(r/"test.xml").getroot()
+          assert am.get("package")==p and tm.get("package")==t
+          assert am.get(a+"sharedUserId") is None and tm.get(a+"sharedUserId") is None
+          aa=am.findall("application");ta=tm.findall("application")
+          assert len(aa)==len(ta)==1 and aa[0].get(a+"debuggable")==ta[0].get(a+"debuggable")=="true"
+          assert aa[0].get(a+"allowBackup")=="false"
+          providers=aa[0].findall("provider")
+          fp=[x for x in providers if x.get(a+"name")=="androidx.core.content.FileProvider"]
+          assert len(fp)==1 and fp[0].get(a+"authorities")==p+".fileprovider"
+          assert fp[0].get(a+"exported")=="false" and fp[0].get(a+"grantUriPermissions")=="true"
+          inst=tm.findall("instrumentation")
+          assert len(inst)==1 and inst[0].get(a+"name")=="androidx.test.runner.AndroidJUnitRunner" and inst[0].get(a+"targetPackage")==p
+          print("QA_INSTALL_FENCE_APK_PAIR_EXACT=PASS")
+          PY
+          own_reports
+          test -f "$app"
+          test ! -L "$app"
+          test -f "$testapk"
+          test ! -L "$testapk"
+          current="$(sha256sum -- "$app")"; test "${current%% *}" = "$app_sha"
+          current="$(sha256sum -- "$testapk")"; test "${current%% *}" = "$test_sha"
+          test "$(stat -c%s -- "$app")" = "$app_bytes"
+          test "$(stat -c%s -- "$testapk")" = "$test_bytes"
+          printf 'QA_INSTALL_FENCE_APP_SHA256=%s\nQA_INSTALL_FENCE_TEST_SHA256=%s\nQA_INSTALL_FENCE_APP_BYTES=%s\nQA_INSTALL_FENCE_TEST_BYTES=%s\nQA_INSTALL_FENCE_DEBUG_SIGNER_SHA256=%s\n' \
+            "$app_sha" "$test_sha" "$app_bytes" "$test_bytes" "$app_cert" >> "$GITHUB_ENV"
+      - name: Install official isolated API34 image after compile gate
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk="${ANDROID_SDK_ROOT:-${ANDROID_HOME:?Android SDK unavailable}}"
+          manager=""
+          for d in "$sdk/cmdline-tools/latest/bin" "$sdk/cmdline-tools/12.0/bin" "$sdk/tools/bin"; do
+            if test -x "$d/sdkmanager" && test -x "$d/avdmanager"; then manager="$d"; break; fi
+          done
+          test -n "$manager"
+          timeout 8m "$manager/sdkmanager" --sdk_root="$sdk" --install emulator platform-tools 'system-images;android-34;google_apis;x86_64' </dev/null
+      - name: Exact owned API34 synthetic native install fence only
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash .github/qa/original-native-install-fence-hosted.sh 34
