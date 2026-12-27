@@ -1,6 +1,7 @@
 package cn.levanll.inventory.domain
 
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -63,6 +64,14 @@ internal class OriginalUpdateOwner(
         val selection: OriginalInstallSession.Selection
     )
 
+    /** Trusted native worker's exact D5 receipt and durable CREATED witness. */
+    class PreparedInstall internal constructor(internal val staged:AndroidOriginalSessionStager.StagedReceipt,
+        internal val marker:OriginalInstallFence.Created)
+
+    /** Eligibility only; no Session.commit call or system action in this slice. */
+    class InstallPermit internal constructor(internal val permit:OriginalInstallSession.Permit,
+        internal val prepared:PreparedInstall,internal val reservation:OriginalInstallFence.CommitReservation)
+
     sealed interface State {
         data object Idle : State
         data class Checking(val ticket: OriginalUpdateCheckSession.Ticket) : State
@@ -72,6 +81,10 @@ internal class OriginalUpdateOwner(
         data class Verified(val receipt: CandidateReceipt) : State
         data class Downloading(val selection: DownloadSelection) : State
         data class Downloaded(val selection: DownloadSelection) : State
+        data class PreparingInstall(val selection:DownloadSelection):State
+        data class InstallReady(val selection:DownloadSelection):State
+        data class ConfirmingInstall(val selection:DownloadSelection):State
+        data class CommitReserved(val selection:DownloadSelection):State
     }
 
     enum class ConsentResult { SAVED, UNVERIFIED, DETACHED }
@@ -85,6 +98,16 @@ internal class OriginalUpdateOwner(
     private class DownloadActive(val choice: DownloadSelection) {
         var phase = 0
         var accepted = false
+        var source:OriginalPrivateFileStage.Receipt?=null
+        var checked:OriginalInstallTrust.Checked?=null
+        var installReceipt:OriginalInstallSession.Receipt?=null
+        val prepareSignal=CompletableDeferred<Unit>()
+        val confirmSignal=CompletableDeferred<Unit>()
+        var prepared:PreparedInstall?=null
+        var permit:InstallPermit?=null
+        val markerAuthority=OriginalInstallFence.WorkerAuthority()
+        var callbackMade=false
+        var callbackGate:OriginalInstallerCallbackGate?=null
     }
     private var download: DownloadActive? = null
     /** Kept until actual Job completion, even when logical owner is detached. */
@@ -95,6 +118,10 @@ internal class OriginalUpdateOwner(
     private var transition: ConsentCommand? = null
     private var blocked = false
     private var physicalQuarantined = false
+    // A final permit creates unresolved install risk for this process. It
+    // survives logical revoke/drain/ABA; no new root until future verified
+    // reconciliation. The durable marker must guard a fresh process later.
+    private var unresolvedInstall = false
     private var disposed = false
 
     fun state(): State = synchronized(lock) { liveScopeLocked(); state }
@@ -108,7 +135,7 @@ internal class OriginalUpdateOwner(
             synchronized(lock) {
                 ensureCallerLocked(caller, prepared.active, true)
                 liveScopeLocked() && active === prepared.active && physical === prepared.job &&
-                    !blocked && transition == null
+                    !blocked && !unresolvedInstall && transition == null
                 // This final true is the serialized owner launch linearization.
             }
         } catch (e: CancellationException) {
@@ -127,7 +154,7 @@ internal class OriginalUpdateOwner(
 
     private fun prepareLocked(trigger: OriginalUpdateCheckPolicy.Trigger, installed: Installed,
                               caller: CoroutineContext): Prepared? {
-        if (!liveScopeLocked() || blocked || transition != null || active != null ||
+        if (!liveScopeLocked() || blocked || unresolvedInstall || transition != null || active != null ||
             physical?.isCompleted == false) return null
         if (installed.packageName != OriginalUpdateTrust.PACKAGE || installed.versionCode !in 1..2_100_000_000 ||
             !installed.versionName.matches(Regex("""(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})"""))) {
@@ -140,11 +167,11 @@ internal class OriginalUpdateOwner(
         val raw = read()
         ensureCallerLocked(caller)
         if (raw == null) { blocked = true; state = State.Unavailable; return null }
-        if (!liveScopeLocked() || blocked || transition != null || active != null) return null
+        if (!liveScopeLocked() || blocked || unresolvedInstall || transition != null || active != null) return null
         val now = try { clock() } catch (e: CancellationException) { throw e }
             catch (_: RuntimeException) { state = State.Unavailable; return null }
         ensureCallerLocked(caller)
-        if (!liveScopeLocked() || blocked || transition != null || active != null) return null
+        if (!liveScopeLocked() || blocked || unresolvedInstall || transition != null || active != null) return null
         val result = session.begin(raw, now, trigger)
         if (result is OriginalUpdateCheckSession.Start.Refused) {
             state = State.Refused(result.reason)
@@ -162,13 +189,13 @@ internal class OriginalUpdateOwner(
             throw error
         }
         ensureCallerLocked(caller, a, true)
-        if (!liveScopeLocked() || active !== a || blocked || transition != null) return null
+        if (!liveScopeLocked() || active !== a || blocked || unresolvedInstall || transition != null) return null
         val fresh = try { read() } catch (error: Throwable) {
             if (active === a) { blocked = true; invalidateLocked(State.Unavailable) }
             throw error
         }
         ensureCallerLocked(caller, a, true)
-        if (!liveScopeLocked() || active !== a || blocked || transition != null) return null
+        if (!liveScopeLocked() || active !== a || blocked || unresolvedInstall || transition != null) return null
         if (commit != Commit.DURABLE || fresh == null ||
             !session.acknowledge(reservation.ticket, true, fresh)) {
             blocked = true
@@ -176,14 +203,14 @@ internal class OriginalUpdateOwner(
             return null
         }
         ensureCallerLocked(caller, a, true)
-        if (!liveScopeLocked() || active !== a || blocked || transition != null) return null
+        if (!liveScopeLocked() || active !== a || blocked || unresolvedInstall || transition != null) return null
         state = State.Checking(reservation.ticket)
         val job = scope.launch(worker, start = CoroutineStart.LAZY) { execute(a, installed) }
         try { ensureCallerLocked(caller, a, true) } catch (e: CancellationException) {
             job.cancel()
             throw e
         }
-        if (!liveScopeLocked() || active !== a || blocked || transition != null ||
+        if (!liveScopeLocked() || active !== a || blocked || unresolvedInstall || transition != null ||
             physical?.isCompleted == false) {
             job.cancel()
             if (active === a) invalidateLocked(State.Unavailable)
@@ -197,7 +224,7 @@ internal class OriginalUpdateOwner(
                 if (active === a) invalidateLocked(State.Unavailable)
             }
         }
-        if (!liveScopeLocked() || active !== a || physical !== job || blocked || transition != null) {
+        if (!liveScopeLocked() || active !== a || physical !== job || blocked || unresolvedInstall || transition != null) {
             job.cancel()
             if (active === a) invalidateLocked(State.Unavailable)
             return null
@@ -286,7 +313,7 @@ internal class OriginalUpdateOwner(
         val old = synchronized(lock) {
             initiating.ensureActive()
             if (!liveScopeLocked()) return ConsentResult.DETACHED
-            if (physicalQuarantined && enabled) return ConsentResult.UNVERIFIED
+            if ((physicalQuarantined || unresolvedInstall) && enabled) return ConsentResult.UNVERIFIED
             transition = command
             blocked = true
             invalidateLocked(State.Idle)
@@ -312,8 +339,8 @@ internal class OriginalUpdateOwner(
                     // Serialized command linearization. If the caller loses its
                     // return after this point, the owner command still completed.
                     transition = null
-                    blocked = physicalQuarantined || result != ConsentResult.SAVED || !enabled
-                    state = if (!physicalQuarantined && result == ConsentResult.SAVED) State.Idle else State.Unavailable
+                    blocked = physicalQuarantined || unresolvedInstall || result != ConsentResult.SAVED || !enabled
+                    state = if (!physicalQuarantined && !unresolvedInstall && result == ConsentResult.SAVED) State.Idle else State.Unavailable
                     result
                 }
             }
@@ -334,6 +361,7 @@ internal class OriginalUpdateOwner(
     private fun persistConsentLocked(command: ConsentCommand, enabled: Boolean, caller: CoroutineContext): ConsentResult {
         caller.ensureActive()
         if (!liveScopeLocked() || transition !== command) return ConsentResult.DETACHED
+        if (enabled && unresolvedInstall) return ConsentResult.UNVERIFIED
         val raw = read()
         caller.ensureActive()
         if (!liveScopeLocked() || transition !== command) return ConsentResult.DETACHED
@@ -402,11 +430,11 @@ internal class OriginalUpdateOwner(
         val caller = currentCoroutineContext()
         caller.ensureActive()
         synchronized(lock) {
-            if (!liveScopeLocked() || blocked || transition != null || download != null || receipt !== expected || physical?.isCompleted == false)
+            if (!liveScopeLocked() || blocked || unresolvedInstall || transition != null || download != null || receipt !== expected || physical?.isCompleted == false)
                 return@synchronized null
             val raw = read()
             caller.ensureActive()
-            if (!liveScopeLocked() || receipt !== expected || blocked || transition != null) return@synchronized null
+            if (!liveScopeLocked() || receipt !== expected || blocked || unresolvedInstall || transition != null) return@synchronized null
             if (raw == null || !matches(raw, expected.reservedLast)) {
                 blocked = true
                 invalidateLocked(State.Unavailable)
@@ -431,11 +459,11 @@ internal class OriginalUpdateOwner(
         val caller = currentCoroutineContext()
         caller.ensureActive()
         synchronized(lock) {
-            if (!liveScopeLocked() || blocked || transition != null || selected !== expected ||
+            if (!liveScopeLocked() || blocked || unresolvedInstall || transition != null || selected !== expected ||
                 receipt !== expected.receipt || physical?.isCompleted == false) return@synchronized false
             val raw = read()
             caller.ensureActive()
-            if (!liveScopeLocked() || selected !== expected || blocked || transition != null) return@synchronized false
+            if (!liveScopeLocked() || selected !== expected || blocked || unresolvedInstall || transition != null) return@synchronized false
             if (raw == null || !matches(raw, expected.receipt.reservedLast)) {
                 blocked = true
                 invalidateLocked(State.Unavailable)
@@ -456,12 +484,12 @@ internal class OriginalUpdateOwner(
         val caller = currentCoroutineContext()
         caller.ensureActive()
         val prepared = synchronized(lock) {
-            if (!liveScopeLocked() || blocked || transition != null || active != null ||
+            if (!liveScopeLocked() || blocked || unresolvedInstall || transition != null || active != null ||
                 download != null || receipt !== expected || state !is State.Verified ||
                 physical?.isCompleted == false) return@synchronized null
             val raw = read()
             caller.ensureActive()
-            if (!liveScopeLocked() || blocked || transition != null || active != null ||
+            if (!liveScopeLocked() || blocked || unresolvedInstall || transition != null || active != null ||
                 download != null || receipt !== expected || physical?.isCompleted == false)
                 return@synchronized null
             if (raw == null || !matches(raw, expected.reservedLast)) {
@@ -482,7 +510,7 @@ internal class OriginalUpdateOwner(
                 throw e
             }
             if (!liveScopeLocked() || download !== a || selected !== a.choice ||
-                blocked || transition != null || physical?.isCompleted == false) {
+                blocked || unresolvedInstall || transition != null || physical?.isCompleted == false) {
                 if (download === a) invalidateLocked(State.Unavailable)
                 job.cancel()
                 return@synchronized null
@@ -494,7 +522,7 @@ internal class OriginalUpdateOwner(
                     if (download === a) invalidateLocked(State.Unavailable)
                 }
             }
-            if (!liveScopeLocked() || download !== a || physical !== job || blocked || transition != null) {
+            if (!liveScopeLocked() || download !== a || physical !== job || blocked || unresolvedInstall || transition != null) {
                 if (download === a) invalidateLocked(State.Unavailable)
                 job.cancel()
                 return@synchronized null
@@ -506,7 +534,7 @@ internal class OriginalUpdateOwner(
             synchronized(lock) {
                 caller.ensureActive()
                 liveScopeLocked() && download === a && selected === a.choice && physical === job &&
-                    !blocked && transition == null
+                    !blocked && !unresolvedInstall && transition == null
             }
         } catch (e: CancellationException) {
             synchronized(lock) { if (download === a) invalidateLocked(State.Unavailable) }
@@ -540,9 +568,15 @@ internal class OriginalUpdateOwner(
     /** This capability only exists while the exact owning task is active. */
     class DownloadGrant internal constructor(
         val selection: OriginalInstallSession.Selection,
+        val markerAuthority:OriginalInstallFence.WorkerAuthority,
         private val currentGate: (OriginalInstallSession.Selection) -> Boolean,
         private val requestGate: (OriginalInstallSession.Selection, OriginalBoundedTransport.Purpose) -> Boolean,
-        private val receiptGate: (OriginalPrivateFileStage.Receipt, OriginalInstallTrust.Checked) -> Boolean
+        private val receiptGate: (OriginalPrivateFileStage.Receipt, OriginalInstallTrust.Checked) -> Boolean,
+        private val awaitPrepareGate:suspend ()->Boolean,
+        private val stagedGate:(PreparedInstall)->Boolean,
+        private val awaitConfirmGate:suspend ()->Boolean,
+        private val reserveGate:(PreparedInstall,OriginalInstallFence.CommitReservation,OriginalInstallTrust.Checked)->InstallPermit?,
+        private val callbackFactory:(InstallPermit,String,Int)->OriginalInstallerCallbackGate?
     ) : OriginalBoundedTransport.DownloadOwner {
         override fun current(selection: OriginalInstallSession.Selection): Boolean = currentGate(selection)
         override fun authorize(selection: OriginalInstallSession.Selection,
@@ -551,9 +585,22 @@ internal class OriginalUpdateOwner(
         /** Trusted native D3 + D4 receipt only. No installer permit or path. */
         fun accept(source: OriginalPrivateFileStage.Receipt, checked: OriginalInstallTrust.Checked): Boolean =
             receiptGate(source,checked)
+
+        suspend fun awaitPrepare():Boolean=awaitPrepareGate()
+        fun publishStaged(expected:PreparedInstall):Boolean=stagedGate(expected)
+        suspend fun awaitConfirm():Boolean=awaitConfirmGate()
+        /**
+         * Trusted worker: durable marker already records exact source retirement
+         * and commit-risk reservation; fresh same staged bytes/installed C1
+         * observation supplied after that readback. No actual commit here.
+         */
+        fun reserveInstall(expected:PreparedInstall,reservation:OriginalInstallFence.CommitReservation,
+            fresh:OriginalInstallTrust.Checked):InstallPermit?=reserveGate(expected,reservation,fresh)
+        fun callbackGate(expected:InstallPermit,nonce:String,sdk:Int):OriginalInstallerCallbackGate?=
+            callbackFactory(expected,nonce,sdk)
     }
 
-    private fun downloadGrant(a: DownloadActive, task: CoroutineContext) = DownloadGrant(a.choice.selection,
+    private fun downloadGrant(a: DownloadActive, task: CoroutineContext) = DownloadGrant(a.choice.selection,a.markerAuthority,
         currentGate = { selection -> synchronized(lock) {
             selection === a.choice.selection && downloadCurrentLocked(a, task) != null
         } },
@@ -584,8 +631,69 @@ internal class OriginalUpdateOwner(
                 return@synchronized false
             }
             a.accepted = true
+            a.source=source
+            a.checked=checked
+            a.installReceipt=accepted
             state = State.Downloaded(a.choice)
             true
+        } },
+        awaitPrepareGate = {
+            a.prepareSignal.await()
+            synchronized(lock) {
+                state is State.PreparingInstall && downloadCurrentLocked(a,task)!=null &&
+                    state is State.PreparingInstall
+            }
+        },
+        stagedGate = { expected -> synchronized(lock) {
+            if(state !is State.PreparingInstall||a.prepared!=null||
+                expected.staged.source!==a.source||expected.staged.checked!=a.checked||
+                OriginalInstallFence.from(expected.staged.checked)!=expected.marker.record.target||
+                downloadCurrentLocked(a,task)==null||state !is State.PreparingInstall||a.prepared!=null)
+                return@synchronized false
+            a.prepared=expected
+            state=State.InstallReady(a.choice)
+            true
+        } },
+        awaitConfirmGate = {
+            a.confirmSignal.await()
+            synchronized(lock) {
+                state is State.ConfirmingInstall && downloadCurrentLocked(a,task)!=null &&
+                    state is State.ConfirmingInstall && a.prepared!=null
+            }
+        },
+        reserveGate = { expected,reservation,fresh -> synchronized(lock) {
+            if(state !is State.ConfirmingInstall||a.prepared!==expected||a.permit!=null||
+                reservation.retired.created!==expected.marker||reservation.retired.source!==a.source||
+                reservation.record.target!=expected.marker.record.target||
+                reservation.record.session!=expected.marker.record.session||fresh!=a.checked)
+                return@synchronized null
+            val raw=downloadCurrentLocked(a,task)?:return@synchronized null
+            if(state !is State.ConfirmingInstall||a.prepared!==expected||a.permit!=null)
+                return@synchronized null
+            val source=a.source?:return@synchronized null
+            val accepted=a.installReceipt?:return@synchronized null
+            val permit=install.confirm(accepted,a.choice.receipt.completion,source.fileToken,
+                fresh.installed,fresh.archive,raw,explicitUserAction=true)
+            if(permit==null||!task.isActive||!liveScopeLocked()||download!==a||selected!==a.choice||
+                blocked||transition!=null||state !is State.ConfirmingInstall){
+                if(download===a)invalidateLocked(State.Unavailable)
+                return@synchronized null
+            }
+            // Serialized final eligibility linearization. Revocation before
+            // this point prevents a permit. Later real OS-call race must be
+            // handled by exact native worker, not a cancellation promise.
+            unresolvedInstall=true
+            InstallPermit(permit,expected,reservation).also{
+                a.permit=it
+                state=State.CommitReserved(a.choice)
+            }
+        } },
+        callbackFactory = { expected,nonce,sdk -> synchronized(lock) {
+            if(state !is State.CommitReserved||a.permit!==expected||a.callbackMade||
+                nonce.length!=64||!nonce.matches(Regex("[0-9a-f]{64}"))||sdk !in 24..36||downloadCurrentLocked(a,task)==null||
+                state !is State.CommitReserved||a.permit!==expected||a.callbackMade)return@synchronized null
+            val id=expected.reservation.record.session?.id?:return@synchronized null
+            OriginalInstallerCallbackGate(id,nonce,sdk).also{a.callbackMade=true;a.callbackGate=it}
         } }
     )
 
@@ -606,10 +714,34 @@ internal class OriginalUpdateOwner(
         }
     }
 
-    /** Exact explicit cancel detaches immediately, joins only its own physical task. */
+    /** Explicit exact UI commands; once each, no queued/replayed install request. */
+    suspend fun requestPrepareInstall(expected:DownloadSelection):Boolean=installCommand(expected,true)
+    suspend fun requestConfirmInstall(expected:DownloadSelection):Boolean=installCommand(expected,false)
+
+    private suspend fun installCommand(expected:DownloadSelection,prepare:Boolean):Boolean=withContext(worker){
+        val caller=currentCoroutineContext()
+        caller.ensureActive()
+        val signal=synchronized(lock){
+            val a=download?:return@synchronized null
+            fun phase()=if(prepare)state is State.Downloaded else state is State.InstallReady
+            if(a.choice!==expected||!phase()||physical?.isActive!=true||
+                downloadCurrentLocked(a,caller)==null||!phase()||physical?.isActive!=true)
+                return@synchronized null
+            caller.ensureActive()
+            if(!liveScopeLocked()||download!==a||selected!==expected||blocked||transition!=null||!phase())
+                return@synchronized null
+            // Command linearization before notifying exact worker. After
+            // publication a lost caller receipt does not create another command.
+            if(prepare){state=State.PreparingInstall(expected);a.prepareSignal}
+            else {state=State.ConfirmingInstall(expected);a.confirmSignal}
+        }?:return@withContext false
+        signal.complete(Unit)
+    }
+
+    /** Exact explicit cancel detaches immediately before final permit; no post-reservation cancellation claim. */
     suspend fun cancelDownload(expected: DownloadSelection): Boolean {
         val old = synchronized(lock) {
-            if (download?.choice !== expected) return false
+            if (download?.choice !== expected || state is State.CommitReserved) return false
             invalidateLocked(State.Unavailable)
             physical
         }
@@ -657,6 +789,7 @@ internal class OriginalUpdateOwner(
     private fun invalidateLocked(next: State) {
         active?.let { session.cancel(it.reservation.ticket) }
         active = null
+        download?.callbackGate?.detach()
         download = null
         selected?.let { install.cancel(it.selection) }
         selected = null

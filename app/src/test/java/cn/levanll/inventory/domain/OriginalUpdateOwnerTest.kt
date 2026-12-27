@@ -671,4 +671,188 @@ class OriginalUpdateOwnerTest {
             } finally {drain.complete(Unit);owner.dispose();scope.cancel()}
         }
     }
+
+    @Test fun exactPrepareConfirmDurableReservationAndOneCallbackCapability() = runBlocking {
+        withTimeout(15_000) {
+          for(naturalReturn in listOf(false,true)){
+            val store=FakeStore(mapOf(p.ENABLED to true))
+            val scope=CoroutineScope(coroutineContext+SupervisorJob())
+            val owner=OriginalUpdateOwner(scope,Dispatchers.Default,store,{100L}) { ticket,gate,_ -> admit(ticket,gate) }
+            val downloaded=CompletableDeferred<OriginalUpdateOwner.DownloadGrant>()
+            val staged=CompletableDeferred<Unit>()
+            val reserved=CompletableDeferred<OriginalInstallerCallbackGate>()
+            val permits=AtomicInteger()
+            val release=CompletableDeferred<Unit>()
+            try {
+                assertTrue(owner.start(manual,installed))
+                val receipt=awaitVerified(owner);awaitSelected(owner,receipt)
+                assertTrue(owner.beginDownload(receipt){grant->
+                    val sel=grant.selection
+                    assertTrue(grant.authorize(sel,OriginalBoundedTransport.Purpose.APK))
+                    val checked=checkedCandidate()
+                    val source=OriginalPrivateFileStage.Receipt(sel,Any(),checked.archive.bytes,checked.archive.sha256)
+                    assertTrue(grant.accept(source,checked))
+                    downloaded.complete(grant)
+                    assertTrue(grant.awaitPrepare())
+                    val target=OriginalInstallFence.from(checked)!!
+                    val session=OriginalInstallFence.Session(31,123L)
+                    val created=OriginalInstallFence.Created(
+                        OriginalInstallFence.Record(target,OriginalInstallFence.Phase.CREATED,session),Any())
+                    val native=AndroidOriginalSessionStager.StagedReceipt(source,checked)
+                    val prepared=OriginalUpdateOwner.PreparedInstall(native,created)
+                    assertTrue(grant.publishStaged(prepared))
+                    assertFalse(grant.publishStaged(prepared))
+                    staged.complete(Unit)
+                    assertTrue(grant.awaitConfirm())
+                    val retired=OriginalInstallFence.SourceRetired(
+                        OriginalInstallFence.Record(target,OriginalInstallFence.Phase.SOURCE_RETIRED,session),created,source)
+                    val reservation=OriginalInstallFence.CommitReservation(
+                        OriginalInstallFence.Record(target,OriginalInstallFence.Phase.COMMIT_RESERVED,session),retired)
+                    val cloned=OriginalUpdateOwner.PreparedInstall(native,created)
+                    assertNull(grant.reserveInstall(cloned,reservation,checked))
+                    val otherCreated=OriginalInstallFence.Created(created.record,Any())
+                    val otherRetired=OriginalInstallFence.SourceRetired(retired.record,otherCreated,source)
+                    assertNull(grant.reserveInstall(prepared,
+                        OriginalInstallFence.CommitReservation(reservation.record,otherRetired),checked))
+                    val forgedSource=OriginalPrivateFileStage.Receipt(sel,source.fileToken,source.bytes,source.sha256)
+                    val forgedRetirement=OriginalInstallFence.SourceRetired(retired.record,created,forgedSource)
+                    assertNull(grant.reserveInstall(prepared,
+                        OriginalInstallFence.CommitReservation(reservation.record,forgedRetirement),checked))
+                    val permit=grant.reserveInstall(prepared,reservation,checked)?:error("no exact synthetic permit")
+                    permits.incrementAndGet()
+                    assertNull(grant.reserveInstall(prepared,reservation,checked))
+                    assertNull(grant.callbackGate(permit,"not nonce",34))
+                    val callback=grant.callbackGate(permit,"ab".repeat(32),34)?:error("no callback")
+                    assertNull(grant.callbackGate(permit,"ab".repeat(32),34))
+                    reserved.complete(callback)
+                    if(naturalReturn)release.await() else kotlinx.coroutines.awaitCancellation()
+                })
+                downloaded.await()
+                val choice=(owner.state() as OriginalUpdateOwner.State.Downloaded).selection
+                assertFalse(owner.requestConfirmInstall(choice))
+                assertTrue(owner.requestPrepareInstall(choice))
+                assertFalse(owner.requestPrepareInstall(choice))
+                staged.await()
+                assertTrue(owner.requestConfirmInstall(choice))
+                assertFalse(owner.requestConfirmInstall(choice))
+                val callback=reserved.await()
+                assertTrue(owner.state() is OriginalUpdateOwner.State.CommitReserved)
+                assertFalse(owner.cancelDownload(choice))
+                assertFalse(owner.start(manual,installed))
+                assertEquals(OriginalInstallerCallbackGate.State.Reserved,callback.state())
+                assertEquals(OriginalUpdateOwner.ConsentResult.UNVERIFIED,owner.changeConsent(true))
+                assertEquals(true,store.snapshot()[p.ENABLED])
+                if(naturalReturn){
+                    release.complete(Unit)
+                    while(owner.state()!=OriginalUpdateOwner.State.Unavailable)delay(1)
+                    assertFalse(owner.start(manual,installed))
+                    assertEquals(OriginalUpdateOwner.ConsentResult.UNVERIFIED,owner.changeConsent(true))
+                }
+                assertEquals(OriginalUpdateOwner.ConsentResult.SAVED,owner.changeConsent(false))
+                assertEquals(OriginalInstallerCallbackGate.State.Detached,callback.state())
+                assertFalse(callback.beginCommit())
+                assertEquals(false,store.snapshot()[p.ENABLED])
+                assertEquals(OriginalUpdateOwner.ConsentResult.UNVERIFIED,owner.changeConsent(true))
+                assertFalse(owner.start(manual,installed))
+                assertFalse(owner.beginDownload(receipt){error("unresolved install started another root")})
+                store.external(p.ENABLED,true)
+                owner.externalPreferenceMutation()
+                assertEquals(OriginalUpdateOwner.ConsentResult.UNVERIFIED,owner.changeConsent(true))
+                assertFalse(owner.start(manual,installed))
+                assertEquals(OriginalUpdateOwner.ConsentResult.SAVED,owner.changeConsent(false))
+                assertEquals(false,store.snapshot()[p.ENABLED])
+                assertEquals(1,permits.get())
+            } finally {release.complete(Unit);owner.dispose();scope.cancel()}
+          }
+        }
+    }
+
+    @Test fun revokeBeforeFinalReservationRejectsLateDurableMarkerWitness()=runBlocking {
+        withTimeout(10_000) {
+            val store=FakeStore(mapOf(p.ENABLED to true))
+            val scope=CoroutineScope(coroutineContext+SupervisorJob())
+            val owner=OriginalUpdateOwner(scope,Dispatchers.Default,store,{100L}) { ticket,gate,_ -> admit(ticket,gate) }
+            val downloaded=CompletableDeferred<Unit>()
+            val stageReady=CompletableDeferred<Unit>()
+            val beforeReserve=CompletableDeferred<Unit>()
+            val lateRejected=CompletableDeferred<Boolean>()
+            val release=CompletableDeferred<Unit>()
+            try {
+                assertTrue(owner.start(manual,installed))
+                val receipt=awaitVerified(owner);awaitSelected(owner,receipt)
+                assertTrue(owner.beginDownload(receipt){grant->
+                    val sel=grant.selection
+                    assertTrue(grant.authorize(sel,OriginalBoundedTransport.Purpose.APK))
+                    val checked=checkedCandidate()
+                    val source=OriginalPrivateFileStage.Receipt(sel,Any(),checked.archive.bytes,checked.archive.sha256)
+                    assertTrue(grant.accept(source,checked));downloaded.complete(Unit)
+                    assertTrue(grant.awaitPrepare())
+                    val target=OriginalInstallFence.from(checked)!!
+                    val session=OriginalInstallFence.Session(14,111L)
+                    val created=OriginalInstallFence.Created(
+                        OriginalInstallFence.Record(target,OriginalInstallFence.Phase.CREATED,session),Any())
+                    val prepared=OriginalUpdateOwner.PreparedInstall(
+                        AndroidOriginalSessionStager.StagedReceipt(source,checked),created)
+                    assertTrue(grant.publishStaged(prepared));stageReady.complete(Unit)
+                    assertTrue(grant.awaitConfirm())
+                    val retired=OriginalInstallFence.SourceRetired(
+                        OriginalInstallFence.Record(target,OriginalInstallFence.Phase.SOURCE_RETIRED,session),created,source)
+                    val durable=OriginalInstallFence.CommitReservation(
+                        OriginalInstallFence.Record(target,OriginalInstallFence.Phase.COMMIT_RESERVED,session),retired)
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable){
+                        beforeReserve.complete(Unit);release.await()
+                        lateRejected.complete(grant.reserveInstall(prepared,durable,checked)==null)
+                    }
+                })
+                downloaded.await()
+                val choice=(owner.state() as OriginalUpdateOwner.State.Downloaded).selection
+                assertTrue(owner.requestPrepareInstall(choice));stageReady.await()
+                assertTrue(owner.requestConfirmInstall(choice));beforeReserve.await()
+                val disable=async(start=CoroutineStart.UNDISPATCHED){owner.changeConsent(false)}
+                while(store.snapshot()[p.ENABLED]!=false)delay(1)
+                release.complete(Unit)
+                assertTrue(lateRejected.await())
+                assertEquals(OriginalUpdateOwner.ConsentResult.SAVED,disable.await())
+                assertFalse(owner.requestConfirmInstall(choice))
+                assertFalse(owner.requestPrepareInstall(choice))
+            } finally {release.complete(Unit);owner.dispose();scope.cancel()}
+        }
+    }
+
+    @Test fun cancelledPrepareCommandDuringFreshSnapshotDoesNotSignalWorker()=runBlocking {
+        withTimeout(10_000){
+            val store=FakeStore(mapOf(p.ENABLED to true))
+            val scope=CoroutineScope(coroutineContext+SupervisorJob())
+            val owner=OriginalUpdateOwner(scope,Dispatchers.Default,store,{100L}){ticket,gate,_->admit(ticket,gate)}
+            val downloaded=CompletableDeferred<Unit>()
+            val prepared=CompletableDeferred<Unit>()
+            try{
+                assertTrue(owner.start(manual,installed))
+                val receipt=awaitVerified(owner);awaitSelected(owner,receipt)
+                assertTrue(owner.beginDownload(receipt){grant->
+                    val checked=checkedCandidate()
+                    assertTrue(grant.authorize(grant.selection,OriginalBoundedTransport.Purpose.APK))
+                    assertTrue(grant.accept(OriginalPrivateFileStage.Receipt(grant.selection,Any(),
+                        checked.archive.bytes,checked.archive.sha256),checked))
+                    downloaded.complete(Unit)
+                    assertTrue(grant.awaitPrepare())
+                    prepared.complete(Unit)
+                    kotlinx.coroutines.awaitCancellation()
+                })
+                downloaded.await()
+                val choice=(owner.state() as OriginalUpdateOwner.State.Downloaded).selection
+                val command=async(start=CoroutineStart.LAZY){owner.requestPrepareInstall(choice)}
+                store.afterSnapshot={command.cancel()}
+                command.start()
+                try{command.await();fail("cancelled command returned")}
+                catch(_:CancellationException){}
+                store.afterSnapshot=null
+                assertFalse(prepared.isCompleted)
+                assertSame(choice,(owner.state() as OriginalUpdateOwner.State.Downloaded).selection)
+                assertTrue(owner.requestPrepareInstall(choice))
+                prepared.await()
+                assertTrue(owner.cancelDownload(choice))
+            }finally{store.afterSnapshot=null;owner.dispose();scope.cancel()}
+        }
+    }
 }
