@@ -79,8 +79,10 @@ internal class OriginalUpdateOwner(
     private var physical: Job? = null
     private var receipt: CandidateReceipt? = null
     private var selected: DownloadSelection? = null
-    private var transition: Any? = null
+    private class ConsentCommand(val enabled: Boolean)
+    private var transition: ConsentCommand? = null
     private var blocked = false
+    private var physicalQuarantined = false
     private var disposed = false
 
     fun state(): State = synchronized(lock) { liveScopeLocked(); state }
@@ -268,10 +270,11 @@ internal class OriginalUpdateOwner(
     suspend fun changeConsent(enabled: Boolean): ConsentResult {
         val initiating = currentCoroutineContext()
         initiating.ensureActive()
-        val command = Any()
+        val command = ConsentCommand(enabled)
         val old = synchronized(lock) {
             initiating.ensureActive()
             if (!liveScopeLocked()) return ConsentResult.DETACHED
+            if (physicalQuarantined && enabled) return ConsentResult.UNVERIFIED
             transition = command
             blocked = true
             invalidateLocked(State.Idle)
@@ -297,8 +300,8 @@ internal class OriginalUpdateOwner(
                     // Serialized command linearization. If the caller loses its
                     // return after this point, the owner command still completed.
                     transition = null
-                    blocked = result != ConsentResult.SAVED || !enabled
-                    state = if (result == ConsentResult.SAVED) State.Idle else State.Unavailable
+                    blocked = physicalQuarantined || result != ConsentResult.SAVED || !enabled
+                    state = if (!physicalQuarantined && result == ConsentResult.SAVED) State.Idle else State.Unavailable
                     result
                 }
             }
@@ -316,7 +319,7 @@ internal class OriginalUpdateOwner(
         }
     }
 
-    private fun persistConsentLocked(command: Any, enabled: Boolean, caller: CoroutineContext): ConsentResult {
+    private fun persistConsentLocked(command: ConsentCommand, enabled: Boolean, caller: CoroutineContext): ConsentResult {
         caller.ensureActive()
         if (!liveScopeLocked() || transition !== command) return ConsentResult.DETACHED
         val raw = read()
@@ -359,6 +362,23 @@ internal class OriginalUpdateOwner(
             if (disposed) return
             blocked = true
             transition = null
+            invalidateLocked(State.Unavailable)
+            physical
+        }
+        old?.cancel()
+    }
+
+    /**
+     * Permanent process-owner refusal after an observed physical cleanup
+     * uncertainty. No consent command or stale completion can clear this.
+     * Exact old physical Job is cancelled but not claimed drained here.
+     */
+    fun quarantinePhysical() {
+        val old = synchronized(lock) {
+            physicalQuarantined = true
+            blocked = true
+            // A pending explicit disable remains allowed to durably persist.
+            if (transition?.enabled != false) transition = null
             invalidateLocked(State.Unavailable)
             physical
         }

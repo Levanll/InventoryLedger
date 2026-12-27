@@ -2,10 +2,12 @@ package cn.levanll.inventory.domain
 
 import android.content.Context
 import android.content.pm.PackageInfo
+import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Process
 import java.security.MessageDigest
+import java.io.OutputStream
 import java.util.Collections
 import java.util.concurrent.CancellationException
 
@@ -23,6 +25,8 @@ internal class AndroidOriginalArchiveInspector(
     private val app = context.applicationContext
     private val store = AndroidPrivateUpdateStore(app)
     private val stage = OriginalPrivateFileStage(selection, owner, transport, store)
+
+    internal val cleanupUnconfirmed: Boolean get() = stage.cleanupUnconfirmed || store.cleanupUnconfirmed
 
     internal fun download(): OriginalPrivateFileStage.Result = stage.stage()
     internal fun discard(receipt: OriginalPrivateFileStage.Receipt): OriginalPrivateFileStage.Result = stage.discard(receipt)
@@ -76,18 +80,36 @@ internal class AndroidOriginalArchiveInspector(
     internal fun verify(
         receipt: OriginalPrivateFileStage.Receipt
     ): OriginalInstallTrust.Checked? = safe {
-        if (!currentReceipt(receipt)) return@safe null
+        if (app.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0 ||
+            !currentReceipt(receipt)) return@safe null
         val before = installedObservation() ?: return@safe null
-        if (before.signerSha256.singleOrNull() != OriginalUpdateTrust.SIGNER) return@safe null
+        if (before.debuggable || before.signerSha256.singleOrNull() != OriginalUpdateTrust.SIGNER) return@safe null
         val archive = archiveObservation(receipt) ?: return@safe null
         val after = installedObservation() ?: return@safe null
-        if (before != after || archive.signerSha256.singleOrNull() != OriginalUpdateTrust.SIGNER ||
+        if (before != after || after.debuggable || archive.debuggable ||
+            archive.signerSha256.singleOrNull() != OriginalUpdateTrust.SIGNER ||
             !currentReceipt(receipt)) return@safe null
         val checked = OriginalInstallTrust.check(receipt.selection.completion.candidate,
             before, OriginalInstallTrust.ArchiveObservation(receipt.bytes, receipt.sha256,
                 archive, signatureVerified = true))
         checked
     }
+
+    /**
+     * Exact D4 composite and exact approved C1 observation, not an arbitrary
+     * path or token-equivalent store. Independent installer readback is still
+     * mandatory; no commit/eligibility comes from this copy.
+     */
+    internal fun copyVerifiedBytes(
+        receipt: OriginalPrivateFileStage.Receipt,
+        checked: OriginalInstallTrust.Checked,
+        sink: OutputStream
+    ): Boolean = safe {
+        if (cleanupUnconfirmed || verify(receipt) != checked) return@safe false
+        if ((stage.copyVerifiedBytes(receipt, sink) as? OriginalPrivateFileStage.Result.Ready)?.receipt !== receipt)
+            return@safe false
+        !cleanupUnconfirmed && verify(receipt) == checked
+    } ?: false
 
     private fun currentReceipt(receipt: OriginalPrivateFileStage.Receipt): Boolean =
         (stage.recheck(receipt) as? OriginalPrivateFileStage.Result.Ready)?.receipt === receipt
@@ -110,8 +132,9 @@ internal class AndroidOriginalArchiveInspector(
         if (certificate.size !in 1..32768) return null
         val digest = MessageDigest.getInstance("SHA-256").digest(certificate)
             .joinToString("") { "%02x".format(it.toInt() and 255) }
+        val actualFlags = info.applicationInfo?.flags ?: return null
         return OriginalInstallTrust.Identity(info.packageName, name, code,
-            Collections.singletonList(digest))
+            Collections.singletonList(digest), debuggable = actualFlags and ApplicationInfo.FLAG_DEBUGGABLE != 0)
     }
 
     private inline fun <T> safe(block: () -> T?): T? = try {

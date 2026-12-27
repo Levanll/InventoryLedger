@@ -481,4 +481,56 @@ class OriginalUpdateOwnerTest {
             } finally {owner.dispose();scope.cancel()}
         }
     }
+
+    @Test fun physicalQuarantineClearsReceiptAndAllowsOnlyDurableDisable() = runBlocking {
+        withTimeout(10_000) {
+            val store=FakeStore(mapOf(p.ENABLED to true))
+            val scope=CoroutineScope(coroutineContext+SupervisorJob())
+            val calls=AtomicInteger()
+            val owner=OriginalUpdateOwner(scope,Dispatchers.Default,store,{100L}){ticket,gate,_ ->
+                calls.incrementAndGet(); admit(ticket,gate)
+            }
+            try {
+                assertTrue(owner.start(manual,installed))
+                val receipt=awaitVerified(owner)
+                val selection=awaitSelected(owner,receipt)
+                owner.quarantinePhysical()
+                assertEquals(OriginalUpdateOwner.State.Unavailable,owner.state())
+                assertNull(owner.select(receipt))
+                assertFalse(owner.currentSelection(selection))
+                assertFalse(owner.start(manual,installed))
+                val before=store.history()
+                assertEquals(OriginalUpdateOwner.ConsentResult.UNVERIFIED,owner.changeConsent(true))
+                assertEquals(before,store.history())
+                assertEquals(OriginalUpdateOwner.ConsentResult.SAVED,owner.changeConsent(false))
+                assertEquals(false,store.snapshot()[p.ENABLED])
+                assertEquals(OriginalUpdateOwner.State.Unavailable,owner.state())
+                assertEquals(OriginalUpdateOwner.ConsentResult.UNVERIFIED,owner.changeConsent(true))
+                assertFalse(owner.start(manual,installed))
+                assertEquals(1,calls.get())
+            } finally { owner.dispose();scope.cancel() }
+        }
+    }
+
+    @Test fun quarantineDuringDurableDisableCannotEraseRevocation() = runBlocking {
+        withTimeout(10_000) {
+            val store=FakeStore(mapOf(p.ENABLED to true))
+            val scope=CoroutineScope(coroutineContext+SupervisorJob())
+            val calls=AtomicInteger()
+            val owner=OriginalUpdateOwner(scope,Dispatchers.Default,store,{100L}){_,_,_ ->
+                calls.incrementAndGet(); null
+            }
+            store.afterMutation={m ->
+                if(m==OriginalUpdateOwner.Mutation.SetConsent(false)) owner.quarantinePhysical()
+            }
+            try {
+                assertEquals(OriginalUpdateOwner.ConsentResult.SAVED,owner.changeConsent(false))
+                assertEquals(false,store.snapshot()[p.ENABLED])
+                assertEquals(OriginalUpdateOwner.State.Unavailable,owner.state())
+                assertEquals(OriginalUpdateOwner.ConsentResult.UNVERIFIED,owner.changeConsent(true))
+                assertFalse(owner.start(manual,installed))
+                assertEquals(0,calls.get())
+            } finally { owner.dispose();scope.cancel() }
+        }
+    }
 }

@@ -13,6 +13,7 @@ import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.CancellationException
 
 /**
@@ -36,6 +37,8 @@ internal class AndroidPrivateUpdateStore(
         OsConstants.O_NONBLOCK or closeOnExecFlag
     private var attempted = false
     private var owned: OwnedLease? = null
+    private val uncertainCleanup = AtomicBoolean()
+    val cleanupUnconfirmed: Boolean get() = uncertainCleanup.get()
 
     private data class Node(val dev: Long, val ino: Long)
     private fun node(stat: StructStat) = Node(stat.st_dev, stat.st_ino)
@@ -89,6 +92,7 @@ internal class AndroidPrivateUpdateStore(
             owned = lease
             return lease
         } catch (failure: Throwable) {
+            uncertainCleanup.set(true)
             // No unlink based solely on a name from a failed/unverified creation.
             closeCreationAfterFailure(fd, anchor, failure)
         }
@@ -144,6 +148,7 @@ internal class AndroidPrivateUpdateStore(
             safe(idleForDispose())
             terminal = true
             uncertain = true
+            uncertainCleanup.set(true)
             val writer = initialFd
             val pinned = anchor
             initialFd = null
@@ -168,12 +173,14 @@ internal class AndroidPrivateUpdateStore(
             safe(!uncertain)
             try { return block() } catch (failure: Throwable) {
                 uncertain = true
+                uncertainCleanup.set(true)
                 throw failure
             }
         }
         private fun closeOwnedFd(fd: FileDescriptor) {
             try { closeDescriptor(fd) } catch (failure: Throwable) {
                 uncertain = true
+            uncertainCleanup.set(true)
                 throw failure
             }
         }

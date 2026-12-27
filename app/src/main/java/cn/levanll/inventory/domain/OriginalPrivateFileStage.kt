@@ -55,6 +55,9 @@ internal class OriginalPrivateFileStage(
     private var lease: Lease? = null
     private var receipt: Receipt? = null
     private var identityUncertain = false
+    private val uncertainCleanup = AtomicBoolean()
+    /** Sticky even when a fatal/cancel escapes instead of a Result. */
+    val cleanupUnconfirmed: Boolean get() = uncertainCleanup.get()
     private val token = Any()
     private val expected = selection.completion.candidate.descriptor
 
@@ -121,6 +124,27 @@ internal class OriginalPrivateFileStage(
         }
     }
 
+    /**
+     * Read the exact same sealed object into a trusted installer staging sink.
+     * The independent digest validates source bytes only; the sink must be
+     * closed/fsynced and independently read back before any install eligibility.
+     */
+    fun copyVerifiedBytes(expectedReceipt: Receipt, sink: OutputStream): Result {
+        if (!gate.compareAndSet(false, true)) return Result.NotAdmitted
+        try {
+            if (receipt !== expectedReceipt) return Result.NotAdmitted
+            try {
+                val owned = lease ?: throw Rejection()
+                requireOwned(owned)
+                readback(owned, sink)
+                requireOwned(owned)
+                return Result.Ready(expectedReceipt)
+            } catch (failure: Throwable) {
+                return rejectAndDiscard(failure, false)
+            }
+        } finally { gate.set(false) }
+    }
+
     /** Cleanup allowed even after owner revoke, but only for the exact owned receipt. */
     fun discard(expectedReceipt: Receipt): Result {
         if (!gate.compareAndSet(false, true)) return Result.NotAdmitted
@@ -141,9 +165,10 @@ internal class OriginalPrivateFileStage(
     private fun exactToken(owned: Lease): Boolean {
         if (identityUncertain) return false
         return try {
-            (owned.token === token).also { if (!it) identityUncertain = true }
+            (owned.token === token).also { if (!it) { identityUncertain = true; uncertainCleanup.set(true) } }
         } catch (failure: Throwable) {
             identityUncertain = true
+            uncertainCleanup.set(true)
             throw failure
         }
     }
@@ -190,7 +215,7 @@ internal class OriginalPrivateFileStage(
         }
     }
 
-    private fun readback(owned: Lease) {
+    private fun readback(owned: Lease, sink: OutputStream? = null) {
         val digest = MessageDigest.getInstance("SHA-256")
         var bytes = 0L
         requireOwned(owned)
@@ -205,6 +230,11 @@ internal class OriginalPrivateFileStage(
                 if (count == -1) break
                 requireSafe(count in 1..limit && count.toLong() <= expected.bytes - bytes)
                 digest.update(buffer, 0, count)
+                if (sink != null) {
+                    requireOwned(owned)
+                    observeAfterFailure(owned) { sink.write(buffer, 0, count) }
+                    requireOwned(owned)
+                }
                 bytes += count
             }
         }
@@ -231,6 +261,7 @@ internal class OriginalPrivateFileStage(
                 primary = combine(primary, cleanup)
             }
         }
+        if (!cleaned) uncertainCleanup.set(true)
         if (primary is CancellationException || primary is Error) throw primary
         if (primary !is Exception) throw primary
         return Result.Rejected(cleaned)
@@ -263,6 +294,7 @@ internal class OriginalPrivateFileStage(
                 observeAfterFailure(owned) { resource.close() }
                 requireSafe(exactToken(owned))
             } catch (close: Throwable) {
+                uncertainCleanup.set(true)
                 throw primary?.let { combine(it, close) } ?: close
             }
         }

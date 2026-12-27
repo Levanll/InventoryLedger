@@ -19,7 +19,9 @@ internal object OriginalInstallTrust {
         val packageName: String,
         val versionName: String,
         val versionCode: Long,
-        val signerSha256: List<String>
+        val signerSha256: List<String>,
+        /** Actual PackageManager applicationInfo.flags FLAG_DEBUGGABLE observation. */
+        val debuggable: Boolean
     )
 
     data class ArchiveObservation(
@@ -60,7 +62,7 @@ internal object OriginalInstallTrust {
     }
 
     private fun trusted(raw: Identity): Identity? {
-        if (raw.packageName != OriginalUpdateTrust.PACKAGE ||
+        if (raw.packageName != OriginalUpdateTrust.PACKAGE || raw.debuggable ||
             raw.versionCode !in 1L..MAX_CODE || parts(raw.versionName) == null ||
             !exactlyTrustedSigner(raw.signerSha256)) return null
         // Keep an owned non-mutable singleton, not a caller's mutable signer list.

@@ -561,4 +561,47 @@ class OriginalPrivateFileStageTest {
         catch (e: CancellationException) { assertSame(cancel, e) }
         assertEquals(1, cleanup.storage.owned.discarded)
     }
+
+    @Test fun installerCopyUsesExactReceiptAndRehashesOwnedSourceWithoutNewNetwork() {
+        val f = Fixture()
+        val receipt = ready(f.stage.stage())
+        val forged = OriginalPrivateFileStage.Receipt(receipt.selection, receipt.fileToken, receipt.bytes,receipt.sha256)
+        val out = ByteArrayOutputStream()
+        assertEquals(OriginalPrivateFileStage.Result.NotAdmitted,f.stage.copyVerifiedBytes(forged,out))
+        assertEquals(0,out.size())
+        assertSame(receipt,ready(f.stage.copyVerifiedBytes(receipt,out)))
+        assertArrayEquals(bytes,out.toByteArray())
+        assertEquals(1,f.requests)
+        assertEquals(2,f.storage.owned.readCloses)
+        assertFalse(f.stage.cleanupUnconfirmed)
+        assertEquals(OriginalPrivateFileStage.Result.Discarded(true),f.stage.discard(receipt))
+        assertFalse(f.stage.cleanupUnconfirmed)
+    }
+
+    @Test fun installerCopyRevocationAndCloseUncertaintyNeverPublishReady() {
+        val detached=Fixture()
+        val receipt=ready(detached.stage.stage())
+        val partial=object:ByteArrayOutputStream() {
+            override fun write(b:ByteArray,off:Int,len:Int) {
+                super.write(b,off,len)
+                detached.live=false
+            }
+        }
+        rejected(detached.stage.copyVerifiedBytes(receipt,partial))
+        assertEquals(1,detached.storage.owned.discarded)
+        assertFalse(detached.stage.cleanupUnconfirmed) // observed ordinary clean refusal
+        assertEquals(OriginalPrivateFileStage.Result.NotAdmitted,detached.stage.copyVerifiedBytes(receipt,partial))
+
+        val failed=Fixture()
+        val exact=ready(failed.stage.stage())
+        failed.storage.owned.readCloseFailure=IOException("synthetic close uncertainty")
+        // Legacy Result cleanupVerified is the discard observation; even if
+        // a fake reports successful discard, prior close uncertainty is sticky.
+        assertTrue(failed.stage.copyVerifiedBytes(exact,ByteArrayOutputStream()) is OriginalPrivateFileStage.Result.Rejected)
+        assertTrue(failed.stage.cleanupUnconfirmed)
+        assertEquals(1,failed.storage.owned.discarded)
+        val unknown=Fixture().also { it.storage.createFailure=IOException("unknown creation") }
+        rejected(unknown.stage.stage(),false)
+        assertTrue(unknown.stage.cleanupUnconfirmed)
+    }
 }

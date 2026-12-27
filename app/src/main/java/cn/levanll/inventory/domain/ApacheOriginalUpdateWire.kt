@@ -51,7 +51,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  * exact instance through physical drain and cancel it on revocation.
  */
 internal class ApacheOriginalUpdateWire(private val current: () -> Boolean) :
-    OriginalBoundedTransport.Wire, Closeable {
+    AndroidOriginalUpdateRuntime.CheckWire {
 
     companion object {
         private val base = "https://github.com/Levanll/InventoryLedger/releases/download/"
@@ -133,7 +133,7 @@ internal class ApacheOriginalUpdateWire(private val current: () -> Boolean) :
     private val cleanupEvidence = CleanupEvidence { processUnconfirmed.set(true) }
 
     /** Sticky, owner must inspect after actual drain even when D1 returns null. */
-    val cleanupUnconfirmed: Boolean get() = cleanupEvidence.unconfirmed || processUnconfirmed.get()
+    override val cleanupUnconfirmed: Boolean get() = cleanupEvidence.unconfirmed || processUnconfirmed.get()
 
     private fun demand(ok: Boolean) {
         if (!ok) throw IOException("update transport refused")

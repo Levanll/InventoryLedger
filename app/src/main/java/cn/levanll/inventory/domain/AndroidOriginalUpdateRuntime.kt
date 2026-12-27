@@ -18,18 +18,79 @@ internal object AndroidOriginalUpdateRuntime {
     private val lock = Any()
     private var instance: Bound? = null
 
+    /** One owned cancellable Wire per exact check attempt, never reused. */
+    internal interface CheckWire : OriginalBoundedTransport.Wire, java.io.Closeable {
+        val cleanupUnconfirmed: Boolean
+    }
+    internal fun interface CheckWireFactory {
+        // Construction only, no request; the returned object owns one attempt.
+        fun create(current: () -> Boolean): CheckWire
+    }
+    internal val apacheFactory = CheckWireFactory { current -> ApacheOriginalUpdateWire(current) }
+
     internal class Bound internal constructor(
-        internal val wire: OriginalBoundedTransport.Wire,
+        internal val factory: CheckWireFactory,
         private val store: LegacyStore
     ) {
-        // One process lifetime, not a ViewModel scope. No automatic request.
         private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-        private val transport = OriginalBoundedTransport(wire)
-        val owner = OriginalUpdateOwner(
-            scope, Dispatchers.IO, store, System::currentTimeMillis
-        ) { ticket, gate, installed ->
-            transport.inspect(ticket, gate, installed.packageName,
-                installed.versionName, installed.versionCode)
+        private lateinit var ownerRef: OriginalUpdateOwner
+        val owner: OriginalUpdateOwner get() = ownerRef
+        init {
+            ownerRef = OriginalUpdateOwner(scope, Dispatchers.IO, store, System::currentTimeMillis) { ticket, gate, installed ->
+                // Trusted concrete/fake factory creates one wire for this
+                // exact ticket. No stopped singleton may serve a later check.
+                val wire = try { factory.create { gate.current(ticket) } }
+                    catch (failure: Throwable) {
+                        try { ownerRef.quarantinePhysical() } catch (closing: Throwable) {
+                            if (rank(closing) > rank(failure)) throw closing
+                        }
+                        throw failure
+                    }
+                var primary: Throwable? = null
+                try {
+                    if (!gate.current(ticket)) null
+                    else OriginalBoundedTransport(wire).inspect(ticket, gate, installed.packageName,
+                        installed.versionName, installed.versionCode)
+                } catch (failure: Throwable) {
+                    primary = failure
+                    throw failure
+                } finally {
+                    // Actual worker finally, even when D1 converts ordinary
+                    // rejection to null. No after-drain success inferred.
+                    var terminal = primary
+                    fun record(t: Throwable) {
+                        if (terminal == null || rank(t) > rank(terminal!!)) terminal = t
+                    }
+                    fun quarantine() {
+                        try { ownerRef.quarantinePhysical() } catch (t: Throwable) { record(t) }
+                    }
+                    try { wire.close() } catch (t: Throwable) { record(t); quarantine() }
+                    try { if (wire.cleanupUnconfirmed) quarantine() }
+                    catch (t: Throwable) { record(t); quarantine() }
+                    terminal?.let { throw it }
+                }
+            }
+        }
+
+        private fun rank(t: Throwable): Int = when (t) {
+            is Error -> 3
+            is java.util.concurrent.CancellationException -> 2
+            else -> 1
+        }
+
+        /**
+         * Future owned physical task must call the corresponding observer in
+         * finally after its actual drain, even if a protocol returns null or
+         * cancellation/fatal escapes. This is a one-way refusal, not authority.
+         */
+        fun observePhysicalCleanup(inspector: AndroidOriginalArchiveInspector) {
+            if (inspector.cleanupUnconfirmed) owner.quarantinePhysical()
+        }
+        fun observePhysicalCleanup(stager: AndroidOriginalSessionStager) {
+            if (stager.cleanupUnconfirmed) owner.quarantinePhysical()
+        }
+        fun observePhysicalCleanup(wire: ApacheOriginalUpdateWire) {
+            if (wire.cleanupUnconfirmed) owner.quarantinePhysical()
         }
 
         suspend fun observed(): OriginalUpdateCheckPolicy.Observed = withContext(Dispatchers.IO) {
@@ -38,21 +99,21 @@ internal object AndroidOriginalUpdateRuntime {
     }
 
     /**
-     * Binding is deliberately inactive: no production caller or native Wire in
-     * this candidate. The future activation must bind only its audited concrete
-     * singleton wire, never User/Activity-provided transport. No different
-     * wire or new owner can replace a process instance.
+     * Binding is deliberately inactive: no production caller. Future activation
+     * binds only the reviewed singleton factory, never User/Activity-provided
+     * transport. Each exact check creates a fresh owned wire. No different
+     * factory or new owner can replace a process instance.
      */
-    fun bind(context: Context, wire: OriginalBoundedTransport.Wire): Bound = synchronized(lock) {
+    fun bind(context: Context, factory: CheckWireFactory): Bound = synchronized(lock) {
         val app = context.applicationContext
         check(app.packageName == OriginalUpdateTrust.PACKAGE)
         val old = instance
         if (old != null) {
-            check(old.wire === wire)
+            check(old.factory === factory)
             return@synchronized old
         }
         val prefs = app.getSharedPreferences(OriginalUpdateCheckPolicy.PREF, Context.MODE_PRIVATE)
-        Bound(wire, LegacyStore(prefs)).also { instance = it }
+        Bound(factory, LegacyStore(prefs)).also { instance = it }
     }
 
     internal class LegacyStore internal constructor(

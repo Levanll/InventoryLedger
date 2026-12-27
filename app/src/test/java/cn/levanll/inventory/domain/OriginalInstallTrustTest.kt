@@ -13,9 +13,9 @@ class OriginalInstallTrustTest {
         "https://github.com/Levanll/InventoryLedger/releases/download/v1.4.5/InventoryLedger-1.4.5.apk"
     )
     private fun completion() = OriginalUpdateCheckSession.Completion.Verified(candidate())
-    private fun installed() = OriginalInstallTrust.Identity(t.PACKAGE, "1.4.4", 10, pin)
+    private fun installed() = OriginalInstallTrust.Identity(t.PACKAGE, "1.4.4", 10, pin, debuggable = false)
     private fun archive() = OriginalInstallTrust.ArchiveObservation(
-        12345, hash, OriginalInstallTrust.Identity(t.PACKAGE, "1.4.5", 11, pin), true
+        12345, hash, OriginalInstallTrust.Identity(t.PACKAGE, "1.4.5", 11, pin, debuggable = false), true
     )
 
     @Test fun exactOriginalInstalledAndArchiveTrustMustAgreeWithCandidate() {
@@ -203,5 +203,12 @@ class OriginalInstallTrustTest {
         assertSame(again, s.dispose())
         assertNull(s.acceptReceipt(again, c, token, installed(), archive(), fresh))
         assertNull(s.select(c, c, fresh))
+    }
+
+    @Test fun trustedProductionPinDoesNotAdmitDebuggableInstalledOrArchive() {
+        assertNull(OriginalInstallTrust.check(candidate(), installed().copy(debuggable=true), archive()))
+        assertNull(OriginalInstallTrust.check(candidate(), installed(),
+            archive().copy(identity=archive().identity.copy(debuggable=true))))
+        assertNotNull(OriginalInstallTrust.check(candidate(),installed(),archive()))
     }
 }
