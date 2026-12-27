@@ -331,7 +331,7 @@ internal class ApacheOriginalUpdateWire(private val current: () -> Boolean) :
             val manager = PoolingHttpClientConnectionManagerBuilder.create()
                 .setConnectionFactory(ManagedHttpClientConnectionFactory.builder().http1Config(config).build())
                 .setTlsSocketStrategy(ClientTlsStrategyBuilder.create()
-                    .setHostnameVerificationPolicy(HostnameVerificationPolicy.BOTH)
+                    .setHostVerificationPolicy(HostnameVerificationPolicy.BOTH)
                     .setHostnameVerifier(HttpsSupport.getDefaultHostnameVerifier())
                     .buildClassic())
                 .setDnsResolver(dns)
