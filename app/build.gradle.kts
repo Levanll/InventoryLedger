@@ -54,12 +54,32 @@ android {
     packaging {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
+            // Preserve upstream dependency notices instead of dropping them.
+            merges += setOf("/META-INF/LICENSE", "/META-INF/LICENSE.txt",
+                "/META-INF/NOTICE", "/META-INF/NOTICE.txt", "/META-INF/DEPENDENCIES")
         }
     }
 }
 
 dependencies {
     testImplementation("junit:junit:4.13.2")
+    // Inactive original updater HTTP transport; exact audited Apache classic
+    // dependency versions, no provider/codec fallback or logging backend.
+    implementation("org.apache.httpcomponents.client5:httpclient5:5.6.6") {
+        version { strictly("5.6.6") }
+    }
+    implementation("org.apache.httpcomponents.core5:httpcore5:5.4.4") {
+        version { strictly("5.4.4") }
+    }
+    implementation("org.apache.httpcomponents.core5:httpcore5-h2:5.4.4") {
+        version { strictly("5.4.4") }
+    }
+    implementation("org.slf4j:slf4j-api:1.7.36") {
+        version { strictly("1.7.36") }
+    }
+    runtimeOnly("org.slf4j:slf4j-nop:1.7.36") {
+        version { strictly("1.7.36") }
+    }
     androidTestImplementation(platform("androidx.compose:compose-bom:2024.06.00"))
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")
     androidTestImplementation("androidx.test:runner:1.6.2")
