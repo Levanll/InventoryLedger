@@ -7,6 +7,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentSender
+import android.content.IntentFilter
 import android.content.pm.ActivityInfo
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInstaller
@@ -370,7 +371,18 @@ internal object AndroidOriginalInstallerCallback {
         }
     }
 
-    private val resolverFlags=PackageManager.MATCH_SYSTEM_ONLY or PackageManager.MATCH_DEFAULT_ONLY
+    private val resolverFlags=PackageManager.MATCH_SYSTEM_ONLY or PackageManager.MATCH_DEFAULT_ONLY or
+        PackageManager.GET_RESOLVED_FILTER
+
+    /**
+     * Android14 ResolveInfo parcel omits isDefault. Keep the actual server
+     * MATCH_DEFAULT_ONLY query and require the returned matched filter's
+     * explicit default category and exact queried action. No visibility or
+     * other positive system/permission identity substitute.
+     */
+    internal fun acceptsMatchedFilter(filter:IntentFilter?,action:String?):Boolean=
+        filter!=null&&!action.isNullOrEmpty()&&
+        filter.hasCategory(Intent.CATEGORY_DEFAULT)&&filter.hasAction(action)
     private fun system(info:ApplicationInfo):Boolean=
         info.enabled&&info.uid>0&&info.uid!=Process.myUid()&&
         info.flags and (ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP)!=0&&
@@ -406,7 +418,7 @@ internal object AndroidOriginalInstallerCallback {
         val iterator=found.iterator()
         if(!iterator.hasNext())return null
         val only=iterator.next()
-        if(iterator.hasNext()||found.size!=1||!only.isDefault)return null
+        if(iterator.hasNext()||found.size!=1||!acceptsMatchedFilter(only.filter,intent.action))return null
         return exactActivity(app,only.activityInfo?:return null)
     }
 
