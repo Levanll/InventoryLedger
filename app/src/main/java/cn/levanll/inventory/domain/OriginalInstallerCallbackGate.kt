@@ -10,10 +10,11 @@ package cn.levanll.inventory.domain
  * still requires that owner and fresh native system target verification.
  */
 internal class OriginalInstallerCallbackGate(private val sessionId:Int,private val nonce:String,private val sdk:Int) {
-    init { require(sessionId>0&&nonce.length==64&&nonce.matches(Regex("[0-9a-f]{64}"))&&sdk in 24..36) }
+    init { require(sessionId>0&&nonce.length==64&&nonce.matches(Regex("[0-9a-f]{64}"))&&sdk in 24..34) }
 
     data class PrivilegedAction(val action:String,val packageName:String,val activityName:String,
-        val uid:Int,val sessionId:Int,val systemOnly:Boolean,val installPermission:Boolean)
+        val uid:Int,val sessionId:Int,val systemOnly:Boolean,val installPermission:Boolean,
+        val activityPermission:String?=null)
     enum class Terminal { SUCCESS_REPORTED, FAILED_REPORTED }
     sealed interface State {
         data object Reserved:State
@@ -29,14 +30,26 @@ internal class OriginalInstallerCallbackGate(private val sessionId:Int,private v
     private var state:State=State.Reserved
     private var pending:PendingAction?=null
     private var terminal:Terminal?=null
+    private var terminalStatus:Int?=null
+    private var commitStarted=false
+    private var retiredBeforeCall=false
     private var observedPending=false
     private var launched=false
     private var poisoned=false
 
     @Synchronized fun state():State=state
     @Synchronized fun beginCommit():Boolean {
-        if(state!==State.Reserved)return false
+        if(state!==State.Reserved||commitStarted||retiredBeforeCall)return false
+        commitStarted=true
         state=State.InFlight
+        return true
+    }
+    /** Atomic with beginCommit; detach alone does not prove no attempted call. */
+    @Synchronized fun retireReservedNoCall():Boolean {
+        if(commitStarted||retiredBeforeCall||
+            state!==State.Reserved&&state!==State.Detached)return false
+        retiredBeforeCall=true
+        pending=null;terminal=null;terminalStatus=null;state=State.Detached
         return true
     }
     private fun exact(id:Int,token:String):Boolean=id==sessionId&&token==nonce
@@ -47,10 +60,11 @@ internal class OriginalInstallerCallbackGate(private val sessionId:Int,private v
         identity.packageName.length in 1..255&&identity.packageName.matches(Regex("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+"))&&
         identity.activityName.length in 1..512&&
         identity.activityName.matches(Regex("""[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)+"""))&&
-        identity.uid>0&&identity.systemOnly&&identity.installPermission
+        identity.uid>0&&identity.systemOnly&&identity.installPermission&&
+        (identity.activityPermission==null||identity.activityPermission.length<=512)
 
     private fun poison(){
-        poisoned=true;pending=null;terminal=null
+        poisoned=true;pending=null;terminal=null;terminalStatus=null
         if(state!==State.InFlight)state=State.Hold
     }
 
@@ -60,9 +74,11 @@ internal class OriginalInstallerCallbackGate(private val sessionId:Int,private v
      * only recorded; no UI/cleanup publication before physical drain.
      */
     @Synchronized fun pending(id:Int,token:String,identity:PrivilegedAction):Boolean {
-        if(!exact(id,token)||terminal!=null||observedPending||poisoned||
-            state!==State.InFlight&&state!==State.DrainedAwaitingStatus)return false
+        if(!exact(id,token)||poisoned||
+            state!==State.InFlight&&state!==State.DrainedAwaitingStatus&&state !is State.Pending)return false
+        if(terminal!=null){if(state===State.InFlight)poison();return false}
         if(!valid(identity)){poison();return false}
+        if(observedPending){if(pending?.identity!=identity)poison();return false}
         observedPending=true
         val exact=PendingAction(identity)
         pending=exact
@@ -71,16 +87,29 @@ internal class OriginalInstallerCallbackGate(private val sessionId:Int,private v
     }
 
     @Synchronized fun terminal(id:Int,token:String,status:Int):Boolean {
-        if(!exact(id,token)||terminal!=null||poisoned||state===State.Reserved||state===State.Hold||
+        if(!exact(id,token)||poisoned||state===State.Reserved||state===State.Hold||
             state===State.Detached||state is State.Reported)return false
+        if(terminal!=null){
+            if(state===State.InFlight&&terminalStatus!=status)poison()
+            return false
+        }
         val report=when(status){
             0->Terminal.SUCCESS_REPORTED
-            in 1..8->Terminal.FAILED_REPORTED
+            in 1..7->Terminal.FAILED_REPORTED
+            8->if(sdk==34)Terminal.FAILED_REPORTED else {poison();return false}
             else->{poison();return false}
         }
-        terminal=report
+        terminal=report;terminalStatus=status
         pending=null
         if(state!==State.InFlight)state=State.Reported(report)
+        return true
+    }
+
+    /** Only the trusted exact native envelope adapter may report malformed current content. */
+    @Synchronized fun malformed(id:Int,token:String):Boolean {
+        if(!exact(id,token)||poisoned||
+            state===State.Detached||state===State.Hold||state is State.Reported)return false
+        poison()
         return true
     }
 
@@ -88,7 +117,7 @@ internal class OriginalInstallerCallbackGate(private val sessionId:Int,private v
     @Synchronized fun commitReturned(accepted:Boolean,drained:Boolean):Boolean {
         if(state!==State.InFlight)return false
         if(!accepted||!drained||poisoned){
-            pending=null;terminal=null;state=State.Hold
+            pending=null;terminal=null;terminalStatus=null;state=State.Hold
             return false
         }
         state=terminal?.let{State.Reported(it)}?:pending?.let{State.Pending(it)}?:State.DrainedAwaitingStatus
@@ -110,6 +139,6 @@ internal class OriginalInstallerCallbackGate(private val sessionId:Int,private v
 
     /** Revoke does not infer cancellation of an already attempted OS call. */
     @Synchronized fun detach(){
-        pending=null;terminal=null;state=State.Detached
+        pending=null;terminal=null;terminalStatus=null;state=State.Detached
     }
 }

@@ -711,7 +711,7 @@ internal class OriginalUpdateOwner(
         } },
         callbackFactory = { expected,nonce,sdk -> synchronized(lock) {
             if(state !is State.CommitReserved||a.permit!==expected||a.callbackMade||
-                nonce.length!=64||!nonce.matches(Regex("[0-9a-f]{64}"))||sdk !in 24..36||downloadCurrentLocked(a,task)==null||
+                nonce.length!=64||!nonce.matches(Regex("[0-9a-f]{64}"))||sdk !in 24..34||downloadCurrentLocked(a,task)==null||
                 state !is State.CommitReserved||a.permit!==expected||a.callbackMade)return@synchronized null
             val id=expected.reservation.record.session?.id?:return@synchronized null
             OriginalInstallerCallbackGate(id,nonce,sdk).also{a.callbackMade=true;a.callbackGate=it}

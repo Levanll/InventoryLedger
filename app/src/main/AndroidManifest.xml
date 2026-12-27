@@ -25,6 +25,20 @@
         数据库会被同步到 Google 云端，与该主张矛盾。
         代价：换机不能靠系统备份恢复，需重新录入（README 已如实说明）。
     -->
+    <!-- Narrow package visibility for the dormant normal system installer actions only. -->
+    <queries>
+        <intent>
+            <action android:name="android.content.pm.action.CONFIRM_PERMISSIONS" />
+        </intent>
+        <intent>
+            <action android:name="android.content.pm.action.CONFIRM_INSTALL" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.INSTALL_PACKAGE" />
+            <data android:scheme="content"
+                android:mimeType="application/vnd.android.package-archive" />
+        </intent>
+    </queries>
     <application
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
@@ -43,6 +57,10 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- Explicit private callback only; no filter or active updater caller. -->
+        <receiver android:name=".domain.OriginalInstallerStatusReceiver"
+            android:exported="false" />
 
         <!--
             FileProvider：把 cacheDir/updates 下下载好的 APK 以 content:// 暴露给系统安装器。

@@ -47,7 +47,7 @@ class OriginalInstallerCallbackGateTest {
             assertFalse(g.commitReturned(true,true))
             assertEquals(OriginalInstallerCallbackGate.State.Hold,g.state())
         }
-        for(sdk in listOf(24,28,29,34,35,36)){
+        for(sdk in listOf(24,28,29,34)){
             val g=gate(sdk);assertTrue(g.beginCommit());assertTrue(g.pending(id,nonce,action(sdk)))
             assertTrue(g.commitReturned(true,true))
             val p=(g.state() as OriginalInstallerCallbackGate.State.Pending).exact
@@ -63,5 +63,86 @@ class OriginalInstallerCallbackGateTest {
         val h=gate();assertTrue(h.beginCommit());assertFalse(h.terminal(id,nonce,999))
         assertFalse(h.commitReturned(true,true))
         assertEquals(OriginalInstallerCallbackGate.State.Hold,h.state())
+    }
+    @Test fun exactMalformedEnvelopePoisonsCurrentBeforeOrDuringCallNeverStaleOrReported() {
+        val reserved=gate()
+        assertFalse(reserved.malformed(id,"34".repeat(32)))
+        assertFalse(reserved.malformed(id+1,nonce))
+        assertTrue(reserved.malformed(id,nonce))
+        assertEquals(OriginalInstallerCallbackGate.State.Hold,reserved.state())
+        assertFalse(reserved.beginCommit())
+        val active=gate()
+        assertTrue(active.beginCommit())
+        assertTrue(active.pending(id,nonce,action()))
+        assertFalse(active.malformed(id+1,nonce))
+        assertTrue(active.malformed(id,nonce))
+        assertFalse(active.commitReturned(true,true))
+        assertEquals(OriginalInstallerCallbackGate.State.Hold,active.state())
+        val terminal=gate()
+        assertTrue(terminal.beginCommit());assertTrue(terminal.terminal(id,nonce,0))
+        assertFalse(terminal.terminal(id,nonce,0)) // exact duplicate is inert
+        assertTrue(terminal.malformed(id,nonce))
+        assertFalse(terminal.commitReturned(true,true))
+        assertEquals(OriginalInstallerCallbackGate.State.Hold,terminal.state())
+        val reported=gate()
+        assertTrue(reported.beginCommit());assertTrue(reported.terminal(id,nonce,0))
+        assertTrue(reported.commitReturned(true,true))
+        assertFalse(reported.malformed(id,nonce))
+        assertEquals(OriginalInstallerCallbackGate.State.Reported(OriginalInstallerCallbackGate.Terminal.SUCCESS_REPORTED),reported.state())
+    }
+    @Test fun atomicNoCallRetirementCannotRacePastCommitAdmissionOrRepeat() {
+        val retired=gate()
+        assertTrue(retired.retireReservedNoCall())
+        assertFalse(retired.beginCommit());assertFalse(retired.retireReservedNoCall())
+        val attempted=gate()
+        assertTrue(attempted.beginCommit())
+        assertFalse(attempted.retireReservedNoCall())
+        attempted.detach()
+        assertFalse(attempted.retireReservedNoCall())
+        val detached=gate()
+        detached.detach()
+        assertTrue(detached.retireReservedNoCall())
+        assertFalse(detached.retireReservedNoCall());assertFalse(detached.beginCommit())
+    }
+    @Test fun contradictoryTerminalBeforePhysicalDrainHoldsButExactDuplicateIsInert() {
+        val exact=gate()
+        assertTrue(exact.beginCommit());assertTrue(exact.terminal(id,nonce,0))
+        assertFalse(exact.terminal(id,nonce,0));assertTrue(exact.commitReturned(true,true))
+        val contradictory=gate()
+        assertTrue(contradictory.beginCommit());assertTrue(contradictory.terminal(id,nonce,1))
+        assertFalse(contradictory.terminal(id,nonce,2))
+        assertFalse(contradictory.commitReturned(true,true))
+        val pendingAfterTerminal=gate()
+        assertTrue(pendingAfterTerminal.beginCommit());assertTrue(pendingAfterTerminal.terminal(id,nonce,0))
+        assertFalse(pendingAfterTerminal.pending(id,nonce,action()))
+        assertFalse(pendingAfterTerminal.commitReturned(true,true))
+        for(sdk in listOf(23,35,36,37))assertTrue(runCatching{gate(sdk)}.isFailure)
+    }
+    @Test fun conflictingExactPendingAfterDrainPoisonsBeforeUserCanConsume() {
+        val same=gate()
+        assertTrue(same.beginCommit());assertTrue(same.pending(id,nonce,action()))
+        assertTrue(same.commitReturned(true,true))
+        val exact=(same.state() as OriginalInstallerCallbackGate.State.Pending).exact
+        assertFalse(same.pending(id,nonce,action()))
+        assertSame(exact,(same.state() as OriginalInstallerCallbackGate.State.Pending).exact)
+        val conflict=gate()
+        assertTrue(conflict.beginCommit());assertTrue(conflict.pending(id,nonce,action()))
+        assertTrue(conflict.commitReturned(true,true))
+        val stale=(conflict.state() as OriginalInstallerCallbackGate.State.Pending).exact
+        assertFalse(conflict.pending(id,nonce,action().copy(uid=1001)))
+        assertEquals(OriginalInstallerCallbackGate.State.Hold,conflict.state())
+        assertNull(conflict.consumePending(stale,action(),true))
+    }
+    @Test fun currentCallbackFatalOrCancellationPoisonsBeforeOriginalThrowableEscapes() {
+        for(failure in listOf(AssertionError("synthetic"),java.util.concurrent.CancellationException("synthetic"))){
+            val current=gate()
+            assertTrue(current.beginCommit());assertTrue(current.terminal(id,nonce,0))
+            val thrown=runCatching{
+                AndroidOriginalInstallerCallback.captureExactCurrent(current,id,nonce){throw failure}
+            }.exceptionOrNull()
+            assertSame(failure,thrown)
+            assertFalse(current.commitReturned(true,true))
+            assertEquals(OriginalInstallerCallbackGate.State.Hold,current.state())
+        }
     }
 }
