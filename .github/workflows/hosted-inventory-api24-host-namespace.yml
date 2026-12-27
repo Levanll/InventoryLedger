@@ -1,0 +1,61 @@
+name: Inventory API24 host namespace no-app capability (isolated)
+
+on:
+  push:
+    branches: [qa/inventory-api24-host-ns-20261227-r2]
+
+permissions: {}
+
+jobs:
+  observe-api24-host-isolation-no-app:
+    if: github.repository == 'Levanll/InventoryLedger' && github.ref == 'refs/heads/qa/inventory-api24-host-ns-20261227-r2' && github.run_attempt == '1'
+    permissions:
+      contents: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 22
+    steps:
+      - name: Admit first hosted attempt before any action
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$RUNNER_OS" = Linux
+          test "$(id -u)" != 0
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify exact no-app source-only paths
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-list --parents -n1 HEAD)" = "$GITHUB_SHA b062d65ed47021b488b1ddc29a4e006d97cd4f3c"
+          test "$(git rev-parse 'HEAD^1^{tree}')" = 18b3fb6a444103f1b097c3ffa5fa08070e3c8c8f
+          test "$(git diff --name-status HEAD^1 HEAD)" = "$(printf 'A\t.github/qa/inventory-api24-host-namespace.py\nA\t.github/qa/inventory-api24-host-namespace.sh\nA\t.github/workflows/hosted-inventory-api24-host-namespace.yml')"
+          test "$(git rev-parse HEAD:.github/qa/inventory-api24-host-namespace.py)" = 96d4122520524827002cbd9abb1c00f5b4f1378d
+          test "$(git rev-parse HEAD:.github/qa/inventory-api24-host-namespace.sh)" = 3ade736b85f9d04965574dd1b7203ebe60399824
+          test -z "$(git status --porcelain --untracked-files=all)"
+          echo QA_NS_EXACT_SOURCE=PASS
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install official exact API24 AOSP system image before private namespace
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk="${ANDROID_SDK_ROOT:-${ANDROID_HOME:?Android SDK unavailable}}"
+          manager=""
+          for d in "$sdk/cmdline-tools/latest/bin" "$sdk/cmdline-tools/12.0/bin" "$sdk/tools/bin"; do
+            if test -x "$d/sdkmanager" && test -x "$d/avdmanager"; then manager="$d"; break; fi
+          done
+          test -n "$manager"
+          timeout 8m "$manager/sdkmanager" --sdk_root="$sdk" --install emulator platform-tools 'system-images;android-24;default;x86_64' </dev/null
+      - name: One unprivileged host namespace no-app capability attempt and exact cleanup
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash .github/qa/inventory-api24-host-namespace.sh
