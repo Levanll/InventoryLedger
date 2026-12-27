@@ -362,7 +362,7 @@ internal class AndroidPrivateUpdateStore(
             pathStat()
             // Keep anchor live until exact unlink and absence/nlink0 are observed.
             val pinned = anchor ?: throw IOException("Private update anchor unavailable")
-            identity { Os.unlink(file.path) }
+            identity { Os.remove(file.path) }
             discarded = true
             identity {
                 val absent = try { Os.lstat(file.path); false } catch (e: ErrnoException) {
