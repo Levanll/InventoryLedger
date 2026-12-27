@@ -30,6 +30,10 @@ internal class AndroidOriginalArchiveInspector(
 
     internal fun download(): OriginalPrivateFileStage.Result = stage.stage()
     internal fun discard(receipt: OriginalPrivateFileStage.Receipt): OriginalPrivateFileStage.Result = stage.discard(receipt)
+
+    /** Exact terminal witness from this composite; native uncertainty always wins. */
+    internal fun finishRetirement(receipt: OriginalPrivateFileStage.Receipt): Boolean =
+        stage.finishRetirement(receipt) && !cleanupUnconfirmed
     internal data class MetadataOnly(val packageName: String, val versionName: String, val versionCode: Long)
 
     companion object {

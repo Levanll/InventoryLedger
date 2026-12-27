@@ -6,6 +6,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.awaitCancellation
 
 /**
  * Inactive native legacy-setting adapter. This must be the sole process writer
@@ -30,7 +31,8 @@ internal object AndroidOriginalUpdateRuntime {
 
     internal class Bound internal constructor(
         internal val factory: CheckWireFactory,
-        private val store: LegacyStore
+        private val store: LegacyStore,
+        private val app: Context
     ) {
         private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         private lateinit var ownerRef: OriginalUpdateOwner
@@ -71,6 +73,71 @@ internal object AndroidOriginalUpdateRuntime {
                 }
             }
         }
+
+        /**
+         * Inactive actual D1/D3/D4 delivery, same exact process owner.
+         * Retains only the native Inspector/receipt in the owning worker;
+         * verified data stays private until future explicit action/cleanup.
+         * No production UI caller, permission request or installer permit.
+         */
+        suspend fun download(expected: OriginalUpdateOwner.CandidateReceipt): Boolean =
+            owner.beginDownload(expected) { grant ->
+                var inspector: AndroidOriginalArchiveInspector? = null
+                var source: OriginalPrivateFileStage.Receipt? = null
+                var primary: Throwable? = null
+                fun record(t: Throwable) {
+                    if (primary == null || rank(t) > rank(primary!!)) primary = t
+                }
+                fun quarantine() {
+                    try { owner.quarantinePhysical() } catch (t: Throwable) { record(t) }
+                }
+                try {
+                    if (!grant.current(grant.selection)) return@beginDownload
+                    val wire = try { factory.create { grant.current(grant.selection) } }
+                    catch (t: Throwable) { record(t); quarantine(); throw t }
+                    try {
+                        if (!grant.current(grant.selection)) return@beginDownload
+                        val native = AndroidOriginalArchiveInspector(app,grant.selection,grant,
+                            OriginalBoundedTransport(wire))
+                        inspector = native
+                        source = (native.download() as? OriginalPrivateFileStage.Result.Ready)?.receipt
+                    } catch (t: Throwable) {
+                        record(t)
+                        throw t
+                    } finally {
+                        // Close the exact transport before publishing verified
+                        // download eligibility. The owned sealed file remains.
+                        try { wire.close() } catch (t: Throwable) { record(t); quarantine() }
+                        try { if (wire.cleanupUnconfirmed) quarantine() }
+                        catch (t: Throwable) { record(t); quarantine() }
+                        primary?.let { throw it }
+                    }
+                    val native = inspector ?: return@beginDownload
+                    val exact = source ?: return@beginDownload
+                    if (!grant.current(grant.selection) || native.cleanupUnconfirmed) return@beginDownload
+                    val checked = native.verify(exact) ?: return@beginDownload
+                    if (native.cleanupUnconfirmed || !grant.accept(exact,checked)) return@beginDownload
+                    // Future reviewed installer commands will be serialized
+                    // here. This phase can only retain and explicitly discard.
+                    awaitCancellation()
+                } catch (t: Throwable) {
+                    record(t)
+                    throw t
+                } finally {
+                    val native = inspector
+                    val exact = source
+                    if (native != null) {
+                        if (exact != null) {
+                            try {
+                                if (!native.finishRetirement(exact)) quarantine()
+                            } catch (t: Throwable) { record(t); quarantine() }
+                        }
+                        try { observePhysicalCleanup(native) }
+                        catch (t: Throwable) { record(t); quarantine() }
+                    }
+                    primary?.let { throw it }
+                }
+            }
 
         private fun rank(t: Throwable): Int = when (t) {
             is Error -> 3
@@ -113,7 +180,7 @@ internal object AndroidOriginalUpdateRuntime {
             return@synchronized old
         }
         val prefs = app.getSharedPreferences(OriginalUpdateCheckPolicy.PREF, Context.MODE_PRIVATE)
-        Bound(factory, LegacyStore(prefs)).also { instance = it }
+        Bound(factory, LegacyStore(prefs), app).also { instance = it }
     }
 
     internal class LegacyStore internal constructor(

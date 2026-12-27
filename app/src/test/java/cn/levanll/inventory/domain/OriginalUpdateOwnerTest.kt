@@ -533,4 +533,142 @@ class OriginalUpdateOwnerTest {
             } finally { owner.dispose();scope.cancel() }
         }
     }
+
+    private fun checkedCandidate(): OriginalInstallTrust.Checked {
+        val c = candidate()
+        val old = OriginalInstallTrust.Identity(t.PACKAGE,"1.4.4",10L,listOf(t.SIGNER),false)
+        val newer = OriginalInstallTrust.Identity(t.PACKAGE,"1.4.5",11L,listOf(t.SIGNER),false)
+        return OriginalInstallTrust.check(c,old,OriginalInstallTrust.ArchiveObservation(
+            c.descriptor.bytes,c.descriptor.sha256,newer,true)) ?: error("invalid synthetic fixture")
+    }
+
+    @Test fun onePhysicalDownloadGrantSequenceReceiptAndDrainBeforeNewConsent() = runBlocking {
+        withTimeout(10_000) {
+            val store = FakeStore(mapOf(p.ENABLED to true))
+            val scope = CoroutineScope(coroutineContext + SupervisorJob())
+            val owner = OriginalUpdateOwner(scope,Dispatchers.Default,store,{100L}) { ticket,gate,_ -> admit(ticket,gate) }
+            val held = CompletableDeferred<OriginalUpdateOwner.DownloadGrant>()
+            val cleaning = CompletableDeferred<Unit>()
+            val drain = CompletableDeferred<Unit>()
+            val calls = AtomicInteger()
+            try {
+                assertTrue(owner.start(manual,installed))
+                val receipt = awaitVerified(owner)
+                // Pure observation ensures the previous check Job actually drained.
+                awaitSelected(owner,receipt)
+                assertTrue(owner.beginDownload(receipt) { grant ->
+                    calls.incrementAndGet()
+                    try {
+                        val sel=grant.selection
+                        assertTrue(grant.current(sel))
+                        assertFalse(grant.authorize(sel,OriginalBoundedTransport.Purpose.APK_CDN))
+                        assertFalse(grant.authorize(sel,OriginalBoundedTransport.Purpose.LATEST))
+                        assertTrue(grant.authorize(sel,OriginalBoundedTransport.Purpose.APK))
+                        assertFalse(grant.authorize(sel,OriginalBoundedTransport.Purpose.APK))
+                        assertTrue(grant.authorize(sel,OriginalBoundedTransport.Purpose.APK_CDN))
+                        assertFalse(grant.authorize(sel,OriginalBoundedTransport.Purpose.APK_CDN))
+                        val checked=checkedCandidate()
+                        val token=Any()
+                        val bad=OriginalPrivateFileStage.Receipt(sel,token,checked.archive.bytes+1L,checked.archive.sha256)
+                        assertFalse(grant.accept(bad,checked))
+                        val exact=OriginalPrivateFileStage.Receipt(sel,token,checked.archive.bytes,checked.archive.sha256)
+                        assertTrue(grant.accept(exact,checked))
+                        assertFalse(grant.accept(exact,checked))
+                        assertFalse(grant.authorize(sel,OriginalBoundedTransport.Purpose.APK_CDN))
+                        held.complete(grant)
+                        kotlinx.coroutines.awaitCancellation()
+                    } finally {
+                        cleaning.complete(Unit)
+                        kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { drain.await() }
+                    }
+                })
+                val grant=held.await()
+                val state=owner.state() as OriginalUpdateOwner.State.Downloaded
+                assertSame(grant.selection,state.selection.selection)
+                assertFalse(owner.beginDownload(receipt){ error("duplicate worker") })
+                assertFalse(owner.start(manual,installed))
+                assertNull(owner.select(receipt))
+                val disable=async { owner.changeConsent(false) }
+                cleaning.await()
+                while(store.snapshot()[p.ENABLED] != false) delay(1)
+                assertFalse(grant.current(grant.selection))
+                val enable=async(start=CoroutineStart.UNDISPATCHED) { owner.changeConsent(true) }
+                assertFalse(enable.isCompleted)
+                assertEquals(false,store.snapshot()[p.ENABLED])
+                assertFalse(owner.start(manual,installed))
+                drain.complete(Unit)
+                assertEquals(OriginalUpdateOwner.ConsentResult.DETACHED,disable.await())
+                assertEquals(OriginalUpdateOwner.ConsentResult.SAVED,enable.await())
+                assertFalse(owner.cancelDownload(state.selection))
+                assertFalse(grant.authorize(grant.selection,OriginalBoundedTransport.Purpose.APK))
+                assertFalse(owner.beginDownload(receipt){error("stale worker")})
+                assertEquals(1,calls.get())
+            } finally { drain.complete(Unit);owner.dispose();scope.cancel() }
+        }
+    }
+
+    @Test fun exactDownloadCancelAndTimestampDriftRejectLateReceipt() = runBlocking {
+        withTimeout(10_000) {
+            val store=FakeStore(mapOf(p.ENABLED to true))
+            val scope=CoroutineScope(coroutineContext+SupervisorJob())
+            val owner=OriginalUpdateOwner(scope,Dispatchers.Default,store,{100L}) { ticket,gate,_ -> admit(ticket,gate) }
+            val held=CompletableDeferred<OriginalUpdateOwner.DownloadGrant>()
+            val release=CompletableDeferred<Unit>()
+            val rejected=CompletableDeferred<Boolean>()
+            try {
+                assertTrue(owner.start(manual,installed))
+                val receipt=awaitVerified(owner)
+                awaitSelected(owner,receipt)
+                assertTrue(owner.beginDownload(receipt) { grant ->
+                    assertTrue(grant.authorize(grant.selection,OriginalBoundedTransport.Purpose.APK))
+                    held.complete(grant)
+                    release.await()
+                    val checked=checkedCandidate()
+                    val exact=OriginalPrivateFileStage.Receipt(grant.selection,Any(),checked.archive.bytes,checked.archive.sha256)
+                    rejected.complete(!grant.accept(exact,checked))
+                })
+                val grant=held.await()
+                val state=owner.state() as OriginalUpdateOwner.State.Downloading
+                store.external(p.LAST_CHECK,101L)
+                release.complete(Unit)
+                assertTrue(rejected.await())
+                assertFalse(grant.current(grant.selection))
+                assertFalse(owner.cancelDownload(state.selection))
+                assertEquals(OriginalUpdateOwner.State.Unavailable,owner.state())
+                assertFalse(owner.start(manual,installed))
+            } finally {release.complete(Unit);owner.dispose();scope.cancel()}
+        }
+    }
+
+    @Test fun explicitDownloadCancelInvalidatesBeforeOwnedWorkerDrain() = runBlocking {
+        withTimeout(10_000) {
+            val store=FakeStore(mapOf(p.ENABLED to true))
+            val scope=CoroutineScope(coroutineContext+SupervisorJob())
+            val owner=OriginalUpdateOwner(scope,Dispatchers.Default,store,{100L}) { ticket,gate,_ -> admit(ticket,gate) }
+            val held=CompletableDeferred<OriginalUpdateOwner.DownloadGrant>()
+            val cleanup=CompletableDeferred<Unit>()
+            val drain=CompletableDeferred<Unit>()
+            try {
+                assertTrue(owner.start(manual,installed))
+                val receipt=awaitVerified(owner)
+                awaitSelected(owner,receipt)
+                assertTrue(owner.beginDownload(receipt) { grant ->
+                    try {held.complete(grant);kotlinx.coroutines.awaitCancellation()}
+                    finally {cleanup.complete(Unit);kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable){drain.await()}}
+                })
+                val grant=held.await()
+                val state=owner.state() as OriginalUpdateOwner.State.Downloading
+                val cancel=async {owner.cancelDownload(state.selection)}
+                cleanup.await()
+                assertFalse(cancel.isCompleted)
+                assertFalse(grant.current(grant.selection))
+                assertFalse(owner.start(manual,installed))
+                assertFalse(owner.cancelDownload(state.selection))
+                assertEquals(true,store.snapshot()[p.ENABLED])
+                drain.complete(Unit)
+                assertTrue(cancel.await())
+                assertFalse(owner.beginDownload(receipt){error("stale")})
+            } finally {drain.complete(Unit);owner.dispose();scope.cancel()}
+        }
+    }
 }

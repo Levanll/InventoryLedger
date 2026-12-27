@@ -604,4 +604,56 @@ class OriginalPrivateFileStageTest {
         rejected(unknown.stage.stage(),false)
         assertTrue(unknown.stage.cleanupUnconfirmed)
     }
+
+    @Test fun revocationDuringRecheckRetiresExactReceiptOnceWithoutFalseQuarantine() {
+        val f=Fixture()
+        val result=ready(f.stage.stage())
+        val lease=f.storage.owned
+        val forged=OriginalPrivateFileStage.Receipt(result.selection,result.fileToken,result.bytes,result.sha256)
+        // Native verifier's pre/post closed readback can observe a revoke
+        // and consume the exact receipt before the outer composite returns null.
+        lease.readEffect={f.live=false}
+        rejected(f.stage.recheck(result))
+        assertEquals(1,lease.discarded)
+        assertEquals(OriginalPrivateFileStage.Result.NotAdmitted,f.stage.discard(result))
+        assertFalse(f.stage.finishRetirement(forged))
+        assertTrue(f.stage.finishRetirement(result))
+        assertFalse(f.stage.finishRetirement(result))
+        assertEquals(1,lease.discarded)
+        assertFalse(f.stage.cleanupUnconfirmed)
+    }
+
+    @Test fun ordinarySignatureRejectionAfterGoodRecheckFinishesKnownExactReceipt() {
+        val f=Fixture()
+        val result=ready(f.stage.stage())
+        assertSame(result,ready(f.stage.recheck(result)))
+        // Exercise actual C1 policy with a synthetic signed but foreign
+        // archive identity after successful bounded byte recheck. This is
+        // not a real APK/PM observation. The outer worker still owns cleanup.
+        val installed=OriginalInstallTrust.Identity(OriginalUpdateTrust.PACKAGE,"1.4.4",10L,
+            listOf(OriginalUpdateTrust.SIGNER),false)
+        val foreign=OriginalInstallTrust.Identity(OriginalUpdateTrust.PACKAGE,"1.4.5",11L,
+            listOf("34".repeat(32)),false)
+        assertNull(OriginalInstallTrust.check(candidate,installed,
+            OriginalInstallTrust.ArchiveObservation(result.bytes,result.sha256,foreign,true)))
+        assertTrue(f.stage.finishRetirement(result))
+        assertFalse(f.stage.finishRetirement(result))
+        assertEquals(1,f.storage.owned.discarded)
+        assertFalse(f.stage.cleanupUnconfirmed)
+    }
+
+    @Test fun unknownRetirementNeverBecomesVerifiedByNotAdmittedOrMatchingToken() {
+        val f=Fixture()
+        val result=ready(f.stage.stage())
+        f.storage.owned.cleanupOk=false
+        f.live=false
+        rejected(f.stage.recheck(result),false)
+        assertTrue(f.stage.cleanupUnconfirmed)
+        assertEquals(OriginalPrivateFileStage.Result.NotAdmitted,f.stage.discard(result))
+        assertFalse(f.stage.finishRetirement(result))
+        assertFalse(f.stage.finishRetirement(OriginalPrivateFileStage.Receipt(
+            result.selection,result.fileToken,result.bytes,result.sha256)))
+        assertEquals(1,f.storage.owned.discarded)
+        assertTrue(f.stage.cleanupUnconfirmed)
+    }
 }

@@ -54,6 +54,9 @@ internal class OriginalPrivateFileStage(
     private var attempted = false
     private var lease: Lease? = null
     private var receipt: Receipt? = null
+    // Only the exact previously minted receipt, and only verified physical
+    // retirement. Consumed by the owning worker's finalization once.
+    private var verifiedRetirement: Receipt? = null
     private var identityUncertain = false
     private val uncertainCleanup = AtomicBoolean()
     /** Sticky even when a fatal/cancel escapes instead of a Result. */
@@ -156,6 +159,24 @@ internal class OriginalPrivateFileStage(
         }
     }
 
+    /**
+     * Finalize the exact owned receipt once. A prior recheck/copy may already
+     * have removed this exact object on revocation or failure. Consume only
+     * its referential verified terminal witness, never a generic NotAdmitted
+     * or a token-equivalent receipt, and never repeat a physical deletion.
+     */
+    fun finishRetirement(expectedReceipt: Receipt): Boolean {
+        if (!gate.compareAndSet(false, true)) return false
+        try {
+            if (receipt === expectedReceipt) {
+                rejectAndDiscard(Rejection(), false)
+            }
+            if (verifiedRetirement !== expectedReceipt) return false
+            verifiedRetirement = null
+            return !cleanupUnconfirmed
+        } finally { gate.set(false) }
+    }
+
     private fun requireSafe(ok: Boolean) { if (!ok) throw Rejection() }
     private fun requireCurrent() = requireSafe(owner.current(selection))
 
@@ -245,6 +266,7 @@ internal class OriginalPrivateFileStage(
 
     private fun rejectAndDiscard(failure: Throwable, noKnownObject: Boolean): Result.Rejected {
         val old = lease
+        val retired = receipt
         lease = null
         receipt = null
         var primary = failure
@@ -262,6 +284,8 @@ internal class OriginalPrivateFileStage(
             }
         }
         if (!cleaned) uncertainCleanup.set(true)
+        if (retired != null && old != null && cleaned && !cleanupUnconfirmed)
+            verifiedRetirement = retired
         if (primary is CancellationException || primary is Error) throw primary
         if (primary !is Exception) throw primary
         return Result.Rejected(cleaned)

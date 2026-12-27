@@ -47,6 +47,11 @@ internal class OriginalUpdateOwner(
                 installed: Installed): OriginalUpdateTrust.Candidate?
     }
 
+    /** Trusted worker only; never accept UI-created file or signature assertions. */
+    fun interface DownloadWork {
+        suspend fun run(grant: DownloadGrant)
+    }
+
     class CandidateReceipt internal constructor(
         val ticket: OriginalUpdateCheckSession.Ticket,
         val reservedLast: Long,
@@ -65,6 +70,8 @@ internal class OriginalUpdateOwner(
         data object Unavailable : State
         data class Refused(val reason: OriginalUpdateCheckPolicy.Denial) : State
         data class Verified(val receipt: CandidateReceipt) : State
+        data class Downloading(val selection: DownloadSelection) : State
+        data class Downloaded(val selection: DownloadSelection) : State
     }
 
     enum class ConsentResult { SAVED, UNVERIFIED, DETACHED }
@@ -75,6 +82,11 @@ internal class OriginalUpdateOwner(
     private val install = OriginalInstallSession()
     private var state: State = State.Idle
     private var active: Active? = null
+    private class DownloadActive(val choice: DownloadSelection) {
+        var phase = 0
+        var accepted = false
+    }
+    private var download: DownloadActive? = null
     /** Kept until actual Job completion, even when logical owner is detached. */
     private var physical: Job? = null
     private var receipt: CandidateReceipt? = null
@@ -390,7 +402,7 @@ internal class OriginalUpdateOwner(
         val caller = currentCoroutineContext()
         caller.ensureActive()
         synchronized(lock) {
-            if (!liveScopeLocked() || blocked || transition != null || receipt !== expected || physical?.isCompleted == false)
+            if (!liveScopeLocked() || blocked || transition != null || download != null || receipt !== expected || physical?.isCompleted == false)
                 return@synchronized null
             val raw = read()
             caller.ensureActive()
@@ -414,7 +426,7 @@ internal class OriginalUpdateOwner(
         }
     }
 
-    /** Later D3 must also reserve/attach its own physical task in this same owner. */
+    /** Legacy pure selection observation; no authority for an active physical worker. */
     suspend fun currentSelection(expected: DownloadSelection): Boolean = withContext(worker) {
         val caller = currentCoroutineContext()
         caller.ensureActive()
@@ -433,6 +445,177 @@ internal class OriginalUpdateOwner(
                 liveScopeLocked() && selected === expected && !blocked && transition == null
             }
         }
+    }
+
+    /**
+     * One exact selected check receipt, one physical worker from download to
+     * explicit cancellation/cleanup. No later work may start until its actual
+     * Job completes. This phase exposes no installer permit or path.
+     */
+    suspend fun beginDownload(expected: CandidateReceipt, workerWork: DownloadWork): Boolean = withContext(worker) {
+        val caller = currentCoroutineContext()
+        caller.ensureActive()
+        val prepared = synchronized(lock) {
+            if (!liveScopeLocked() || blocked || transition != null || active != null ||
+                download != null || receipt !== expected || state !is State.Verified ||
+                physical?.isCompleted == false) return@synchronized null
+            val raw = read()
+            caller.ensureActive()
+            if (!liveScopeLocked() || blocked || transition != null || active != null ||
+                download != null || receipt !== expected || physical?.isCompleted == false)
+                return@synchronized null
+            if (raw == null || !matches(raw, expected.reservedLast)) {
+                blocked = true
+                invalidateLocked(State.Unavailable)
+                return@synchronized null
+            }
+            val choice = install.select(expected.completion, expected.completion, raw)
+                ?: return@synchronized null
+            val a = DownloadActive(DownloadSelection(expected, choice))
+            selected = a.choice
+            download = a
+            state = State.Downloading(a.choice)
+            val job = scope.launch(worker, start = CoroutineStart.LAZY) { executeDownload(a, workerWork) }
+            try { caller.ensureActive() } catch (e: CancellationException) {
+                if (download === a) invalidateLocked(State.Unavailable)
+                job.cancel()
+                throw e
+            }
+            if (!liveScopeLocked() || download !== a || selected !== a.choice ||
+                blocked || transition != null || physical?.isCompleted == false) {
+                if (download === a) invalidateLocked(State.Unavailable)
+                job.cancel()
+                return@synchronized null
+            }
+            physical = job
+            job.invokeOnCompletion {
+                synchronized(lock) {
+                    if (physical === job) physical = null
+                    if (download === a) invalidateLocked(State.Unavailable)
+                }
+            }
+            if (!liveScopeLocked() || download !== a || physical !== job || blocked || transition != null) {
+                if (download === a) invalidateLocked(State.Unavailable)
+                job.cancel()
+                return@synchronized null
+            }
+            a to job
+        } ?: return@withContext false
+        val (a, job) = prepared
+        val admitted = try {
+            synchronized(lock) {
+                caller.ensureActive()
+                liveScopeLocked() && download === a && selected === a.choice && physical === job &&
+                    !blocked && transition == null
+            }
+        } catch (e: CancellationException) {
+            synchronized(lock) { if (download === a) invalidateLocked(State.Unavailable) }
+            job.cancel()
+            throw e
+        }
+        if (!admitted) {
+            synchronized(lock) { if (download === a) invalidateLocked(State.Unavailable) }
+            job.cancel()
+            return@withContext false
+        }
+        // Same launch linearization as check: subsequent revoke detaches and
+        // cancels this exact LAZY Job before it can perform a gated operation.
+        job.start()
+    }
+
+    private fun downloadCurrentLocked(a: DownloadActive, task: CoroutineContext): Map<String, Any?>? {
+        if (!task.isActive || !liveScopeLocked() || blocked || transition != null ||
+            download !== a || selected !== a.choice || receipt !== a.choice.receipt) return null
+        val raw = read()
+        if (!task.isActive || !liveScopeLocked() || blocked || transition != null ||
+            download !== a || selected !== a.choice || receipt !== a.choice.receipt) return null
+        if (raw == null || !matches(raw, a.choice.receipt.reservedLast)) {
+            blocked = true
+            invalidateLocked(State.Unavailable)
+            return null
+        }
+        return raw
+    }
+
+    /** This capability only exists while the exact owning task is active. */
+    class DownloadGrant internal constructor(
+        val selection: OriginalInstallSession.Selection,
+        private val currentGate: (OriginalInstallSession.Selection) -> Boolean,
+        private val requestGate: (OriginalInstallSession.Selection, OriginalBoundedTransport.Purpose) -> Boolean,
+        private val receiptGate: (OriginalPrivateFileStage.Receipt, OriginalInstallTrust.Checked) -> Boolean
+    ) : OriginalBoundedTransport.DownloadOwner {
+        override fun current(selection: OriginalInstallSession.Selection): Boolean = currentGate(selection)
+        override fun authorize(selection: OriginalInstallSession.Selection,
+                               purpose: OriginalBoundedTransport.Purpose): Boolean = requestGate(selection,purpose)
+
+        /** Trusted native D3 + D4 receipt only. No installer permit or path. */
+        fun accept(source: OriginalPrivateFileStage.Receipt, checked: OriginalInstallTrust.Checked): Boolean =
+            receiptGate(source,checked)
+    }
+
+    private fun downloadGrant(a: DownloadActive, task: CoroutineContext) = DownloadGrant(a.choice.selection,
+        currentGate = { selection -> synchronized(lock) {
+            selection === a.choice.selection && downloadCurrentLocked(a, task) != null
+        } },
+        requestGate = { selection, purpose -> synchronized(lock) {
+            if (selection !== a.choice.selection || a.accepted || downloadCurrentLocked(a, task) == null || a.accepted)
+                return@synchronized false
+            val next = when {
+                a.phase == 0 && purpose == OriginalBoundedTransport.Purpose.APK -> 1
+                a.phase == 1 && purpose == OriginalBoundedTransport.Purpose.APK_CDN -> 2
+                else -> return@synchronized false
+            }
+            a.phase = next
+            true
+        } },
+        receiptGate = { source, checked -> synchronized(lock) {
+            // Structural and exact provenance bindings, not independent
+            // signature or bytes verification of an arbitrary worker result.
+            if (a.accepted || a.phase !in 1..2 || source.selection !== a.choice.selection ||
+                source.bytes != checked.archive.bytes || source.sha256 != checked.archive.sha256)
+                return@synchronized false
+            val raw = downloadCurrentLocked(a, task) ?: return@synchronized false
+            if (a.accepted || a.phase !in 1..2) return@synchronized false
+            val accepted = install.acceptReceipt(a.choice.selection, a.choice.receipt.completion,
+                source.fileToken, checked.installed, checked.archive, raw)
+            if (accepted == null || accepted.checked != checked || !task.isActive ||
+                !liveScopeLocked() || download !== a || selected !== a.choice || blocked || transition != null) {
+                if (download === a) invalidateLocked(State.Unavailable)
+                return@synchronized false
+            }
+            a.accepted = true
+            state = State.Downloaded(a.choice)
+            true
+        } }
+    )
+
+    private suspend fun executeDownload(a: DownloadActive, workerWork: DownloadWork) {
+        val task = currentCoroutineContext()
+        val grant = downloadGrant(a, task)
+        try {
+            task.ensureActive()
+            if (!grant.current(a.choice.selection)) return
+            workerWork.run(grant)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // A trusted worker owns physical cleanup in finally, and must
+            // quarantine observable uncertainty before returning.
+        } finally {
+            synchronized(lock) { if (download === a) invalidateLocked(State.Unavailable) }
+        }
+    }
+
+    /** Exact explicit cancel detaches immediately, joins only its own physical task. */
+    suspend fun cancelDownload(expected: DownloadSelection): Boolean {
+        val old = synchronized(lock) {
+            if (download?.choice !== expected) return false
+            invalidateLocked(State.Unavailable)
+            physical
+        }
+        old?.cancel()
+        old?.join()
+        return true
     }
 
     suspend fun dispose() {
@@ -474,6 +657,7 @@ internal class OriginalUpdateOwner(
     private fun invalidateLocked(next: State) {
         active?.let { session.cancel(it.reservation.ticket) }
         active = null
+        download = null
         selected?.let { install.cancel(it.selection) }
         selected = null
         receipt = null
