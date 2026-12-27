@@ -1,0 +1,178 @@
+name: Inventory Next recovery export API34 primary QA (isolated)
+
+on:
+  push:
+    branches: [qa/inventory-next-recovery-export-confirm-primary-v1-20261227]
+
+permissions: {}
+
+jobs:
+  recovery-export:
+    if: github.repository == 'Levanll/InventoryLedger' && github.ref == 'refs/heads/qa/inventory-next-recovery-export-confirm-primary-v1-20261227'
+    permissions:
+      contents: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify exact product parent and isolated paths
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-list --parents -n1 HEAD)" = "$GITHUB_SHA a1dfda943a1705dd40d315352941de0347058ed5"
+          test "$(git rev-parse 'HEAD^1^{tree}')" = ee75fc0f1ab2d6659fb4853a600ec798eb2b774b
+          test "$(git diff --name-status HEAD^1 HEAD)" = "$(printf 'A\t.github/qa/recovery-export-gate.py\nA\t.github/qa/recovery-export-hosted.sh\nA\t.github/workflows/hosted-inventory-recovery-export.yml\nM\tapp/build.gradle.kts\nA\tapp/src/androidTest/AndroidManifest.xml\nA\tapp/src/androidTest/java/cn/levanll/inventory/qa/RecoveryExportActivityQaTest.kt\nA\tapp/src/androidTest/java/cn/levanll/inventory/qa/RecoveryPickerRegistryQaTest.kt\nA\tapp/src/androidTest/java/cn/levanll/inventory/qa/RecoveryQaDocumentsProvider.java\nA\tapp/src/androidTest/java/cn/levanll/inventory/qa/RecoveryQaDocumentsProvider.kt\nA\tapp/src/androidTest/java/cn/levanll/inventory/qa/RecoveryQaFixture.kt')"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test ! -e keystore/keystore.properties
+          test ! -L keystore/keystore.properties
+          echo QA_RECOVERY_EXACT_SOURCE=PASS
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a
+        with:
+          gradle-version: '8.9'
+          cache-disabled: true
+      - name: Install official API34 tooling
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk="${ANDROID_SDK_ROOT:-${ANDROID_HOME:?Android SDK unavailable}}"
+          manager=""
+          for d in "$sdk/cmdline-tools/latest/bin" "$sdk/cmdline-tools/12.0/bin" "$sdk/tools/bin"; do
+            if test -x "$d/sdkmanager" && test -x "$d/avdmanager"; then manager="$d"; break; fi
+          done
+          test -n "$manager"
+          echo "$manager" >> "$GITHUB_PATH"
+          timeout 8m "$manager/sdkmanager" --sdk_root="$sdk" --install emulator platform-tools 'platforms;android-34' 'build-tools;34.0.0' 'system-images;android-34;google_apis;x86_64' </dev/null
+      - name: Build exact debug app and test-only provider APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 17m gradle --no-daemon --stacktrace :app:assembleDebug :app:assembleDebugAndroidTest
+          app=app/build/outputs/apk/debug/app-debug.apk
+          testapk=app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+          test -s "$app"
+          test -s "$testapk"
+          sdk="${ANDROID_SDK_ROOT:-${ANDROID_HOME:?}}"
+          tools="$sdk/build-tools/34.0.0"
+          analyzer="$sdk/cmdline-tools/latest/bin/apkanalyzer"
+          test -x "$analyzer"
+          reports="$(mktemp -d "$RUNNER_TEMP/recovery-apk.XXXXXXXX")"
+          trap 'rm -rf -- "$reports"' EXIT
+          signer() {
+            local report digest
+            report="$(timeout 60s "$tools/apksigner" verify --verbose --print-certs "$1")"
+            test "$(grep -Fxc 'Number of signers: 1' <<< "$report")" = 1
+            digest="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' <<< "$report")"
+            [[ "$digest" =~ ^[0-9a-f]{64}$ ]]
+            printf '%s' "$digest"
+          }
+          app_cert="$(signer "$app")"
+          test_cert="$(signer "$testapk")"
+          test "$app_cert" = "$test_cert"
+          printf 'QA_RECOVERY_DEBUG_SIGNER=%s\n' "$app_cert"
+          sha256sum -- "$app" "$testapk"
+          "$tools/aapt" dump badging "$app" > "$reports/app.badging"
+          "$tools/aapt" dump badging "$testapk" > "$reports/test.badging"
+          "$analyzer" manifest print "$app" > "$reports/app.xml"
+          "$analyzer" manifest print "$testapk" > "$reports/test.xml"
+          python3 - "$reports" <<'PY'
+          import pathlib,sys,xml.etree.ElementTree as ET
+          r=pathlib.Path(sys.argv[1])
+          a="{http://schemas.android.com/apk/res/android}"
+          p="cn.levanll.inventory.next"
+          t=p+".test"
+          authority=t+".recovery.documents"
+          def unique(lines,prefix):
+              L=[x for x in lines if x.startswith(prefix)]
+              assert len(L)==1
+              return L[0]
+          al=(r/"app.badging").read_text().splitlines()
+          tl=(r/"test.badging").read_text().splitlines()
+          assert unique(al,"package: ").startswith(f"package: name='{p}' versionCode='9' versionName='1.4.3'")
+          assert unique(tl,"package: ").startswith(f"package: name='{t}' ")
+          assert unique(al,"sdkVersion:")=="sdkVersion:'24'"
+          assert unique(al,"targetSdkVersion:")=="targetSdkVersion:'34'"
+          assert unique(al,"launchable-activity: ").startswith("launchable-activity: name='cn.levanll.inventory.MainActivity' ")
+          am=ET.parse(r/"app.xml").getroot()
+          tm=ET.parse(r/"test.xml").getroot()
+          assert am.get("package")==p and tm.get("package")==t
+          assert am.get(a+"sharedUserId") is None and tm.get(a+"sharedUserId") is None
+          aa=am.findall("application"); ta=tm.findall("application")
+          assert len(aa)==len(ta)==1 and aa[0].get(a+"debuggable")==ta[0].get(a+"debuggable")=="true"
+          assert aa[0].get(a+"allowBackup")=="false"
+          assert all(x.get(a+"authorities")!=authority for x in aa[0].findall("provider"))
+          prov=[x for x in ta[0].findall("provider") if x.get(a+"authorities")==authority]
+          assert len(prov)==1
+          doc=prov[0]
+          assert doc.get(a+"name")=="cn.levanll.inventory.qa.RecoveryQaDocumentsProvider"
+          assert doc.get(a+"exported")=="true" and doc.get(a+"grantUriPermissions")=="true"
+          assert doc.get(a+"permission")=="android.permission.MANAGE_DOCUMENTS"
+          assert doc.get(a+"process") in (":recovery_documents",t+":recovery_documents")
+          assert [x.get(a+"name") for k in doc.findall("intent-filter") for x in k.findall("action")]==["android.content.action.DOCUMENTS_PROVIDER"]
+          inst=tm.findall("instrumentation")
+          assert len(inst)==1 and inst[0].get(a+"name")=="androidx.test.runner.AndroidJUnitRunner" and inst[0].get(a+"targetPackage")==p
+          print("QA_RECOVERY_APK_PAIR_AND_TEST_ONLY_PROVIDER=PASS")
+          PY
+          # Actual standalone provider DEX, not simply a manifest declaration.
+          timeout 60s "$analyzer" dex packages --defined-only "$testapk" > "$reports/test.dex"
+          dex_state() {
+            local n
+            n="$(awk -v c="$1" '$1=="C" && $2=="d" && $NF==c {n++} END {print n+0}' "$reports/test.dex")"
+            case "$n" in 0) printf 'MISSING';; 1) printf 'PRESENT';; *) printf 'MANY';; esac
+          }
+          provider=cn.levanll.inventory.qa.RecoveryQaDocumentsProvider
+          printf 'QA_RECOVERY_PROVIDER_DEX=%s;%s;%s\n' "$(dex_state "$provider")" "$(dex_state kotlin.jvm.internal.Intrinsics)" "$(dex_state kotlin.collections.CollectionsKt)"
+          test "$(dex_state "$provider")" = PRESENT
+          timeout 60s "$analyzer" dex code --class "$provider" "$testapk" > "$reports/provider.smali"
+          python3 - "$reports/provider.smali" <<'PY'
+          import pathlib,re,sys
+          p=pathlib.Path(sys.argv[1])
+          assert 1000 <= p.stat().st_size <= 262144
+          s=p.read_text(encoding="utf-8")
+          own="Lcn/levanll/inventory/qa/RecoveryQaDocumentsProvider;"
+          assert re.findall(r"(?m)^\.class\s+[^\n]*\s+(L[^;\n]+;)\s*$",s)==[own]
+          assert re.findall(r"(?m)^\.super\s+(L[^;\n]+;)\s*$",s)==["Landroid/provider/DocumentsProvider;"]
+          methods=re.findall(r"(?m)^\.method\s+([^\n]+)$",s)
+          assert len(methods)>=15 and len(re.findall(r"(?m)^\.end method\s*$",s))==len(methods)
+          required=("<init>()V","onCreate()Z","queryRoots([Ljava/lang/String;)Landroid/database/Cursor;",
+              "queryDocument(Ljava/lang/String;[Ljava/lang/String;)Landroid/database/Cursor;",
+              "queryChildDocuments(Ljava/lang/String;[Ljava/lang/String;Ljava/lang/String;)Landroid/database/Cursor;",
+              "createDocument(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;",
+              "openDocument(Ljava/lang/String;Ljava/lang/String;Landroid/os/CancellationSignal;)Landroid/os/ParcelFileDescriptor;")
+          for signature in required:
+              assert sum(m.endswith(" "+signature) for m in methods)==1
+          assert not any(re.search(r"(?:^| )(?:native|abstract)(?: |$)",m) for m in methods)
+          assert not re.search(r"\binvoke-(?:custom|polymorphic)\b",s)
+          allowed={own}
+          allowed.update("L"+x+";" for x in (
+              "android/content/Context","android/content/SharedPreferences","android/content/SharedPreferences$Editor",
+              "android/content/pm/ApplicationInfo","android/database/Cursor","android/database/MatrixCursor",
+              "android/database/MatrixCursor$RowBuilder","android/os/Build","android/os/Build$VERSION",
+              "android/os/CancellationSignal","android/os/ParcelFileDescriptor","android/provider/DocumentsProvider",
+              "android/provider/DocumentsContract$Document","android/provider/DocumentsContract$Root","android/R$drawable",
+              "java/io/File","java/io/FileNotFoundException","java/io/IOException","java/lang/Object","java/lang/String",
+              "java/lang/StringBuilder","java/lang/Integer","java/lang/Long","java/lang/Exception","java/lang/RuntimeException",
+              "java/lang/IllegalStateException","java/lang/Throwable","dalvik/annotation/Throws"))
+          references=set(re.findall(r"L[A-Za-z0-9_$/]+;",s))
+          assert references <= allowed and own in references
+          assert {"Landroid/provider/DocumentsProvider;","Landroid/database/MatrixCursor;",
+              "Landroid/os/ParcelFileDescriptor;","Landroid/content/SharedPreferences;","Ljava/io/File;"} <= references
+          for needle in ("->getPackageName()Ljava/lang/String;","->newRow()Landroid/database/MatrixCursor$RowBuilder;",
+              "->open(Ljava/io/File;I)Landroid/os/ParcelFileDescriptor;","->createNewFile()Z","->commit()Z"):
+              assert needle in s
+          assert not re.search(r"(?i)kotlin[./$]",s)
+          print("QA_RECOVERY_PROVIDER_DEX_PLATFORM_ONLY=PASS")
+          PY
+      - name: Run primary exact synthetic API34 system-picker QA
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash .github/qa/recovery-export-hosted.sh
