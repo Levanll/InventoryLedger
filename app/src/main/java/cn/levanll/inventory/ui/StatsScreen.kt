@@ -738,13 +738,13 @@ private fun StatsDetailFilterControls(
                     onClick = { onChange { current -> current.applyName() } },
                     enabled = filter.hasPendingName,
                     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("stats.detail.filterApply")
-                ) { Text(I18n.s("应用名称筛选", "Apply name filter"), textAlign = TextAlign.Center) }
+                ) { Text(I18n.s("应用名称筛选", "Apply name filter"), textAlign = TextAlign.Center, onTextLayout = {}) }
             }
             TextButton(
                 onClick = { onChange { StatsDetailFilter() } },
                 enabled = !filter.isDefault,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("stats.detail.filterClear")
-            ) { Text(I18n.s("清除筛选", "Clear filters"), textAlign = TextAlign.Center) }
+            ) { Text(I18n.s("清除筛选", "Clear filters"), textAlign = TextAlign.Center, onTextLayout = {}) }
             Text(
                 I18n.s("按记录类型筛选，保留已撤销的流水，不等于净消耗。", "Filters use the recorded type, including reverted entries. Not net usage."),
                 fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -777,8 +777,11 @@ private fun StatsDetailFilterOption(
             .padding(horizontal = 10.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center
     ) {
+        // Use the measured annotated-text layout for accessibility/test layout evidence.
+        // The empty callback selects that path without retaining text layout or changing state.
         Text(label, textAlign = TextAlign.Center,
-            color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant)
+            color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+            onTextLayout = {})
     }
 }
 
