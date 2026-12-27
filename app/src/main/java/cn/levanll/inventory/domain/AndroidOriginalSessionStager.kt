@@ -4,6 +4,8 @@ import android.content.Context
 import android.content.pm.PackageInstaller
 import android.os.Build
 import android.os.Process
+import android.os.SystemClock
+import android.os.UserHandle
 import java.io.Closeable
 import java.io.IOException
 import java.io.InputStream
@@ -34,7 +36,7 @@ internal class AndroidOriginalSessionStager(
     private var creationAttempted = false
     private var openSessionAttempted = false
     private var ownedId: Int? = null
-    private var ownedCreatedMillis: Long? = null
+    private var ownedWitness: SessionWitness? = null
     private var ownedSession: PackageInstaller.Session? = null
     private var ready: StagedReceipt? = null
 
@@ -60,29 +62,57 @@ internal class AndroidOriginalSessionStager(
     private fun exactApp() = app.packageName == OriginalUpdateTrust.PACKAGE &&
         app.applicationInfo.uid == Process.myUid()
 
+    // Capture immutable identity at initial exact admission. Optional fields
+    // correspond only to public API levels available on that device.
+    private data class SessionWitness(val id:Int,val installer:String,val target:String,
+        val mode:Int?,val size:Long?,val user:UserHandle?,val multi:Boolean?,
+        val staged:Boolean?,val created:Long?,val userAction:Int?,val installerUid:Int?)
+
+    private fun witness(id:Int, info:PackageInstaller.SessionInfo):SessionWitness {
+        demand(exactApp() && info.sessionId==id && info.installerPackageName==app.packageName &&
+            info.appPackageName==OriginalUpdateTrust.PACKAGE)
+        val mode=if(Build.VERSION.SDK_INT>=27)info.mode else null
+        val size=if(Build.VERSION.SDK_INT>=27)info.size else null
+        if(Build.VERSION.SDK_INT>=27)
+            demand(mode==PackageInstaller.SessionParams.MODE_FULL_INSTALL&&size==source.bytes)
+        val user=if(Build.VERSION.SDK_INT>=29)info.user else null
+        val multi=if(Build.VERSION.SDK_INT>=29)info.isMultiPackage else null
+        val staged=if(Build.VERSION.SDK_INT>=29)info.isStaged else null
+        if(Build.VERSION.SDK_INT>=29)
+            demand(!info.isCommitted&&multi==false&&staged==false&&user==Process.myUserHandle())
+        val created=if(Build.VERSION.SDK_INT>=30)info.createdMillis else null
+        if(Build.VERSION.SDK_INT>=30)demand(created!=null&&created>0L)
+        val action=if(Build.VERSION.SDK_INT>=31)info.requireUserAction else null
+        if(Build.VERSION.SDK_INT>=31)demand(action==PackageInstaller.SessionParams.USER_ACTION_REQUIRED)
+        val installerUid=if(Build.VERSION.SDK_INT>=34)info.installerUid else null
+        if(Build.VERSION.SDK_INT>=34)demand(installerUid==Process.myUid())
+        return SessionWitness(id,app.packageName,OriginalUpdateTrust.PACKAGE,mode,size,user,multi,staged,
+            created,action,installerUid)
+    }
+
     private fun ownInfo(id: Int, first: Boolean = false) {
         try {
             val info = installer.getSessionInfo(id) ?: throw IOException("Update session unavailable")
-            demand(exactApp() && info.sessionId == id && info.installerPackageName == app.packageName &&
-                info.appPackageName == OriginalUpdateTrust.PACKAGE)
             if (Build.VERSION.SDK_INT >= 26) demand(!info.isSealed)
-            if (Build.VERSION.SDK_INT >= 27) demand(info.mode == PackageInstaller.SessionParams.MODE_FULL_INSTALL &&
-                info.size == source.bytes)
-            if (Build.VERSION.SDK_INT >= 29)
-                demand(!info.isCommitted && !info.isMultiPackage && !info.isStaged && info.user == Process.myUserHandle())
-            if (Build.VERSION.SDK_INT >= 30) {
-                val created = info.createdMillis
-                demand(created > 0L)
-                if (first) ownedCreatedMillis = created else demand(ownedCreatedMillis == created)
-            }
-            if (Build.VERSION.SDK_INT >= 31)
-                demand(info.requireUserAction == PackageInstaller.SessionParams.USER_ACTION_REQUIRED)
-            if (Build.VERSION.SDK_INT >= 34) demand(info.installerUid == Process.myUid())
+            val observed=witness(id,info)
+            if(first){demand(ownedWitness==null);ownedWitness=observed}
+            else demand(ownedWitness==observed)
         } catch (failure: Throwable) {
             // No name/ID match guessed after an ambiguous observation.
             uncertain.set(true)
             throw failure
         }
+    }
+
+    private fun settleAbandoned(id:Int):Boolean {
+        val expected=ownedWitness?:return false
+        if(expected.id!=id)return false
+        return SessionAbsence.settle(observe={
+            demand(exactApp())
+            val info=installer.getSessionInfo(id)
+            if(info==null)SessionAbsence.Observation.ABSENT
+            else SessionAbsence.present(expected.created!=null){witness(id,info)==expected}
+        },now=SystemClock::elapsedRealtime,pause=SystemClock::sleep)
     }
 
     private fun oneBase(session: PackageInstaller.Session, empty: Boolean = false) {
@@ -234,7 +264,9 @@ internal class AndroidOriginalSessionStager(
         }
         if (abandoned && id != null && !uncertain.get()) {
             try {
-                cleaned = installer.getSessionInfo(id) == null
+                // AOSP can remove the active session asynchronously after the
+                // sole abandon/close. Read-only bounded settle; never retry a setter.
+                cleaned = settleAbandoned(id)
             } catch (cleanup: Throwable) {
                 terminal = merge(terminal, cleanup)
             }
@@ -253,6 +285,45 @@ internal class AndroidOriginalSessionStager(
         if (a === b) return a
         return if (rank(b) > rank(a)) { b.addSuppressed(a); b }
         else { a.addSuppressed(b); a }
+    }
+
+    /**
+     * Read-only post-abandon observations. Two consecutive exact nulls;
+     * reappearance, foreign identity, unknown/exception or cap fails closed.
+     * Elapsed cap bounds the caller's polling policy, not a Binder deadline.
+     */
+    internal object SessionAbsence {
+        enum class Observation { ABSENT, SAME, MISMATCH }
+        // API24–29 cannot observe creation time; a still-present ID is not
+        // enough to claim the same post-abandon session. No weaker polling.
+        fun present(hasCreationWitness:Boolean,exact:()->Boolean):Observation =
+            if(hasCreationWitness&&exact())Observation.SAME else Observation.MISMATCH
+        fun settle(observe:()->Observation,now:()->Long,pause:(Long)->Unit):Boolean {
+            val start=now()
+            if(start<0L)return false
+            fun inBudget():Boolean {
+                val current=now()
+                return current>=start && current-start<5000L
+            }
+            var sawAbsent=false
+            repeat(101){index ->
+                if(!inBudget())return false
+                val current=observe()
+                if(!inBudget())return false
+                when(current){
+                    Observation.ABSENT -> {
+                        if(sawAbsent)return true
+                        sawAbsent=true
+                    }
+                    Observation.SAME -> {
+                        if(sawAbsent)return false
+                        if(index<100)pause(50L)
+                    }
+                    Observation.MISMATCH -> return false
+                }
+            }
+            return false
+        }
     }
 
     /** Same actual capped stream hash used by native session readback. */
