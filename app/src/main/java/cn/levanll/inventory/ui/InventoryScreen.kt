@@ -702,6 +702,27 @@ fun InventoryScreen(
                             // 放在主列表之后，默认折叠。这样「保留记录」有了可见的落点，
                             // 又不把历史条目混进「现在有什么」的主视图。
                             if (displayed.usedUp.isNotEmpty()) {
+                                inventoryRetainedOnlyFilterCount(displayed)?.let { count ->
+                                    item(key = "usedup_filter_hint") {
+                                        Text(
+                                            I18n.s("本次读取没有匹配的在库商品。已用完记录匹配数：$count。",
+                                                "This read found no in-stock matches. Retained used-up matches: $count."),
+                                            modifier = Modifier.fillMaxWidth().testTag("inventory.used-up-only-hint"),
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant, onTextLayout = {}
+                                        )
+                                    }
+                                    if (!displayed.usedUpExpanded) {
+                                        item(key = "usedup_filter_hint_expand") {
+                                            Text(
+                                                I18n.s("展开下方已用完分区查看。", "Expand Used up below to view."),
+                                                modifier = Modifier.fillMaxWidth().testTag("inventory.used-up-only-expand-hint"),
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant, onTextLayout = {}
+                                            )
+                                        }
+                                    }
+                                }
                                 item(key = "usedup_header") {
                                     UsedUpHeader(
                                         count = displayed.usedUp.size,
@@ -1528,11 +1549,12 @@ private fun UsedUpHeader(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(44.dp)
+            .heightIn(min = 48.dp)
             .clip(RoundedCornerShape(10.dp))
             .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f))
-            .clickable { onToggle() }
-            .padding(start = 12.dp, end = 12.dp),
+            .clickable(role = Role.Button) { onToggle() }
+            .testTag("used-up.header")
+            .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         val rotation by animateFloatAsState(
@@ -1553,18 +1575,25 @@ private fun UsedUpHeader(
                 .rotate(rotation)
         )
         Spacer(Modifier.width(6.dp))
-        Text(
-            I18n.s("已用完 · $count 种", "Used up · $count"),
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Medium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.weight(1f)
-        )
-        Text(
-            I18n.s("仅保留记录", "Records only"),
-            fontSize = 11.sp,
-            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
-        )
+        // One wrapping column keeps both labels readable at narrow widths and
+        // large fonts; the entire header remains the existing single action.
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                I18n.s("已用完 · $count 种", "Used up · $count"),
+                modifier = Modifier.fillMaxWidth(),
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                onTextLayout = {}
+            )
+            Text(
+                I18n.s("仅保留记录", "Records only"),
+                modifier = Modifier.fillMaxWidth(),
+                fontSize = 11.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                onTextLayout = {}
+            )
+        }
     }
 }
 
