@@ -4,7 +4,7 @@ plugins {
     id("com.google.devtools.ksp")
 }
 
-// Next release candidates are deliberately unsigned. The local owner-controlled
+// Original-package release candidates are deliberately unsigned. The local owner-controlled
 // signing step is separate from Gradle and must verify the exact final APK.
 // Never read keystore configuration or place signing credentials in AGP outputs.
 
@@ -13,13 +13,13 @@ android {
     compileSdk = 34
 
     defaultConfig {
-        // Independent Next edition; never install over the legacy package.
-        applicationId = "cn.levanll.inventory.next"
+        // Original package, for normal same-signer in-place updates.
+        applicationId = "cn.levanll.inventory"
         minSdk = 24
         targetSdk = 34
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        versionCode = 9
-        versionName = "1.4.3"
+        versionCode = 10
+        versionName = "1.4.4"
 
         vectorDrawables { useSupportLibrary = true }
     }

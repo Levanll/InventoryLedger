@@ -2,7 +2,7 @@
 
 **轻量本地库存管理 · 扫码识别 · 保质期追踪 · 三级分类 ｜ Lightweight offline inventory for Android**
 
-> **开发主线：InventoryLedger Next 1.4.3（versionCode 9，发布候选）**。新功能通过独立包名 `cn.levanll.inventory.next` 提供，与旧版 `cn.levanll.inventory` 并行安装，使用独立私有数据库和设置；不会覆盖、读取或自动迁移旧版数据。请保留旧版及其数据。已验收的安装包以 [Releases](https://github.com/Levanll/InventoryLedger/releases) 中实际发布的独立 Next 标签为准（本次候选标签为 `next-v1.4.3`；发布前请使用已发布的 [Next v1.4.1](https://github.com/Levanll/InventoryLedger/releases/tag/next-v1.4.1)）。Next 仅支持手动安装正式签名 APK，应用内更新渠道仍未配置，不会请求旧版更新；已安装 Next 的用户请勿卸载或清除数据。原包名用户可另行查看已发布的 [v1.4.2 兼容升级版](https://github.com/Levanll/InventoryLedger/releases/tag/legacy-v1.4.2)，下方旧版 v1.4.0 稳定下载渠道不变。当前没有跨包数据迁移或恢复数据的功能。
+> **原包名发布候选：库存盘点 1.4.4（versionCode 10）**。包名保持 `cn.levanll.inventory`，从已独立验收的功能源码制作；候选包尚未签名或发布。只有同包名、原正式签名的正常覆盖升级才是本次目标，须完成旧正式版及兼容版的数据保留验收后发布。**请勿先卸载原应用或清除数据。** 当前可用的原包名公开安装包请以实际 [Releases](https://github.com/Levanll/InventoryLedger/releases) 为准。独立 Next 不再作为公开发行方向。若已安装独立 Next（`cn.levanll.inventory.next`），请保留该应用及其数据；本版不会读取或自动迁移它的私有库，当前也不提供跨包迁移或恢复。当前候选仅手动安装正式签名 APK，应用内更新不联网；将另行恢复经安全验证的更新通道。
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Kotlin](https://img.shields.io/badge/Kotlin-1.9.24-7F52FF?style=flat-square&logo=kotlin)](https://kotlinlang.org/)
@@ -22,7 +22,7 @@
 
 一款 Android 上的个人库存管理工具：扫码或手输入库，直接在主列表加减数量，**保质期商品自动按临期程度排序并显示剩余天数**，进应用先提醒已过期清单。
 
-以下功能介绍、截图和应用内更新说明以旧版 v1.4.0 为背景；Next 目前仅支持手动安装正式签名 APK，其应用内更新不可用。
+以下功能介绍、截图和旧应用内更新说明以原版 v1.4.0 为背景；本候选仅支持手动安装正式签名 APK，应用内更新通道暂未配置。原版 v1.4.0 的历史自动检查说明不代表候选版本已启用此功能。
 
 和其它库存 App 的区别只有三点：**它认三级分类**（美妆个护 → 护肤 → 精华，同分类的商品永远挨在一起，不被保质期打断）、**它完全离线**（Room 本地库，无账号无云同步，联网只用于查条码商品信息与检查更新，两者都可失败且可关闭）、**它的数据可解释**（流水只增不删，撤销写补偿记录，月度出入库可追溯到每一条）。
 
@@ -50,7 +50,7 @@
 
 ### 1. 下载安装（旧版 v1.4.0）
 
-到 [Releases](https://github.com/Levanll/InventoryLedger/releases/latest) 下载旧版 `InventoryLedger-1.4.0.apk`。Next 使用顶部独立发布链接，不能通过旧版渠道更新。
+原版 v1.4.0 可从 [对应历史版本](https://github.com/Levanll/InventoryLedger/releases/tag/v1.4.0) 下载 `InventoryLedger-1.4.0.apk`；新候选通过覆盖升级验收前不会发布。请核对包名、版本和正式签名，不要先卸载原应用。
 
 > 安装时系统会提示「未知来源」，需要在设置里允许来自此来源的应用。这是侧载 APK 的正常流程。
 
@@ -302,7 +302,7 @@ InventoryLedger/
 | 会联网吗？ | 用户发起条码查询时，本地未命中可能向 `openfoodfacts.org` 与 `go-upc.com` 发送条码；服务提供方同时会收到常规连接信息（例如 IP 地址和 User-Agent），不代表匿名联网。旧版 v1.4.0 另有可关闭的启动更新检查，向 `api.github.com` 请求版本信息 |
 | 可以完全离线用吗？ | 可以。断网后除「扫码查商品信息」与旧版 v1.4.0 的「检查更新」外所有功能正常 |
 | 权限有哪些？ | 相机（仅扫码）、网络（条码查询与更新检查）、安装应用（仅应用内更新时）。**没有存储、通讯录、定位、通知权限** |
-| 数据在哪？ | 公开旧版的私有数据库是 `/data/data/cn.levanll.inventory/databases/inventory.db`；开发主线 Next 使用 `cn.levanll.inventory.next` 的独立应用私有目录，不读取旧版数据库 |
+| 数据在哪？ | 原包名库存数据库位于应用私有目录（如 `/data/data/cn.levanll.inventory/databases/inventory.db`）；独立 Next 数据仍保留在其自身私有目录，本候选不读取或迁移 |
 | 怎么彻底删除？ | 卸载应用即可，系统会一并清除私有目录 |
 
 ---

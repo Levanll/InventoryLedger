@@ -2,7 +2,7 @@
 
 **Lightweight offline inventory for Android — barcode scan · expiry tracking · 3-level categories**
 
-> **Development branch: InventoryLedger Next 1.4.3 (versionCode 9, release candidate).** The independent application ID `cn.levanll.inventory.next` installs alongside the original edition `cn.levanll.inventory`, using separate private data and settings. It does not overwrite, read or automatically migrate original-package data. Keep your old app and data. Use verified installers under published standalone Next tags on [Releases](https://github.com/Levanll/InventoryLedger/releases) (the proposed tag is `next-v1.4.3`; before publication, use the published [Next v1.4.1](https://github.com/Levanll/InventoryLedger/releases/tag/next-v1.4.1)). Next requires manual installation of a verified signed APK; its in-app update channel remains unconfigured and makes no legacy requests. If you already use Next, do not uninstall it or clear its data. Original-package users can separately review the published [v1.4.2 compatibility upgrade](https://github.com/Levanll/InventoryLedger/releases/tag/legacy-v1.4.2); the legacy v1.4.0 stable download links below remain unchanged. Cross-package data migration and restore are not currently supported.
+> **Original-package release candidate: InventoryLedger 1.4.4 (versionCode 10).** The application ID remains `cn.levanll.inventory`, based on independently verified feature source. This candidate is not signed or published. The intended update is a normal same-package update with the original official signing certificate; publication requires actual data-retention acceptance from the original public and compatibility editions. **Do not uninstall the original app or clear its data first.** Use the actual original-package installers in [Releases](https://github.com/Levanll/InventoryLedger/releases). The separate Next app is no longer the public release direction. If you installed it (`cn.levanll.inventory.next`), keep it and its data; this candidate does not read or automatically migrate its private database and does not support cross-package migration or restore. The candidate currently requires manual installation of a verified officially signed APK. The in-app updater remains disabled until a separately verified safe update channel is available.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Kotlin](https://img.shields.io/badge/Kotlin-1.9.24-7F52FF?style=flat-square&logo=kotlin)](https://kotlinlang.org/)
@@ -22,7 +22,7 @@
 
 A personal inventory app for Android: add items by scanning a barcode or typing, adjust quantities right in the list, and **expiring items are tracked and sorted by urgency** — with an expired-item summary every time you open the app.
 
-The following features, screenshots and in-app update descriptions use legacy v1.4.0 as their baseline. Next requires manual installation of a verified signed APK; its in-app update channel is unavailable.
+The following features, screenshots and historical in-app update descriptions use original v1.4.0 as their baseline. This candidate requires manual installation of a verified officially signed APK; its update channel remains unconfigured. Historical automatic update checks in v1.4.0 are not enabled in the candidate.
 
 Three things set it apart from other inventory apps: **it understands three category levels** (Beauty & Care → Skincare → Serum, with same-category items always grouped together and never split by expiry), **it runs entirely offline** (local Room database, no account, no cloud sync — the network is used only for barcode lookup and update checks, both optional and both safe to fail), and **its data is auditable** (records are append-only, undo writes a compensating entry, and monthly movements trace back to the individual transaction).
 
@@ -64,7 +64,7 @@ A notes app can't do categories. A professional WMS is far too heavy.
 
 ### 1. Download (legacy v1.4.0)
 
-Get legacy `InventoryLedger-1.4.0.apk` from [Releases](https://github.com/Levanll/InventoryLedger/releases/latest). Next uses the separate release link above and cannot update through the legacy channel.
+Get original `InventoryLedger-1.4.0.apk` from [its historical release](https://github.com/Levanll/InventoryLedger/releases/tag/v1.4.0). The new candidate is not published until its actual in-place upgrade acceptance. Check package, version and trusted signer; do not uninstall the original app first.
 
 > Android will warn about installing from an unknown source. Allow it for your file manager or browser — this is the normal side-loading flow.
 
@@ -291,7 +291,7 @@ Notable spots:
 | Does it use the network? | A user-initiated barcode lookup may send the barcode to `openfoodfacts.org` and `go-upc.com` on a local miss. Providers also receive ordinary connection metadata (such as IP address and User-Agent); this is not anonymous networking. Legacy v1.4.0 also supports optional startup update checks against the `api.github.com` version endpoint |
 | Can I use it fully offline? | Yes. Everything except barcode lookup and legacy v1.4.0 update checks works without a network |
 | What permissions? | Camera (scanning), network (lookup and update checks), and install apps (in-app updates only). **No storage, contacts, location or notification permissions** |
-| Where is the data? | The public legacy edition uses `/data/data/cn.levanll.inventory/databases/inventory.db`; the development Next edition uses the separate private app directory for `cn.levanll.inventory.next` and does not read the old database |
+| Where is the data? | The original package uses its private database (for example `/data/data/cn.levanll.inventory/databases/inventory.db`); data in the separate Next app remains in its own private directory and is not read or migrated by this candidate |
 | How do I delete everything? | Uninstall the app; Android removes the private directory |
 
 ---

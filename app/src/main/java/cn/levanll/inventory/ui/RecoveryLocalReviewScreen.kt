@@ -110,8 +110,8 @@ internal fun RecoveryLocalReviewScreen(vm: MainViewModel, onClose: () -> Unit, i
                     style = MaterialTheme.typography.titleLarge)
             }
             item(key = "scope") {
-                RecoveryReviewText(I18n.s("手动按现有恢复合约检查 Next 当前库存数据库。",
-                    "Manually review the current Next inventory database against the existing recovery contract."), "scope")
+                RecoveryReviewText(I18n.s("手动按现有恢复合约检查当前库存数据库。",
+                    "Manually review the current inventory database against the existing recovery contract."), "scope")
             }
             item(key = "memory") {
                 RecoveryReviewText(I18n.s("检查在本机内存读取合约所需的完整记录，包括私密字段。",

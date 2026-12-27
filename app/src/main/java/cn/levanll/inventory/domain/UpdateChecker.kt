@@ -3,13 +3,13 @@ package cn.levanll.inventory.domain
 import android.content.Context
 
 /**
- * Next edition has no configured, independently trusted update channel yet.
+ * The original-package edition has no configured, independently trusted update channel yet.
  * There is deliberately no HTTP client, descriptor pin, guessed URL, or
  * fallback to a legacy release. Enabling the channel later requires the
- * reviewed strict Next descriptor and signer-pinned download verification.
+ * reviewed strict update descriptor and signer-pinned download verification.
  */
 internal object NextUpdateChannel {
-    const val EXPECTED_PACKAGE_NAME = "cn.levanll.inventory.next"
+    const val EXPECTED_PACKAGE_NAME = "cn.levanll.inventory"
     val available: Boolean get() = false
 }
 
@@ -29,7 +29,7 @@ class UpdateChecker internal constructor() {
     suspend fun check(force: Boolean = false): UpdateInfo? = null
 }
 
-/** Reserved UI model; unconfigured Next updater never produces an instance. */
+/** Reserved UI model; unconfigured original-package updater never produces an instance. */
 data class UpdateInfo(
     val version: String,
     val downloadUrl: String,

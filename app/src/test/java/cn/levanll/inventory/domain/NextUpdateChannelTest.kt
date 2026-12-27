@@ -8,7 +8,7 @@ import org.junit.Test
 
 class NextUpdateChannelTest {
     @Test fun unconfiguredNextCannotEnableOrCheckForUpdates() = runBlocking {
-        assertEquals("cn.levanll.inventory.next", NextUpdateChannel.EXPECTED_PACKAGE_NAME)
+        assertEquals("cn.levanll.inventory", NextUpdateChannel.EXPECTED_PACKAGE_NAME)
         val checker = UpdateChecker()
         assertFalse(NextUpdateChannel.available)
         assertFalse(checker.channelAvailable)

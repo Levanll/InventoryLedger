@@ -1,17 +1,15 @@
-name: InventoryLedger Next Android checks
+name: InventoryLedger original-package checks (isolated)
 
 on:
-  pull_request:
-    branches: [next]
   push:
-    branches: [next]
+    branches: [original/inventory-v1.4.4-candidate-20261227]
 
 permissions:
   contents: read
 
 jobs:
   debug-checks:
-    if: github.repository == 'Levanll/InventoryLedger' && ((github.event_name == 'pull_request' && github.base_ref == 'next') || (github.event_name == 'push' && github.ref == 'refs/heads/next'))
+    if: github.repository == 'Levanll/InventoryLedger' && github.event_name == 'push' && github.ref == 'refs/heads/original/inventory-v1.4.4-candidate-20261227'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
@@ -32,13 +30,13 @@ jobs:
           gradle-version: '8.9'
           cache-disabled: true
 
-      - name: Verify Next package and disabled legacy release entry points (source only)
+      - name: Verify original package and disabled unsafe publishing entry points (source only)
         shell: bash
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           [[ "$(grep -Ec '^[[:space:]]*applicationId[[:space:]]*=' app/build.gradle.kts)" == 1 ]]
-          grep -Eq '^[[:space:]]*applicationId[[:space:]]*=[[:space:]]*"cn\.levanll\.inventory\.next"[[:space:]]*$' app/build.gradle.kts
+          grep -Eq '^[[:space:]]*applicationId[[:space:]]*=[[:space:]]*"cn\.levanll\.inventory"[[:space:]]*$' app/build.gradle.kts
           [[ "$(git hash-object scripts/create_release.py)" == c99607ac0b8c2c8643b6bdc2604210704301be33 ]]
           [[ "$(git hash-object scripts/update_releases.py)" == 838bad13fde64c0e9ed4b547fc45afa7ed814315 ]]
 
@@ -67,9 +65,9 @@ jobs:
           apk_listing="$(find app/build/outputs/apk/release -type f -name '*.apk' -print)"
           test "$apk_listing" = "$apk"
           test -s "$apk"
-          test "$("$analyzer" manifest application-id "$apk")" = cn.levanll.inventory.next
-          test "$("$analyzer" manifest version-code "$apk")" = 9
-          test "$("$analyzer" manifest version-name "$apk")" = 1.4.3
+          test "$("$analyzer" manifest application-id "$apk")" = cn.levanll.inventory
+          test "$("$analyzer" manifest version-code "$apk")" = 10
+          test "$("$analyzer" manifest version-name "$apk")" = 1.4.4
           test "$("$analyzer" manifest min-sdk "$apk")" = 24
           test "$("$analyzer" manifest target-sdk "$apk")" = 34
           test "$("$analyzer" manifest debuggable "$apk")" = false
@@ -99,7 +97,7 @@ jobs:
             exit 1
           fi
           grep -Fq 'DOES NOT VERIFY' "$log"
-          printf 'NEXT_UNSIGNED_APK_SHA256=%s\n' "$(sha256sum "$apk" | cut -d' ' -f1)"
-          printf 'NEXT_UNSIGNED_APK_BYTES=%s\n' "$(stat -c %s "$apk")"
-          echo "NEXT_UNSIGNED_CANDIDATE_ONLY=verified"
+          printf 'ORIGINAL_UNSIGNED_APK_SHA256=%s\n' "$(sha256sum "$apk" | cut -d' ' -f1)"
+          printf 'ORIGINAL_UNSIGNED_APK_BYTES=%s\n' "$(stat -c %s "$apk")"
+          echo "ORIGINAL_UNSIGNED_CANDIDATE_ONLY=verified"
 

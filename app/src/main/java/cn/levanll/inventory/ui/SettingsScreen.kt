@@ -170,11 +170,11 @@ fun SettingsScreen(
                         Spacer(Modifier.height(3.dp))
                         Text(
                             if (st.updateChannelAvailable) I18n.s(
-                                "检查已配置的 Next 更新渠道，可随时关闭",
-                                "Checks the configured Next update channel; can be turned off"
+                                "检查已配置的更新渠道，可随时关闭",
+                                "Checks the configured update channel; can be turned off"
                             ) else I18n.s(
-                                "Next 更新渠道尚未配置；不会发送更新请求。",
-                                "The Next update channel is not configured yet; no update requests are sent."
+                                "当前版本仅支持手动更新；不会发送更新请求。",
+                                "This version requires manual updates; no update requests are sent."
                             ),
                             fontSize = 12.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -212,7 +212,7 @@ fun SettingsScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            I18n.s("Next 版本", "Next version"),
+                            I18n.s("当前版本", "App version"),
                             fontSize = 15.sp,
                             color = MaterialTheme.colorScheme.onSurface
                         )
@@ -338,8 +338,8 @@ fun SettingsScreen(
             // ---- 隐私说明（简短，避免占太多空间）----
             Text(
                 I18n.s(
-                    "Next 更新查询只访问已配置的独立渠道，不发送库存数据；渠道未配置时不联网检查更新。",
-                    "Next update checks use only its configured independent channel and send no inventory data. No update requests are sent while the channel is unconfigured."
+                    "当前应用内更新渠道未配置，不会联网检查更新。请仅手动安装已验证的原包名正式签名更新。",
+                    "The in-app update channel is not configured, so no update requests are sent. Install only verified, officially signed updates for the original package manually."
                 ),
                 fontSize = 11.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -350,10 +350,10 @@ fun SettingsScreen(
 
             Text(
                 I18n.s(
-                    "这是库存盘点 Next（cn.levanll.inventory.next），与旧版独立安装、独立保存数据。旧版不会被覆盖，Next 不会读取或迁移旧版数据。" +
-                        "当前不支持备份、导出或恢复。清除 Next 数据、卸载 Next 或更换手机时，请不要假定 Next 数据会保留。",
-                    "This is InventoryLedger Next (cn.levanll.inventory.next), installed separately with its own data. It does not overwrite the old edition, read its data, or migrate it. " +
-                        "Backup, export and restore are not supported currently. Do not assume Next data will be kept if you clear Next app data, uninstall Next, or switch phones."
+                    "这是库存盘点（cn.levanll.inventory），使用原版的应用私有数据。同包名、同签名正常覆盖升级旨在保留原版数据，不会读取或自动迁移其他应用的数据。若已安装独立 Next，请保留它及其数据。" +
+                        "当前不支持备份、导出或恢复。请不要先卸载原应用或清除数据；更换手机时也不要假定数据会保留。",
+                    "This is InventoryLedger (cn.levanll.inventory), using the original application's private data. A normal update with the same package and signer is intended to retain original data; it does not read or automatically migrate data from another app. If you installed the separate Next edition, keep it and its data. " +
+                        "Backup, export and restore are not supported currently. Do not uninstall the original app or clear its data first; do not assume data will be retained when switching phones."
                 ),
                 fontSize = 12.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,

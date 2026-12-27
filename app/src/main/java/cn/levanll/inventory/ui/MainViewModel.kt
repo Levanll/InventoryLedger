@@ -1745,7 +1745,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (!updateChecker.channelAvailable) {
             _settings.value = _settings.value.copy(
                 checking = false, newVersion = null,
-                lastCheckMessage = I18n.s("Next 更新渠道尚未配置。", "The Next update channel is not configured yet.")
+                lastCheckMessage = I18n.s("当前版本仅支持手动更新。", "This version requires manual updates.")
             )
             return
         }

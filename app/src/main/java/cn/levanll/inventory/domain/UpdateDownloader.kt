@@ -48,8 +48,8 @@ class UpdateDownloader(private val context: Context) {
     private fun requireNextChannel() {
         if (!NextUpdateChannel.available) throw AppException(
             ErrCode.INVALID_ARG,
-            "Next 更新渠道尚未配置。",
-            en = "The Next update channel is not configured yet."
+            "当前版本仅支持手动更新。",
+            en = "This version requires manual updates."
         )
     }
 
@@ -70,7 +70,7 @@ class UpdateDownloader(private val context: Context) {
         expectedSize: Long,
         onProgress: (Int, Long, Long) -> Unit
     ): File = withContext(Dispatchers.IO) {
-        // No URLs, files, or network operations while the Next channel is unconfigured.
+        // No URLs, files, or network operations while the update channel is unconfigured.
         requireNextChannel()
         val target = apkFile()
         val tmp = File(dir(), TMP)
