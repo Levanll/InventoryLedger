@@ -2,6 +2,7 @@ package cn.levanll.inventory.domain
 
 import android.content.Context
 import android.os.Process
+import android.os.Build
 import android.system.ErrnoException
 import android.system.Os
 import android.system.OsConstants
@@ -26,6 +27,13 @@ internal class AndroidPrivateUpdateStore(
 ) : OriginalPrivateFileStage.PrivateStore {
     private val app = context.applicationContext
     private val uid = Process.myUid()
+    // Public close-on-exec flag exists only from API27. API24–26 have no
+    // public atomic guarantee here; no subprocess/FD transfer is admitted.
+    private val closeOnExecFlag = if (Build.VERSION.SDK_INT >= 27) OsConstants.O_CLOEXEC else 0
+    // Nonblocking existing-path open avoids waiting on a raced FIFO before
+    // the same regular-file/anchor checks reject it.
+    private val readOnlyFlags = OsConstants.O_RDONLY or OsConstants.O_NOFOLLOW or
+        OsConstants.O_NONBLOCK or closeOnExecFlag
     private var attempted = false
     private var owned: OwnedLease? = null
 
@@ -58,7 +66,7 @@ internal class AndroidPrivateUpdateStore(
         safe(privateDirectory(rootStat) && node(Os.lstat(cache.path)) == node(cacheStat))
         val file = File(root, UUID.randomUUID().toString() + ".apk")
         val fd = Os.open(file.path, OsConstants.O_CREAT or OsConstants.O_EXCL or
-            OsConstants.O_NOFOLLOW or OsConstants.O_CLOEXEC or OsConstants.O_WRONLY, 0x180)
+            OsConstants.O_NOFOLLOW or closeOnExecFlag or OsConstants.O_WRONLY, 0x180)
         var anchor: FileDescriptor? = null
         try {
             val stat = Os.fstat(fd)
@@ -68,8 +76,7 @@ internal class AndroidPrivateUpdateStore(
                 node(Os.lstat(root.path)) == node(rootStat))
             // Independent read-only anchor pins this exact inode even if its
             // pathname is unlinked/evicted. A writable duplicate is not used.
-            val readAnchor = Os.open(file.path, OsConstants.O_RDONLY or OsConstants.O_NOFOLLOW or
-                OsConstants.O_CLOEXEC, 0)
+            val readAnchor = Os.open(file.path, readOnlyFlags, 0)
             anchor = readAnchor
             val anchorStat = Os.fstat(readAnchor)
             val afterOpen = Os.lstat(file.path)
@@ -208,8 +215,7 @@ internal class AndroidPrivateUpdateStore(
         private fun newReadFd(): FileDescriptor {
             val before = pathStat()
             if (sealed) identity { safe(readMode(before) && before.st_size == sealedSize) }
-            val fd = identity { Os.open(file.path, OsConstants.O_RDONLY or OsConstants.O_NOFOLLOW or
-                OsConstants.O_CLOEXEC, 0) }
+            val fd = identity { Os.open(file.path, readOnlyFlags, 0) }
             try {
                 sameFd(fd, sealed)
                 return fd
