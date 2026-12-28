@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Isolated hosted debug-only synthetic TLS fixture. Not product source. -->
+    <application android:networkSecurityConfig="@xml/qa_tls_network_security" />
+</manifest>
