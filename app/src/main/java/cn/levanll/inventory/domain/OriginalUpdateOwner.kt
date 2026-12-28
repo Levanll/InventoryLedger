@@ -1,6 +1,7 @@
 package cn.levanll.inventory.domain
 
 import cn.levanll.inventory.MainActivity
+import cn.levanll.inventory.ui.UpdateSettingsRouteGate
 
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -140,6 +141,30 @@ internal class OriginalUpdateOwner(
     private var disposed = false
 
     fun state(): State = synchronized(lock) { liveScopeLocked(); state }
+
+    /** Read-only UI admission state, no permission/protocol side effect. */
+    data class UiAdmission(val held:Boolean,val canStart:Boolean,val canEnableConsent:Boolean)
+    fun uiAdmission():UiAdmission=synchronized(lock){
+        val live=liveScopeLocked()
+        UiAdmission(!live||physicalQuarantined||unresolvedInstall,
+            live&&!blocked&&!unresolvedInstall&&transition==null&&active==null&&download==null&&physical?.isCompleted!=false,
+            live&&!physicalQuarantined&&!unresolvedInstall&&transition==null)
+    }
+
+    fun dismissVerified(expected:CandidateReceipt):Boolean=synchronized(lock){
+        if(receipt!==expected||(state as? State.Verified)?.receipt!==expected||download!=null)return@synchronized false
+        invalidateLocked(State.Idle)
+        true
+    }
+
+    /** Exact current pre-staging selection, only for explicit permission settings navigation. */
+    fun currentDownloaded(expected:DownloadSelection):Boolean=synchronized(lock){
+        val a=download?:return@synchronized false
+        val job=a.job?:return@synchronized false
+        fun exact()=requiresNativeMarker&&a.choice===expected&&physical===job&&job.isActive&&
+            download===a&&selected===expected&&!unresolvedInstall&&(state as? State.Downloaded)?.selection===expected
+        exact()&&downloadCurrentLocked(a,job)!=null&&exact()
+    }
 
     /** Explicit manual is still consent=true only. This never enables itself. */
     suspend fun start(trigger: OriginalUpdateCheckPolicy.Trigger, installed: Installed): Boolean = withContext(worker) {
@@ -860,11 +885,11 @@ internal class OriginalUpdateOwner(
 
     /** Explicit actual foreground click; caller does not supply target metadata. */
     internal suspend fun claimPendingLaunch(expected:PendingPresentation,activity:MainActivity,
-        lease:MainActivity.UpdateForegroundLease):AndroidOriginalInstallerCallback.LaunchClaim? {
+        lease:UpdateSettingsRouteGate.Lease):AndroidOriginalInstallerCallback.LaunchClaim? {
         val callerJob=currentCoroutineContext()[Job]?:return null
         return synchronized(lock){
             val a=download?:return@synchronized null
-            if(!callerJob.isActive||!activity.ownsUpdateForegroundLease(lease)||a.pendingPresentation!==expected||
+            if(!callerJob.isActive||!activity.ownsUpdateSettingsLease(lease)||a.pendingPresentation!==expected||
                 a.choice!==expected.selection||!pendingCurrentLocked(a))return@synchronized null
             val grant=a.issuedGrant!!;val permit=a.permit!!;val issuer=a.nativeStager!!
             val job=a.job!!;val gate=a.callbackGate!!
@@ -873,7 +898,7 @@ internal class OriginalUpdateOwner(
             var claimed=false
             try{
                 // Same physical actor and fresh consent after native PM calls.
-                if(!callerJob.isActive||!activity.ownsUpdateForegroundLease(lease)||a.pendingPresentation!==expected||
+                if(!callerJob.isActive||!activity.ownsUpdateSettingsLease(lease)||a.pendingPresentation!==expected||
                     !pendingCurrentLocked(a)||a.issuedGrant!==grant||a.permit!==permit||a.nativeStager!==issuer||
                     a.job!==job||a.callbackGate!==gate)return@synchronized null
                 val result=AndroidOriginalInstallerCallback.claimPreparedPending(grant,permit,issuer,job,gate,

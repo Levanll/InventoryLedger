@@ -2,6 +2,7 @@ package cn.levanll.inventory.domain
 
 import android.Manifest
 import cn.levanll.inventory.MainActivity
+import cn.levanll.inventory.ui.UpdateSettingsRouteGate
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.ComponentName
@@ -240,13 +241,13 @@ internal object AndroidOriginalInstallerCallback {
     /** Opaque actual prepared target; exact registry retention required. */
     internal class PreparedPending internal constructor(internal val registration:Registration,
         internal val pending:OriginalInstallerCallbackGate.PendingAction,
-        internal val activity:MainActivity,internal val lease:MainActivity.UpdateForegroundLease,
+        internal val activity:MainActivity,internal val lease:UpdateSettingsRouteGate.Lease,
         internal val fresh:OriginalInstallerCallbackGate.PrivilegedAction)
     internal class LaunchClaim internal constructor(internal val prepared:PreparedPending,internal val callerJob:Job)
 
-    private fun foreground(activity:MainActivity,lease:MainActivity.UpdateForegroundLease):Boolean=
+    private fun foreground(activity:MainActivity,lease:UpdateSettingsRouteGate.Lease):Boolean=
         exactApp(activity.applicationContext)&&activity.applicationContext===activity.application&&
-            activity.ownsUpdateForegroundLease(lease)
+            activity.ownsUpdateSettingsLease(lease)
 
     /** Registry lock only, actual owner already holds its own gate. */
     private fun exactPending(grant:OriginalUpdateOwner.DownloadGrant,permit:OriginalUpdateOwner.InstallPermit,
@@ -273,7 +274,7 @@ internal object AndroidOriginalInstallerCallback {
     internal fun preparePendingForOwner(grant:OriginalUpdateOwner.DownloadGrant,
         permit:OriginalUpdateOwner.InstallPermit,issuer:AndroidOriginalSessionStager,job:Job,
         gate:OriginalInstallerCallbackGate,pending:OriginalInstallerCallbackGate.PendingAction,
-        activity:MainActivity,lease:MainActivity.UpdateForegroundLease):PreparedPending?=synchronized(lock){
+        activity:MainActivity,lease:UpdateSettingsRouteGate.Lease):PreparedPending?=synchronized(lock){
         val exact=exactPending(grant,permit,issuer,job,gate)?:return@synchronized null
         if(exact.preparedPending!=null||exact.launchClaim!=null||
             (gate.state() as? OriginalInstallerCallbackGate.State.Pending)?.exact!==pending||

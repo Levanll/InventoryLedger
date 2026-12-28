@@ -25,7 +25,7 @@
         数据库会被同步到 Google 云端，与该主张矛盾。
         代价：换机不能靠系统备份恢复，需重新录入（README 已如实说明）。
     -->
-    <!-- Narrow package visibility for the dormant normal system installer actions only. -->
+    <!-- Narrow visibility for normal system installer and explicit app install-permission settings. -->
     <queries>
         <intent>
             <action android:name="android.content.pm.action.CONFIRM_PERMISSIONS" />
@@ -37,6 +37,13 @@
             <action android:name="android.intent.action.INSTALL_PACKAGE" />
             <data android:scheme="content"
                 android:mimeType="application/vnd.android.package-archive" />
+        </intent>
+        <intent>
+            <action android:name="android.settings.MANAGE_UNKNOWN_APP_SOURCES" />
+            <data android:scheme="package" />
+        </intent>
+        <intent>
+            <action android:name="android.settings.SETTINGS" />
         </intent>
     </queries>
     <application
@@ -58,7 +65,7 @@
             </intent-filter>
         </activity>
 
-        <!-- Explicit private callback only; no filter or active updater caller. -->
+        <!-- Explicit private callback only; no public filter. -->
         <receiver android:name=".domain.OriginalInstallerStatusReceiver"
             android:exported="false" />
 

@@ -2,6 +2,7 @@ package cn.levanll.inventory.domain
 
 import android.content.Context
 import cn.levanll.inventory.MainActivity
+import cn.levanll.inventory.ui.UpdateSettingsRouteGate
 import android.content.SharedPreferences
 import android.os.Build
 import kotlinx.coroutines.CoroutineScope
@@ -46,7 +47,60 @@ internal object AndroidOriginalUpdateRuntime {
                 (app.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE)!=0)owner else null
 
         fun state():OriginalUpdateOwner.State=owner.state()
-        suspend fun changeConsent(enabled:Boolean):OriginalUpdateOwner.ConsentResult=owner.changeConsent(enabled)
+        suspend fun changeConsent(enabled:Boolean):OriginalUpdateOwner.ConsentResult=withContext(Dispatchers.IO){
+            if(factory!==apacheFactory||trustedIdentity()==null||enabled&&productionIdentity()==null)
+                return@withContext OriginalUpdateOwner.ConsentResult.UNVERIFIED
+            owner.changeConsent(enabled)
+        }
+        suspend fun dismissVerified(expected:OriginalUpdateOwner.CandidateReceipt):Boolean=withContext(Dispatchers.IO){
+            factory===apacheFactory&&owner.dismissVerified(expected)
+        }
+        data class UiObservation(val state:OriginalUpdateOwner.State,val admission:OriginalUpdateOwner.UiAdmission,
+            val consent:OriginalUpdateCheckPolicy.Observed?,val trusted:Boolean,val restartPending:Boolean,
+            val permissionAllowed:Boolean?,val pending:OriginalUpdateOwner.PendingPresentation?)
+        suspend fun observeUi():UiObservation=withContext(Dispatchers.IO){
+            val consent=try{OriginalUpdateCheckPolicy.observe(store.snapshot())}
+                catch(e:java.util.concurrent.CancellationException){throw e}catch(_:Exception){null}
+            val state=owner.state()
+            val pending=if(factory===apacheFactory&&state is OriginalUpdateOwner.State.CommitReserved)
+                owner.pendingPresentation() else null
+            val permission=if(state is OriginalUpdateOwner.State.Downloaded)try{
+                Build.VERSION.SDK_INT<26||app.packageManager.canRequestPackageInstalls()
+            }catch(e:java.util.concurrent.CancellationException){throw e}catch(_:Exception){null}else null
+            val status=synchronized(startupLock){startupTrusted to
+                (startupHeld&&!startupAdmitted&&startupReconcileObservation!=null)}
+            UiObservation(owner.state(),owner.uiAdmission(),consent,status.first,status.second,permission,pending)
+        }
+
+        // One attempted navigation per actual foreground/selection, even
+        // across Settings root ABA; route capability remains independently required.
+        private val permissionAttempt=UpdateSettingsRouteGate.NavigationAttempt()
+        suspend fun openInstallPermission(expected:OriginalUpdateOwner.DownloadSelection,activity:MainActivity,
+            lease:UpdateSettingsRouteGate.Lease):Boolean=withContext(Dispatchers.Main.immediate){
+            val caller=currentCoroutineContext();caller.ensureActive()
+            if(factory!==apacheFactory||Build.VERSION.SDK_INT<26||activity.applicationContext!==app||
+                !activity.ownsUpdateSettingsLease(lease)||!owner.currentDownloaded(expected)||
+                !permissionAttempt.canAttempt(lease,expected))return@withContext false
+            val target=try{
+                if(app.packageManager.canRequestPackageInstalls())null else AndroidOriginalPermissionSettings.resolve(app)
+            }catch(e:java.util.concurrent.CancellationException){throw e}catch(_:Exception){null}
+                ?:return@withContext false
+            caller.ensureActive()
+            if(app.packageManager.canRequestPackageInstalls()||!activity.ownsUpdateSettingsLease(lease)||
+                !owner.currentDownloaded(expected)||!permissionAttempt.canAttempt(lease,expected))
+                return@withContext false
+            caller.ensureActive()
+            if(!activity.ownsUpdateSettingsLease(lease))return@withContext false
+            // Same exact active selection + current Settings route and official recipient.
+            // No permission is changed here; explicit user may return without granting.
+            if(!permissionAttempt.reserve(lease,expected))return@withContext false
+            try{
+                val intent=android.content.Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                    android.net.Uri.fromParts("package",OriginalUpdateTrust.PACKAGE,null)).setComponent(target.component)
+                activity.startActivity(intent)
+                true
+            }catch(e:java.util.concurrent.CancellationException){throw e}catch(_:Exception){false}
+        }
         suspend fun cancelCheck(expected:OriginalUpdateCheckSession.Ticket):Boolean=owner.cancelCheck(expected)
         suspend fun cancelDownload(expected:OriginalUpdateOwner.DownloadSelection):Boolean=owner.cancelDownload(expected)
         suspend fun requestPrepareInstall(expected:OriginalUpdateOwner.DownloadSelection):Boolean=owner.requestPrepareInstall(expected)
@@ -56,10 +110,10 @@ internal object AndroidOriginalUpdateRuntime {
         }
         /** Explicit foreground action only; no UI caller in this slice. */
         suspend fun continuePending(expected:OriginalUpdateOwner.PendingPresentation,activity:MainActivity,
-            lease:MainActivity.UpdateForegroundLease):Boolean=withContext(Dispatchers.Main.immediate){
+            lease:UpdateSettingsRouteGate.Lease):Boolean=withContext(Dispatchers.Main.immediate){
             val caller=currentCoroutineContext()
             caller.ensureActive()
-            if(factory!==apacheFactory||activity.applicationContext!==app||!activity.ownsUpdateForegroundLease(lease))
+            if(factory!==apacheFactory||activity.applicationContext!==app||!activity.ownsUpdateSettingsLease(lease))
                 return@withContext false
             try{
                 val claim=owner.claimPendingLaunch(expected,activity,lease)?:return@withContext false
@@ -113,6 +167,7 @@ internal object AndroidOriginalUpdateRuntime {
         private val startupAuthority=OriginalInstallFence.WorkerAuthority()
         private val startupFence=AndroidOriginalInstallFence(app,startupAuthority)
         private var startupAdmitted=false
+        private var startupTrusted=false
         private var startupHeld=false
         private var startupReconcileObservation:AndroidOriginalInstallFence.Observation.Present?=null
 
@@ -122,6 +177,13 @@ internal object AndroidOriginalUpdateRuntime {
          * then the same physical owner serializes all its marker writes.
          * Fake/debug binding cannot acquire production admission.
          */
+        private fun trustedIdentity():OriginalInstallTrust.Identity? =
+            AndroidOriginalArchiveInspector.observeInstalled(app)?.takeIf{identity->
+                !identity.debuggable&&app.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE==0&&
+                    identity.signerSha256==listOf(OriginalUpdateTrust.SIGNER)&&identity.packageName==OriginalUpdateTrust.PACKAGE&&
+                    identity.versionCode in 1L..2_100_000_000L
+            }
+
         private suspend fun productionIdentity():OriginalUpdateOwner.Installed?=withContext(Dispatchers.IO){
             val caller=currentCoroutineContext()
             caller.ensureActive()
@@ -130,14 +192,12 @@ internal object AndroidOriginalUpdateRuntime {
                 if(factory!==apacheFactory||startupHeld)return@synchronized null
                 fun hold(){if(!startupHeld){startupHeld=true;owner.quarantinePhysical()}}
                 try{
-                    val identity=AndroidOriginalArchiveInspector.observeInstalled(app)
-                    if(identity==null||identity.debuggable||
-                        app.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE!=0||
-                        identity.signerSha256.singleOrNull()!=OriginalUpdateTrust.SIGNER||
-                        identity.packageName!=OriginalUpdateTrust.PACKAGE||
-                        identity.versionCode !in 1L..2_100_000_000L){
+                    val identity=trustedIdentity()
+                    if(identity==null){
+                        startupTrusted=false
                         hold();return@synchronized null
                     }
+                    startupTrusted=true
                     if(!startupAdmitted){
                         val observation=startupFence.observeForStartup(startupAuthority)
                         if(observation!==AndroidOriginalInstallFence.Observation.Absent){

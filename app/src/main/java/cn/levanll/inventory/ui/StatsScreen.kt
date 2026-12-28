@@ -1,5 +1,7 @@
 package cn.levanll.inventory.ui
 
+import cn.levanll.inventory.MainActivity
+
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -79,7 +81,7 @@ import java.util.Locale
  * 都支持下钻到单商品流水。
  */
 @Composable
-fun StatsScreen(vm: MainViewModel, isStatsShowing: () -> Boolean = { true }) {
+fun StatsScreen(vm: MainViewModel, updateActivity:MainActivity?=null, isStatsShowing: () -> Boolean = { true }) {
     // Capture the exact overview rendered now, not a late delegated getter.
     val s = vm.statsState.collectAsState().value
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -107,6 +109,9 @@ fun StatsScreen(vm: MainViewModel, isStatsShowing: () -> Boolean = { true }) {
     var showCatManage by remember { mutableStateOf(false) }
     var settingsOwner by remember(vm, lifecycle) { mutableStateOf<Any?>(null) }
     val visibleSettings = settingsOwner
+    DisposableEffect(visibleSettings,updateActivity){
+        onDispose{if(visibleSettings!=null)updateActivity?.detachUpdateSettingsParent(visibleSettings)}
+    }
     val displayedEpoch = overviewEpoch
     fun statsCurrent(): Boolean = screenAttached && isStatsShowing() &&
         lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
@@ -118,9 +123,11 @@ fun StatsScreen(vm: MainViewModel, isStatsShowing: () -> Boolean = { true }) {
         SettingsScreen(
             vm = vm,
             parentIdentity = visibleSettings,
+            updateActivity=updateActivity,
             isSettingsCurrent = { screenAttached && isStatsShowing() && settingsOwner === visibleSettings },
             onClose = {
                 if (settingsOwner === visibleSettings && screenAttached && isStatsShowing()) {
+                    updateActivity?.detachUpdateSettingsParent(visibleSettings)
                     overviewEpoch = Any()
                     settingsOwner = null
                 }
@@ -206,6 +213,7 @@ fun StatsScreen(vm: MainViewModel, isStatsShowing: () -> Boolean = { true }) {
                                 { overviewEpoch }, { settingsOwner }, { vm.statsState.value.detail }, ::statsCurrent)) {
                             vm.preemptStatsDetail(detailOwner)
                         }
+                        if(statsCurrent()&&settingsOwner===parent)updateActivity?.attachUpdateSettingsParent(parent)
                     }
                     .padding(horizontal = 8.dp, vertical = 4.dp)
             )

@@ -38,8 +38,9 @@ import cn.levanll.inventory.domain.ExpiryReviewReader
 import cn.levanll.inventory.domain.recovery.RecoveryLocalObservation
 import cn.levanll.inventory.domain.recovery.RecoveryLocalReview
 import cn.levanll.inventory.domain.StatsService
-import cn.levanll.inventory.domain.UpdateChecker
-import cn.levanll.inventory.domain.UpdateDownloader
+import cn.levanll.inventory.domain.AndroidOriginalUpdateRuntime
+import cn.levanll.inventory.domain.OriginalUpdateCheckPolicy
+import cn.levanll.inventory.domain.OriginalUpdateOwner
 import cn.levanll.inventory.domain.UpdateInfo
 import cn.levanll.inventory.domain.YearMonth
 import cn.levanll.inventory.domain.startOfDay
@@ -51,6 +52,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
@@ -247,8 +249,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     internal val physicalCountDialog = countController.state
     private val barcodeLookup = BarcodeLookupService(db)
     private val catSvc = CategoryService(db)
-    private val updateChecker = UpdateChecker(app)
-    private val updateDownloader = UpdateDownloader(app)
+    internal val originalUpdater = OriginalUpdaterUiController(viewModelScope,AndroidOriginalUpdateRuntime.bindProduction(app))
 
     private val _inventory = MutableStateFlow(InventoryUiState())
     private val inventoryRefresh = InventoryRefreshGate()
@@ -282,9 +283,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _download = MutableStateFlow<DownloadUiState>(DownloadUiState.Idle)
     val download: StateFlow<DownloadUiState> = _download.asStateFlow()
 
-    /** 正在下载时的协程，取消用 */
-    private var downloadJob: Job? = null
-
     private val _toast = MutableStateFlow<String?>(null)
     val toast: StateFlow<String?> = _toast.asStateFlow()
 
@@ -295,19 +293,28 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     init {
         viewModelScope.launch {
-            // 种子：全新安装补全三级分类；从旧版升级补齐缺失的三级
-            // 顺带清理升级后残留的安装包（续期 24h，见 UpdateDownloader.cleanupStale）
-            withContext(Dispatchers.IO) {
-                SeedData.ensureSeeded(db)
-                updateDownloader.cleanupStale()
-            }
             initUpdateState()
+            originalUpdater.start()
+            originalUpdater.state.collect { update ->
+                // Compatibility display only. The real controls use the exact
+                // typed originalUpdater snapshot and no legacy helper.
+                _settings.value=_settings.value.copy(
+                    updateCheckEnabled=if(update.observed?.trusted!=true)false else when(update.consent){
+                        OriginalUpdateCheckPolicy.Consent.ALLOWED->true
+                        OriginalUpdateCheckPolicy.Consent.DENIED->false
+                        else->null
+                    },
+                    updateChannelAvailable=update.channelReady,
+                    consentLoaded=update.loaded,
+                    checking=update.state is OriginalUpdateOwner.State.Checking
+                )
+            }
+        }
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { SeedData.ensureSeeded(db) }
             refreshInventory()
             refreshStats()
-            // 进入应用即检查已过期商品，非空则弹窗提醒
             checkExpiredOnLaunch()
-            // 更新检查放在最后，异步执行，不阻塞首屏
-            autoCheckForUpdate()
         }
     }
 
@@ -1698,11 +1705,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             null
         }
         _settings.value = _settings.value.copy(
-            updateCheckEnabled = updateChecker.consentState(),
-            updateChannelAvailable = updateChecker.channelAvailable,
-            // 读完磁盘才允许 UI 决定是否弹询问框。放在同一 copy 里，
-            // 保证"值"与"已加载"这两个字段不会出现一个更新一个没更新的中间态。
-            consentLoaded = true,
             currentVersion = info?.versionName ?: "",
             currentCode = info?.let {
                 if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
@@ -1715,141 +1717,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         )
     }
 
-    /** 首次启动询问用户是否允许检查更新 */
-    fun setUpdateCheckEnabled(enabled: Boolean) {
-        if (!updateChecker.channelAvailable) return
-        updateChecker.setEnabled(enabled)
-        _settings.value = _settings.value.copy(
-            updateCheckEnabled = enabled,
-            consentLoaded = true,
-        )
-        if (enabled) autoCheckForUpdate()
+    // Old unconfigured-channel call shape remains inert for existing
+    // compatibility tests. Production UI uses originalUpdater exact handles.
+    @Suppress("UNUSED_PARAMETER")
+    fun setUpdateCheckEnabled(enabled:Boolean)=Unit
+    fun checkForUpdateManually(){
+        if(!originalUpdater.state.value.channelReady)_settings.value=_settings.value.copy(
+            checking=false,newVersion=null,lastCheckMessage=I18n.s("当前版本仅支持手动更新。","This version requires manual updates."))
     }
-
-    /**
-     * 启动时自动检查。只在用户已允许且未被 24 小时闸拦下时才会真正发请求。
-     * 有新版就写进状态，由 UI 弹窗；查不到什么都不做。
-     */
-    private fun autoCheckForUpdate() {
-        if (!updateChecker.channelAvailable || updateChecker.consentState() != true) return
-        viewModelScope.launch {
-            val info = updateChecker.check(force = false)
-            if (info != null) {
-                _settings.value = _settings.value.copy(newVersion = info)
-            }
-        }
-    }
-
-    /** 设置面板里点版本行：强制检查，跳过 24 小时闸，并给明确反馈 */
-    fun checkForUpdateManually() {
-        if (!updateChecker.channelAvailable) {
-            _settings.value = _settings.value.copy(
-                checking = false, newVersion = null,
-                lastCheckMessage = I18n.s("当前版本仅支持手动更新。", "This version requires manual updates.")
-            )
-            return
-        }
-        if (_settings.value.checking) return
-        _settings.value = _settings.value.copy(checking = true, lastCheckMessage = null)
-        viewModelScope.launch {
-            val info = updateChecker.check(force = true)
-            _settings.value = _settings.value.copy(
-                checking = false,
-                newVersion = info,
-                lastCheckMessage = if (info == null) {
-                    I18n.s("未确认有可用更新", "No update was confirmed.")
-                } else {
-                    null
-                }
-            )
-        }
-    }
-
-    /** 「以后再说」：只关掉本次弹窗，下次启动仍会提醒 */
-    fun dismissUpdate() {
-        _settings.value = _settings.value.copy(newVersion = null)
-    }
-
-    fun clearCheckMessage() {
-        _settings.value = _settings.value.copy(lastCheckMessage = null)
-    }
-
-    // ---- 下载与安装 ----
-
-    fun startUpdateDownload() {
-        if (!updateChecker.channelAvailable) return
-        val info = _settings.value.newVersion ?: return
-        if (_download.value is DownloadUiState.Running) return
-
-        // 授权没开就先去开，开了再回来点一次
-        if (!updateDownloader.canInstall()) {
-            _download.value = DownloadUiState.NeedInstallPermission
-            updateDownloader.openInstallPermissionSettings()
-            return
-        }
-
-        downloadJob = viewModelScope.launch {
-            _download.value = DownloadUiState.Running(0, 0, info.sizeBytes)
-            try {
-                val apk = updateDownloader.download(
-                    url = info.downloadUrl,
-                    expectedSize = info.sizeBytes
-                ) { pct, done, total ->
-                    _download.value = DownloadUiState.Running(pct, done, total)
-                }
-
-                _download.value = DownloadUiState.Verifying
-                if (!updateDownloader.verifyUpdate(apk)) {
-                    updateDownloader.discard()
-                    apk.delete()
-                    _download.value = DownloadUiState.Failed(
-                        I18n.s("安装包校验失败，请重试", "Package verification failed, please retry")
-                    )
-                    return@launch
-                }
-
-                // 唤起系统安装器。文件不在这里删 —— 安装是异步的，
-                // 立即删除会和系统读取抢跑，导致「解析包时出现问题」。
-                // 由下次启动的 cleanupStale() 清理。
-                updateDownloader.install(apk)
-                _download.value = DownloadUiState.Idle
-                _settings.value = _settings.value.copy(newVersion = null)
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                updateDownloader.discard()
-                _download.value = DownloadUiState.Idle
-                throw e
-            } catch (e: Exception) {
-                updateDownloader.discard()
-                _download.value = DownloadUiState.Failed(
-                    e.message ?: I18n.s("下载失败", "Download failed")
-                )
-            }
-        }
-    }
-
-    fun cancelUpdateDownload() {
-        downloadJob?.cancel()
-        downloadJob = null
-        updateDownloader.discard()
-        _download.value = DownloadUiState.Idle
-    }
-
-    fun dismissDownloadError() {
-        _download.value = DownloadUiState.Idle
-    }
-
-    /** 用户从「安装未知应用」设置页回来后，重新走下载流程 */
-    fun retryInstallAfterPermission() {
-        if (!updateChecker.channelAvailable) return
-        // 先清掉「需要授权」状态，否则再进 startUpdateDownload 时
-        // canInstall() 仍为 false，会立刻又被设回这个状态，形成死循环
-        _download.value = DownloadUiState.Idle
-        if (updateDownloader.canInstall()) {
-            startUpdateDownload()
-        } else {
-            // 用户还没真正授权（可能只是切回来），再跳一次设置页
-            updateDownloader.openInstallPermissionSettings()
-            _download.value = DownloadUiState.NeedInstallPermission
-        }
-    }
+    fun dismissUpdate()=Unit
+    fun clearCheckMessage(){_settings.value=_settings.value.copy(lastCheckMessage=null)}
+    fun startUpdateDownload()=Unit
+    fun cancelUpdateDownload()=Unit
+    fun dismissDownloadError()=Unit
+    fun retryInstallAfterPermission()=Unit
 }
