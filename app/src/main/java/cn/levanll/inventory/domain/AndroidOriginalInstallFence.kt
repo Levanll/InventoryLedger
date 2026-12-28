@@ -243,10 +243,24 @@ internal class AndroidOriginalInstallFence(context:Context,authority:OriginalIns
         return if(t==null)result else Observation.Unknown
     }
 
-    /** No new native read/effect; identifies only this exact retained observation. */
+    /** Actual read-only check of this exact first-observation anchor, not authority to remove. */
     internal fun retainedStartupObservation(expected:OriginalInstallFence.WorkerAuthority,
         observation:Observation.Present):Boolean=access.run(expected,false){
-            !attempted&&!admittedObservation.held&&firstObservation===observation&&retainedStartup?.observed===observation
+            val retained=retainedStartup?:return@run false
+            if(attempted||admittedObservation.held||firstObservation!==observation||retained.observed!==observation)
+                return@run false
+            try {
+                demand(read(retained.root,retained.marker,retained.identity).contentEquals(retained.bytes))
+                true
+            }catch(t:Throwable){
+                retainedStartup=null
+                attempted=true
+                admittedObservation.hold()
+                var terminal=t
+                try{closeRetained(retained)}catch(other:Throwable){terminal=higher(terminal,other)}
+                if(terminal is Error||terminal is CancellationException)throw terminal
+                false
+            }
         }
 
     /** Descriptor-only terminal release; no unlink, no retry of any close. */
@@ -275,17 +289,18 @@ internal class AndroidOriginalInstallFence(context:Context,authority:OriginalIns
      * no caller-supplied witness/predicate/path. Refusal after admission
      * is sticky and not retried by this process binding.
      */
+    internal enum class RestartResult { RETIRED, ANCHOR_REFUSED, HELD }
     internal fun reconcileInstalledStartup(expected:OriginalInstallFence.WorkerAuthority,
-        observation:Observation.Present,job:kotlinx.coroutines.Job):Boolean =
-        access.run(expected,false){
-            val retained=retainedStartup?:return@run false
-            if(retained.observed!==observation)return@run false
+        observation:Observation.Present,job:kotlinx.coroutines.Job):RestartResult =
+        access.run(expected,RestartResult.HELD){
+            val retained=retainedStartup?:return@run RestartResult.HELD
+            if(retained.observed!==observation)return@run RestartResult.HELD
             if(attempted||admittedObservation.held||firstObservation!==observation||
                 observation.record.phase!=OriginalInstallFence.Phase.COMMIT_RESERVED){
                 retainedStartup=null
                 admittedObservation.hold()
                 closeRetained(retained)
-                return@run false
+                return@run RestartResult.HELD
             }
             // Detach exact known reference before any physical effect; no
             // second call can read, remove or close these descriptors.
@@ -294,7 +309,7 @@ internal class AndroidOriginalInstallFence(context:Context,authority:OriginalIns
             val result=try{reconcileOwned(retained,job)}catch(t:Throwable){
                 admittedObservation.hold();throw t
             }
-            if(!result)admittedObservation.hold()
+            if(result!=RestartResult.RETIRED)admittedObservation.hold()
             result
         }
 
@@ -350,7 +365,7 @@ internal class AndroidOriginalInstallFence(context:Context,authority:OriginalIns
             md.digest().joinToString(""){"%02x".format(it.toInt() and 255)}==target.sha256)
     }
 
-    private fun reconcileOwned(retained:StartupAnchor,job:kotlinx.coroutines.Job):Boolean {
+    private fun reconcileOwned(retained:StartupAnchor,job:kotlinx.coroutines.Job):RestartResult {
         val record=retained.observed.record
         val opened=retained.root
         val anchor=retained.marker
@@ -358,6 +373,8 @@ internal class AndroidOriginalInstallFence(context:Context,authority:OriginalIns
         var apk:FileDescriptor?=null
         var terminal:Throwable?=null
         var cleared=false
+        var anchorRefused=false
+        var closeFailed=false
         try {
             if(!job.isActive)throw CancellationException("Install reconciliation canceled")
             val expectedBytes=retained.bytes
@@ -366,7 +383,9 @@ internal class AndroidOriginalInstallFence(context:Context,authority:OriginalIns
             // Native first-observation inode and parent/root are still
             // pinned. Replaced equal-byte path is rejected before installed
             // inspection or any effect; never reopen a replacement marker.
-            demand(read(opened,anchor,identity).contentEquals(expectedBytes))
+            try{demand(read(opened,anchor,identity).contentEquals(expectedBytes))}
+            catch(e:CancellationException){throw e}
+            catch(e:Exception){anchorRefused=true;throw e}
             val observed=installedIdentity(record)
             val base=installedBase()
             val prior=Os.lstat(base.path)
@@ -396,14 +415,18 @@ internal class AndroidOriginalInstallFence(context:Context,authority:OriginalIns
             cleared=true
         }catch(t:Throwable){terminal=t}
         finally {
-            try{apk?.let{Os.close(it)}}catch(t:Throwable){terminal=higher(terminal,t)}
-            try{Os.close(anchor)}catch(t:Throwable){terminal=higher(terminal,t)}
-            try{Os.close(opened.fd)}catch(t:Throwable){terminal=higher(terminal,t)}
-            try{Os.close(opened.parentFd)}catch(t:Throwable){terminal=higher(terminal,t)}
+            try{apk?.let{Os.close(it)}}catch(t:Throwable){closeFailed=true;terminal=higher(terminal,t)}
+            try{Os.close(anchor)}catch(t:Throwable){closeFailed=true;terminal=higher(terminal,t)}
+            try{Os.close(opened.fd)}catch(t:Throwable){closeFailed=true;terminal=higher(terminal,t)}
+            try{Os.close(opened.parentFd)}catch(t:Throwable){closeFailed=true;terminal=higher(terminal,t)}
         }
         val t=terminal
         if(t is Error||t is CancellationException)throw t
-        return t==null&&cleared
+        return when {
+            t==null&&cleared->RestartResult.RETIRED
+            anchorRefused&&!closeFailed->RestartResult.ANCHOR_REFUSED
+            else->RestartResult.HELD
+        }
     }
 
     /**

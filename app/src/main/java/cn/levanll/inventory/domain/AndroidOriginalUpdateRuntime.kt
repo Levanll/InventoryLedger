@@ -167,7 +167,8 @@ internal object AndroidOriginalUpdateRuntime {
                 if(factory!==apacheFactory||!startupHeld||startupAdmitted)return@synchronized false
                 val observation=startupReconcileObservation?:return@synchronized false
                 startupReconcileObservation=null
-                startupFence.reconcileInstalledStartup(startupAuthority,observation,job)
+                startupFence.reconcileInstalledStartup(startupAuthority,observation,job)==
+                    AndroidOriginalInstallFence.RestartResult.RETIRED
             }
         }
         suspend fun startProduction(trigger:OriginalUpdateCheckPolicy.Trigger):Boolean {
