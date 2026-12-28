@@ -107,6 +107,20 @@ internal object OriginalInstallFence {
         return record.takeIf{encode(it)?.contentEquals(bytes)==true}
     }
 
+    /** Typed preliminary restart match only; native bytes and Session proof separate. */
+    fun restartTargetMatches(record:Record,identity:OriginalInstallTrust.Identity):Boolean {
+        if(record.phase!=Phase.COMMIT_RESERVED||encode(record)==null||
+            identity.packageName!=OriginalUpdateTrust.PACKAGE||identity.debuggable||
+            identity.versionName!=record.target.version||identity.versionCode!=record.target.code)return false
+        return try {
+            val signers=identity.signerSha256
+            if(signers.size!=1)return false
+            val it=signers.iterator()
+            it.hasNext()&&it.next()==OriginalUpdateTrust.SIGNER&&!it.hasNext()&&signers.size==1
+        }catch(e:java.util.concurrent.CancellationException){throw e}
+        catch(_:Exception){false}
+    }
+
     /** Append only exact next state; no overwrite/skip/replay/target substitution. */
     fun next(previous:Record,following:Record):ByteArray? {
         if(previous.target!=following.target || following.phase.ordinal!=previous.phase.ordinal+1 ||

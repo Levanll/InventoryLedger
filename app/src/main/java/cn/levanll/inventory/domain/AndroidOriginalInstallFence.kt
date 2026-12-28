@@ -29,6 +29,8 @@ internal class AndroidOriginalInstallFence(context:Context,authority:OriginalIns
         OsConstants.O_NONBLOCK or cloexec
     private val markerName="inventory-original-install.marker-v1"
     private var attempted=false
+    private var firstObservation:Observation?=null
+    private var retainedStartup:StartupAnchor?=null
 
     sealed interface Observation {
         data object Absent:Observation
@@ -47,6 +49,8 @@ internal class AndroidOriginalInstallFence(context:Context,authority:OriginalIns
     private data class Root(val file:File,val fd:FileDescriptor,val identity:Node,
         val parent:File,val parentFd:FileDescriptor,val parentIdentity:Node,
         val canonicalFile:File,val canonicalParent:File)
+    private data class StartupAnchor(val observed:Observation.Present,val root:Root,
+        val marker:FileDescriptor,val identity:Node,val bytes:ByteArray)
     /** Pure shape only. Native lexical/canonical inode checks are separate. */
     internal object FrameworkPathShape {
         private fun clean(file:File)=file.isAbsolute&&file.path.split(File.separatorChar).none{it=="."||it==".."}
@@ -183,13 +187,27 @@ internal class AndroidOriginalInstallFence(context:Context,authority:OriginalIns
         return count==expected.size&&buf.copyOf(count).contentEquals(expected)&&exactDetached()
     }
 
-    /** Read-only startup check; missing means exact ENOENT only. */
+    /** Ordinary observation never retains descriptors. */
     fun observe(expected:OriginalInstallFence.WorkerAuthority):Observation =
         access.run<Observation>(expected,Observation.Unknown){
-            admittedObservation.observe<Observation>(Observation.Unknown,{it===Observation.Unknown}){observeOwned()}
+            if(retainedStartup!=null)return@run Observation.Unknown
+            admittedObservation.observe<Observation>(Observation.Unknown,{it===Observation.Unknown}){observeOwned(false)}
+                .also{if(firstObservation==null)firstObservation=it}
         }
 
-    private fun observeOwned():Observation {
+    /**
+     * Only the production startup binding requests retention. A complete
+     * first Present is pinned read-only until its single explicit reconcile
+     * or exact descriptor-only release; no later equal-byte inode substitute.
+     */
+    internal fun observeForStartup(expected:OriginalInstallFence.WorkerAuthority):Observation =
+        access.run<Observation>(expected,Observation.Unknown){
+            if(firstObservation!=null||attempted||retainedStartup!=null)return@run Observation.Unknown
+            admittedObservation.observe<Observation>(Observation.Unknown,{it===Observation.Unknown}){observeOwned(true)}
+                .also{firstObservation=it}
+        }
+
+    private fun observeOwned(retain:Boolean):Observation {
         var r:Root?=null
         var fd:FileDescriptor?=null
         var error:Throwable?=null
@@ -201,9 +219,18 @@ internal class AndroidOriginalInstallFence(context:Context,authority:OriginalIns
                 val before=Os.lstat(path(opened).path)
                 demand(regular(before)&&before.st_size>0L)
                 val f=Os.open(path(opened).path,readFlags,0);fd=f
-                val bytes=read(opened,f,node(before))
+                val identity=node(before)
+                val bytes=read(opened,f,identity)
                 val parsed=OriginalInstallFence.decode(bytes)
-                if(parsed!=null)result=Observation.Present(parsed)
+                if(parsed!=null){
+                    val present=Observation.Present(parsed)
+                    result=present
+                    if(retain&&parsed.phase==OriginalInstallFence.Phase.COMMIT_RESERVED){
+                        // Transfer owned descriptors only after exact read.
+                        retainedStartup=StartupAnchor(present,opened,f,identity,bytes)
+                        fd=null;r=null
+                    }
+                }
             }
         }catch(t:Throwable){error=t}
         finally {
@@ -216,6 +243,169 @@ internal class AndroidOriginalInstallFence(context:Context,authority:OriginalIns
         return if(t==null)result else Observation.Unknown
     }
 
+    /** No new native read/effect; identifies only this exact retained observation. */
+    internal fun retainedStartupObservation(expected:OriginalInstallFence.WorkerAuthority,
+        observation:Observation.Present):Boolean=access.run(expected,false){
+            !attempted&&!admittedObservation.held&&firstObservation===observation&&retainedStartup?.observed===observation
+        }
+
+    /** Descriptor-only terminal release; no unlink, no retry of any close. */
+    internal fun releaseStartupObservation(expected:OriginalInstallFence.WorkerAuthority,
+        observation:Observation.Present):Boolean=access.run(expected,false){
+            val retained=retainedStartup?:return@run false
+            if(retained.observed!==observation)return@run false
+            retainedStartup=null
+            attempted=true
+            admittedObservation.hold()
+            closeRetained(retained)
+        }
+
+    private fun closeRetained(retained:StartupAnchor):Boolean {
+        var terminal:Throwable?=null
+        try{Os.close(retained.marker)}catch(t:Throwable){terminal=t}
+        try{Os.close(retained.root.fd)}catch(t:Throwable){terminal=higher(terminal,t)}
+        try{Os.close(retained.root.parentFd)}catch(t:Throwable){terminal=higher(terminal,t)}
+        val t=terminal
+        if(t is Error||t is CancellationException)throw t
+        return t==null
+    }
+
+    /**
+     * Exact first admitted Present observation; no same-adapter create,
+     * no caller-supplied witness/predicate/path. Refusal after admission
+     * is sticky and not retried by this process binding.
+     */
+    internal fun reconcileInstalledStartup(expected:OriginalInstallFence.WorkerAuthority,
+        observation:Observation.Present,job:kotlinx.coroutines.Job):Boolean =
+        access.run(expected,false){
+            val retained=retainedStartup?:return@run false
+            if(retained.observed!==observation)return@run false
+            if(attempted||admittedObservation.held||firstObservation!==observation||
+                observation.record.phase!=OriginalInstallFence.Phase.COMMIT_RESERVED){
+                retainedStartup=null
+                admittedObservation.hold()
+                closeRetained(retained)
+                return@run false
+            }
+            // Detach exact known reference before any physical effect; no
+            // second call can read, remove or close these descriptors.
+            retainedStartup=null
+            attempted=true
+            val result=try{reconcileOwned(retained,job)}catch(t:Throwable){
+                admittedObservation.hold();throw t
+            }
+            if(!result)admittedObservation.hold()
+            result
+        }
+
+    private fun installedIdentity(record:OriginalInstallFence.Record):OriginalInstallTrust.Identity {
+        val identity=AndroidOriginalArchiveInspector.observeInstalled(app)
+            ?:throw IOException("Install reconciliation unavailable")
+        demand(OriginalInstallFence.restartTargetMatches(record,identity))
+        demand(app.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE==0)
+        return identity
+    }
+
+    @Suppress("DEPRECATION")
+    private fun installedBase():File {
+        val info=app.packageManager.getApplicationInfo(OriginalUpdateTrust.PACKAGE,0)
+        demand(info.packageName==OriginalUpdateTrust.PACKAGE&&info.uid==uid&&info.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE==0&&
+            info.splitSourceDirs.isNullOrEmpty()&&app.applicationInfo.splitSourceDirs.isNullOrEmpty())
+        val path=info.sourceDir?:throw IOException("Install reconciliation unavailable")
+        val file=File(path)
+        demand(file.isAbsolute&&file.name=="base.apk"&&
+            file.path.split(File.separatorChar).none{it=="."||it==".."}&&
+            app.applicationInfo.sourceDir==path&&info.publicSourceDir==path&&
+            app.applicationInfo.publicSourceDir==path)
+        return file
+    }
+
+    private fun installedExact(file:File,fd:FileDescriptor,identity:Node,bytes:Long):StructStat {
+        val x=Os.fstat(fd);val y=Os.lstat(file.path)
+        // Installed APK is system-owned, not required to be app-owned.
+        demand(OsConstants.S_ISREG(x.st_mode)&&OsConstants.S_ISREG(y.st_mode)&&
+            node(x)==identity&&node(y)==identity&&x.st_size==bytes&&y.st_size==bytes&&
+            x.st_nlink>=1L&&y.st_nlink==x.st_nlink&&x.st_uid==y.st_uid&&
+            x.st_mtime==y.st_mtime&&x.st_ctime==y.st_ctime)
+        return x
+    }
+
+    private fun installedHash(file:File,fd:FileDescriptor,identity:Node,
+        target:OriginalInstallFence.Target,job:kotlinx.coroutines.Job) {
+        val before=installedExact(file,fd,identity,target.bytes)
+        demand(Os.lseek(fd,0L,OsConstants.SEEK_SET)==0L)
+        val md=java.security.MessageDigest.getInstance("SHA-256")
+        val buffer=ByteArray(32768)
+        var count=0L
+        while(count<target.bytes){
+            if(!job.isActive)throw CancellationException("Install reconciliation canceled")
+            val wanted=minOf(buffer.size.toLong(),target.bytes-count).toInt()
+            val got=Os.read(fd,buffer,0,wanted)
+            demand(got in 1..wanted)
+            md.update(buffer,0,got);count+=got
+        }
+        demand(Os.read(fd,buffer,0,1)==0)
+        val after=installedExact(file,fd,identity,target.bytes)
+        demand(before.st_mtime==after.st_mtime&&before.st_ctime==after.st_ctime&&
+            md.digest().joinToString(""){"%02x".format(it.toInt() and 255)}==target.sha256)
+    }
+
+    private fun reconcileOwned(retained:StartupAnchor,job:kotlinx.coroutines.Job):Boolean {
+        val record=retained.observed.record
+        val opened=retained.root
+        val anchor=retained.marker
+        val identity=retained.identity
+        var apk:FileDescriptor?=null
+        var terminal:Throwable?=null
+        var cleared=false
+        try {
+            if(!job.isActive)throw CancellationException("Install reconciliation canceled")
+            val expectedBytes=retained.bytes
+            demand(OriginalInstallFence.encode(record)?.contentEquals(expectedBytes)==true)
+            val session=record.session?:throw IOException("Install reconciliation unavailable")
+            // Native first-observation inode and parent/root are still
+            // pinned. Replaced equal-byte path is rejected before installed
+            // inspection or any effect; never reopen a replacement marker.
+            demand(read(opened,anchor,identity).contentEquals(expectedBytes))
+            val observed=installedIdentity(record)
+            val base=installedBase()
+            val prior=Os.lstat(base.path)
+            demand(OsConstants.S_ISREG(prior.st_mode)&&prior.st_size==record.target.bytes&&prior.st_nlink>=1L)
+            val apkIdentity=node(prior)
+            val pinned=Os.open(base.path,readFlags,0);apk=pinned
+            installedHash(base,pinned,apkIdentity,record.target,job)
+            val installer=app.packageManager.packageInstaller
+            demand(installer.getSessionInfo(session.id)==null)
+            demand(installedIdentity(record)==observed&&installedBase()==base)
+            // Same exact installed inode and bytes twice, exact known
+            // Session read-only only. No enumeration or abandon.
+            installedHash(base,pinned,apkIdentity,record.target,job)
+            demand(installer.getSessionInfo(session.id)==null)
+            demand(installedIdentity(record)==observed&&installedBase()==base)
+            installedExact(base,pinned,apkIdentity,record.target.bytes)
+            demand(read(opened,anchor,identity).contentEquals(expectedBytes))
+            if(!job.isActive)throw CancellationException("Install reconciliation canceled")
+            // Sole marker retirement after complete positive evidence.
+            Os.remove(path(opened).path)
+            demand(readDetached(opened,anchor,identity,expectedBytes))
+            Os.fsync(opened.fd)
+            demand(readDetached(opened,anchor,identity,expectedBytes))
+            installedExact(base,pinned,apkIdentity,record.target.bytes)
+            demand(installedIdentity(record)==observed&&installedBase()==base)
+            demand(readDetached(opened,anchor,identity,expectedBytes))
+            cleared=true
+        }catch(t:Throwable){terminal=t}
+        finally {
+            try{apk?.let{Os.close(it)}}catch(t:Throwable){terminal=higher(terminal,t)}
+            try{Os.close(anchor)}catch(t:Throwable){terminal=higher(terminal,t)}
+            try{Os.close(opened.fd)}catch(t:Throwable){terminal=higher(terminal,t)}
+            try{Os.close(opened.parentFd)}catch(t:Throwable){terminal=higher(terminal,t)}
+        }
+        val t=terminal
+        if(t is Error||t is CancellationException)throw t
+        return t==null&&cleared
+    }
+
     /**
      * One deliberate creation, exact exclusive filename. Any failure leaves
      * existing/unknown marker untouched; no Session may be allocated.
@@ -224,7 +414,7 @@ internal class AndroidOriginalInstallFence(context:Context,authority:OriginalIns
         access.run<Lease?>(expected,null){beginOwned(record)}
 
     private fun beginOwned(record:OriginalInstallFence.Record):Lease? {
-        if(attempted||admittedObservation.held)return null
+        if(attempted||admittedObservation.held||retainedStartup!=null)return null
         attempted=true
         if(record.phase!=OriginalInstallFence.Phase.CREATING){admittedObservation.hold();return null}
         val bytes=OriginalInstallFence.encode(record)?:run{admittedObservation.hold();return null}

@@ -92,6 +92,7 @@ internal object AndroidOriginalUpdateRuntime {
         private val startupFence=AndroidOriginalInstallFence(app,startupAuthority)
         private var startupAdmitted=false
         private var startupHeld=false
+        private var startupReconcileObservation:AndroidOriginalInstallFence.Observation.Present?=null
 
         /**
          * Future production callers use only this binding. A fresh process
@@ -116,21 +117,59 @@ internal object AndroidOriginalUpdateRuntime {
                         hold();return@synchronized null
                     }
                     if(!startupAdmitted){
-                        if(startupFence.observe(startupAuthority)!==AndroidOriginalInstallFence.Observation.Absent){
+                        val observation=startupFence.observeForStartup(startupAuthority)
+                        if(observation!==AndroidOriginalInstallFence.Observation.Absent){
+                            if(observation is AndroidOriginalInstallFence.Observation.Present&&
+                                startupFence.retainedStartupObservation(startupAuthority,observation)){
+                                startupReconcileObservation=observation
+                                if(!OriginalInstallFence.restartTargetMatches(observation.record,identity)){
+                                    startupReconcileObservation=null
+                                    startupFence.releaseStartupObservation(startupAuthority,observation)
+                                }
+                            }
                             hold();return@synchronized null
                         }
                         startupAdmitted=true
                     }
                     OriginalUpdateOwner.Installed(identity.packageName,identity.versionName,identity.versionCode.toInt())
                 }catch(t:Throwable){
-                    try{hold()}catch(other:Throwable){if(rank(other)>rank(t))throw other}
-                    throw t
+                    var terminal=t
+                    val retained=startupReconcileObservation;startupReconcileObservation=null
+                    if(retained!=null)try{startupFence.releaseStartupObservation(startupAuthority,retained)}
+                    catch(other:Throwable){if(rank(other)>rank(terminal))terminal=other}
+                    try{hold()}catch(other:Throwable){if(rank(other)>rank(terminal))terminal=other}
+                    throw terminal
                 }
             }
             caller.ensureActive()
             admitted
         }
         suspend fun productionAvailable():Boolean=productionIdentity()!=null
+
+        /** A later explicit UI may offer only this exact startup verification. */
+        suspend fun startupReconciliationPending():Boolean=withContext(Dispatchers.IO){
+            synchronized(startupLock){
+                factory===apacheFactory&&startupHeld&&!startupAdmitted&&startupReconcileObservation!=null
+            }
+        }
+
+        /**
+         * Explicit one-time fresh-process verification. No new work, no
+         * preference changes, no generic process quarantine reset. Even after
+         * verified retirement the caller must reopen the app deliberately.
+         */
+        suspend fun reconcileStartupInstalled():Boolean=withContext(Dispatchers.IO){
+            val caller=currentCoroutineContext()
+            caller.ensureActive()
+            val job=caller[kotlinx.coroutines.Job]?:return@withContext false
+            synchronized(startupLock){
+                caller.ensureActive()
+                if(factory!==apacheFactory||!startupHeld||startupAdmitted)return@synchronized false
+                val observation=startupReconcileObservation?:return@synchronized false
+                startupReconcileObservation=null
+                startupFence.reconcileInstalledStartup(startupAuthority,observation,job)
+            }
+        }
         suspend fun startProduction(trigger:OriginalUpdateCheckPolicy.Trigger):Boolean {
             val installed=productionIdentity()?:return false
             return owner.start(trigger,installed)
