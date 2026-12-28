@@ -85,6 +85,41 @@ internal class ApacheOriginalUpdateWire(private val current: () -> Boolean) :
     }
 
 
+
+    /**
+     * The exact platform TLS setup shared with isolated synthetic Android
+     * verification. No trust manager, URL, DNS, or socket ownership injection.
+     * The caller already owns the connected raw socket and retains both
+     * handles separately. A layered socket is returned before configuration
+     * or handshake so the caller can always close the acquired handle.
+     */
+    internal object PlatformTls {
+        fun create(raw:Socket,host:String):Socket =
+            SSLContext.getInstance("TLS").apply{init(null,null,null)}
+                .socketFactory.createSocket(raw,host,443,false)
+
+        fun configure(wrapped:SSLSocket,host:String):List<String>{
+            wrapped.useClientMode=true
+            wrapped.soTimeout=8000
+            val protocols=wrapped.supportedProtocols.filter{it=="TLSv1.2"||it=="TLSv1.3"}
+            if(protocols.isEmpty())throw IOException("update TLS unavailable")
+            val parameters=wrapped.sslParameters
+            parameters.protocols=protocols.toTypedArray()
+            parameters.endpointIdentificationAlgorithm="HTTPS"
+            parameters.serverNames=listOf(SNIHostName(host))
+            wrapped.sslParameters=parameters
+            if(wrapped.sslParameters.endpointIdentificationAlgorithm!="HTTPS"||
+                wrapped.sslParameters.serverNames?.singleOrNull()!=SNIHostName(host))
+                throw IOException("update TLS unavailable")
+            return protocols
+        }
+
+        fun verifySession(wrapped:SSLSocket,protocols:List<String>){
+            if(!wrapped.session.isValid||wrapped.session.protocol !in protocols)
+                throw IOException("update TLS unavailable")
+        }
+    }
+
     /**
      * One response's raw decrypted HTTP header witness. Core receives the
      * original bytes unchanged, including body bytes in the same read.
@@ -371,27 +406,16 @@ internal class ApacheOriginalUpdateWire(private val current: () -> Boolean) :
             requireCurrent(a)
             // Platform default trust, no supplied trust manager/certificate or
             // global mutable SSL factory, hostname ID and SNI set before handshake.
-            val context=SSLContext.getInstance("TLS").apply{init(null,null,null)}
-            val created=try{context.socketFactory.createSocket(a.raw,host,443,false)}
+            val created=try{PlatformTls.create(a.raw,host)}
             catch(t:Throwable){cleanupEvidence.mark();throw t}
             if(created !is SSLSocket){cleanupEvidence.effect{created.close()};throw IOException("update TLS unavailable")}
             val wrapped=created
             tls=wrapped
-            wrapped.useClientMode=true
-            wrapped.soTimeout=8000
-            val protocols=wrapped.supportedProtocols.filter{it=="TLSv1.2"||it=="TLSv1.3"}
-            demand(protocols.isNotEmpty())
-            val parameters=wrapped.sslParameters
-            parameters.protocols=protocols.toTypedArray()
-            parameters.endpointIdentificationAlgorithm="HTTPS"
-            parameters.serverNames=listOf(SNIHostName(host))
-            wrapped.sslParameters=parameters
-            demand(wrapped.sslParameters.endpointIdentificationAlgorithm=="HTTPS"&&
-                wrapped.sslParameters.serverNames?.singleOrNull()==SNIHostName(host))
+            val protocols=PlatformTls.configure(wrapped,host)
             requireCurrent(a)
             wrapped.startHandshake()
             requireCurrent(a)
-            demand(wrapped.session.isValid&&wrapped.session.protocol in protocols)
+            PlatformTls.verifySession(wrapped,protocols)
             // No HttpClient5, interceptors, proxy tunnel, compression, auth,
             // redirects, connection reuse or retry. Core5 only writes one GET,
             // reads one header, then creates a bounded fixed-length entity.
