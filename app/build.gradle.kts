@@ -63,15 +63,9 @@ android {
 
 dependencies {
     testImplementation("junit:junit:4.13.2")
-    // Inactive original updater HTTP transport; exact audited Apache classic
-    // dependency versions, no provider/codec fallback or logging backend.
-    implementation("org.apache.httpcomponents.client5:httpclient5:5.6.6") {
-        version { strictly("5.6.6") }
-    }
+    // Strict original HTTPS wire uses only the pinned Core5 HTTP/1 codec.
+    // No HttpClient5 (JDK-only socket initializer), optional codecs or H2.
     implementation("org.apache.httpcomponents.core5:httpcore5:5.4.4") {
-        version { strictly("5.4.4") }
-    }
-    implementation("org.apache.httpcomponents.core5:httpcore5-h2:5.4.4") {
         version { strictly("5.4.4") }
     }
     implementation("org.slf4j:slf4j-api:1.7.36") {

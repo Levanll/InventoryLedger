@@ -12,7 +12,7 @@ class OriginalUpdaterUiStateTest {
         loaded=true,channelReady=ready,
         observed=AndroidOriginalUpdateRuntime.Bound.UiObservation(OriginalUpdateOwner.State.Idle,
             OriginalUpdateOwner.UiAdmission(held,start,!held),
-            OriginalUpdateCheckPolicy.Observed(consent,null,valid),trusted,false,null,null),
+            OriginalUpdateCheckPolicy.Observed(consent,null,valid),trusted,false,null,null,true),
         busy=busy)
     @Test fun exactLegacyConsentAndHoldProjectionNeverInfersAllow(){
         val missing=state(OriginalUpdateCheckPolicy.Consent.MISSING)
@@ -33,6 +33,8 @@ class OriginalUpdaterUiStateTest {
         assertFalse(busy.canEnable);assertTrue(busy.canDisable);assertFalse(busy.canManual)
         val busyDenied=state(OriginalUpdateCheckPolicy.Consent.DENIED,busy=true)
         assertTrue(busyDenied.canDisable);assertFalse(busyDenied.canEnable)
+        val proxy=allowed.copy(observed=allowed.observed!!.copy(proxyDirect=false))
+        assertFalse(proxy.canManual);assertTrue(proxy.canDisable)
         assertFalse(OriginalUpdateUiState().canManual)
     }
 }

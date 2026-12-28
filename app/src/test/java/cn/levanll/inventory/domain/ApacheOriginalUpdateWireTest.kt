@@ -15,7 +15,7 @@ class ApacheOriginalUpdateWireTest {
     private fun request(p: OriginalBoundedTransport.Purpose, url: String) =
         OriginalBoundedTransport.Request(p, url)
 
-    @Test fun onlyExactOriginalUrlsAndFirstSupportedProxyAreAdmitted() {
+    @Test fun onlyExactOriginalUrlsAndSingletonDirectRouteAreAdmitted() {
         val latest = OriginalBoundedTransport.Purpose.LATEST
         val descriptor = OriginalBoundedTransport.Purpose.DESCRIPTOR
         val apk = OriginalBoundedTransport.Purpose.APK
@@ -30,9 +30,9 @@ class ApacheOriginalUpdateWireTest {
         assertFalse(ApacheOriginalUpdateWire.admitted(request(apk, base + "v1.4.5/InventoryLedger-1.4.5.apk?x=1")))
         val http = Proxy(Proxy.Type.HTTP, InetSocketAddress.createUnresolved("synthetic.invalid", 8080))
         val socks = Proxy(Proxy.Type.SOCKS, InetSocketAddress.createUnresolved("synthetic.invalid", 1080))
-        assertSame(http, ApacheOriginalUpdateWire.firstProxy(listOf(http, Proxy.NO_PROXY)))
-        assertSame(Proxy.NO_PROXY, ApacheOriginalUpdateWire.firstProxy(listOf(Proxy.NO_PROXY, http)))
-        for (bad in listOf(emptyList(), listOf(socks, Proxy.NO_PROXY), listOf(socks, http))) {
+        assertSame(Proxy.NO_PROXY, ApacheOriginalUpdateWire.firstProxy(listOf(Proxy.NO_PROXY)))
+        for (bad in listOf(emptyList(),listOf(http),listOf(socks),listOf(http,Proxy.NO_PROXY),
+            listOf(Proxy.NO_PROXY,http),listOf(socks, Proxy.NO_PROXY), listOf(socks, http))) {
             try { ApacheOriginalUpdateWire.firstProxy(bad); fail("no fallback") }
             catch (_: IOException) { }
         }
@@ -92,6 +92,81 @@ class ApacheOriginalUpdateWireTest {
             fail("unbounded header line")
         } catch (_: MessageConstraintException) { }
         assertTrue(source.observed in 1..16384)
+    }
+
+
+    private fun framed(input:ByteArray,fragmented:Boolean=false,check:(org.apache.hc.core5.http.ClassicHttpResponse)->Unit) {
+        val source=if(fragmented) object:ByteArrayInputStream(input){
+            override fun read(b:ByteArray,off:Int,len:Int)=super.read(b,off,minOf(len,1))
+        } else ByteArrayInputStream(input)
+        val output=java.io.ByteArrayOutputStream()
+        // Unconnected dummy Socket, no network. These are the same Core
+        // connection, factory, witness, request writer and entity reader
+        // used by the platform TLS worker.
+        java.net.Socket().use{socket->
+            val conn=ApacheOriginalUpdateWire.FramedConnection()
+            conn.bindOwnedStreams(socket,source,output)
+            val get=org.apache.hc.core5.http.message.BasicClassicHttpRequest("GET","/fixture")
+            get.version=org.apache.hc.core5.http.HttpVersion.HTTP_1_1
+            get.setHeader("Host","fixture.invalid")
+            get.setHeader("Connection","close")
+            conn.sendRequestHeader(get)
+            conn.flush()
+            assertEquals("GET /fixture HTTP/1.1\r\nHost: fixture.invalid\r\nConnection: close\r\n\r\n",
+                output.toString("US-ASCII"))
+            check(conn.receiveFramed())
+        }
+    }
+    private fun framedText(header:String,body:ByteArray=byteArrayOf(),fragmented:Boolean=false,
+                           check:(org.apache.hc.core5.http.ClassicHttpResponse)->Unit) =
+        framed(header.toByteArray(Charsets.US_ASCII)+body,fragmented,check)
+
+    @Test fun actualFramedConnectionCompleteHeadersPreserveBinaryBodyAndEmptyRedirect(){
+        val body=byteArrayOf(0,10,13,-1,32,9)
+        for(fragmented in listOf(false,true)){
+            framedText("HTTP/1.1 200 OK\r\nContent-Length: 6\r\nX-Note: one\r\nX-Note: two\r\n\r\n",
+                body,fragmented){response->
+                assertEquals(200,response.code)
+                assertEquals(listOf("one","two"),response.getHeaders("X-Note").map{it.value})
+                assertArrayEquals(body,response.entity.content.readBytes())
+            }
+            framedText("HTTP/1.1 302 Found\r\nContent-Length: 0\r\nLocation: https://fixture.invalid/\r\n\r\n",
+                fragmented=fragmented){response->
+                assertEquals(302,response.code)
+                assertEquals(-1,response.entity.content.read())
+            }
+        }
+    }
+
+    @Test fun actualFramedConnectionRejectsIncompleteFoldedLfOnlyAndOutOfBoundsHeaders(){
+        val status="HTTP/1.1 200 OK\r\nContent-Length: 1\r\n"
+        val invalid=listOf(
+            status, status+"\r", status+"X-Other: a",
+            status+"X-Other: a\r\n folded\r\n\r\n",
+            status+"X-Other: a\r\n\tfolded\r\n\r\n",
+            "HTTP/1.1 200 OK\nContent-Length: 1\n\nx",
+            status+"X-Other: a\rX\r\n\r\nx",
+            "\r\n".repeat(5)+status+"\r\nx",
+            status+"X-Other: "+"x".repeat(8193)+"\r\n\r\nx",
+            status+(0 until 127).joinToString(""){"X-$it: a\r\n"}+"\r\nx",
+            status+(0 until 9).joinToString(""){"X-$it: "+"x".repeat(8000)+"\r\n"}+"\r\nx",
+            status+"Content-Length: 1\r\n\r\nx",
+            status+"Transfer-Encoding: chunked\r\n\r\nx",
+            status+"Content-Encoding: gzip\r\n\r\nx"
+        )
+        for((index,header) in invalid.withIndex()){
+            for(fragmented in listOf(false,true)){
+                try{
+                    framedText(header,fragmented=fragmented){fail("unsafe response accepted: $index")}
+                }catch(_:IOException){}catch(_:org.apache.hc.core5.http.HttpException){}
+            }
+        }
+        framedText("\r\n".repeat(3)+status+
+            (0 until 126).joinToString(""){"X-$it: a\r\n"}+"\r\nx"){response->
+            assertEquals(127,response.headers.size)
+            assertEquals('x'.code,response.entity.content.read())
+            assertEquals(-1,response.entity.content.read())
+        }
     }
 
     @Test fun closeAccountingDistinguishesOrdinaryRejectionFromStickyUncertainty() {

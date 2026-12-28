@@ -290,6 +290,7 @@ internal fun OriginalUpdatePanel(update:OriginalUpdateUiState,version:String,
                         !update.loaded->I18n.s("正在读取更新设置…","Reading update settings…")
                         !update.channelReady->I18n.s("当前更新渠道不可用，不会开始新的更新检查。","The update channel is unavailable; no new checks will start.")
                         !update.validConsent->I18n.s("更新设置未确认，不会发起请求。","Update settings are unverified; no request will start.")
+                        update.observed?.proxyDirect==false->I18n.s("当前系统代理路径不支持应用内更新。不会绕过代理；请在官方 GitHub Releases 手动获取原包名正式签名更新。","The current system proxy route is unsupported for in-app updates. It will not be bypassed; use the official GitHub Releases for a signed original-package update.")
                         else->I18n.s("仅在允许后联网检查，可随时关闭。","Checks only after consent; you can turn it off.")
                     },fontSize=12.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
                 }

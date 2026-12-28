@@ -57,7 +57,7 @@ internal object AndroidOriginalUpdateRuntime {
         }
         data class UiObservation(val state:OriginalUpdateOwner.State,val admission:OriginalUpdateOwner.UiAdmission,
             val consent:OriginalUpdateCheckPolicy.Observed?,val trusted:Boolean,val restartPending:Boolean,
-            val permissionAllowed:Boolean?,val pending:OriginalUpdateOwner.PendingPresentation?)
+            val permissionAllowed:Boolean?,val pending:OriginalUpdateOwner.PendingPresentation?,val proxyDirect:Boolean?=null)
         suspend fun observeUi():UiObservation=withContext(Dispatchers.IO){
             val consent=try{OriginalUpdateCheckPolicy.observe(store.snapshot())}
                 catch(e:java.util.concurrent.CancellationException){throw e}catch(_:Exception){null}
@@ -69,7 +69,8 @@ internal object AndroidOriginalUpdateRuntime {
             }catch(e:java.util.concurrent.CancellationException){throw e}catch(_:Exception){null}else null
             val status=synchronized(startupLock){startupTrusted to
                 (startupHeld&&!startupAdmitted&&startupReconcileObservation!=null)}
-            UiObservation(owner.state(),owner.uiAdmission(),consent,status.first,status.second,permission,pending)
+            val direct=if(status.first)ApacheOriginalUpdateWire.directLatestRoute() else null
+            UiObservation(owner.state(),owner.uiAdmission(),consent,status.first,status.second,permission,pending,direct)
         }
 
         // One attempted navigation per actual foreground/selection, even

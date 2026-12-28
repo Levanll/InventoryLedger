@@ -29,7 +29,7 @@ internal data class OriginalUpdateUiState(
     val canEnable:Boolean get()=loaded&&!busy&&channelReady&&validConsent&&observed?.trusted==true&&observed?.admission?.canEnableConsent==true
     val canDisable:Boolean get()=loaded&&validConsent&&observed?.trusted==true&&
         (consent!=OriginalUpdateCheckPolicy.Consent.DENIED||busy)
-    val canManual:Boolean get()=loaded&&!busy&&channelReady&&validConsent&&observed?.trusted==true&&consent==OriginalUpdateCheckPolicy.Consent.ALLOWED&&observed?.admission?.canStart==true
+    val canManual:Boolean get()=loaded&&!busy&&channelReady&&validConsent&&observed?.trusted==true&&consent==OriginalUpdateCheckPolicy.Consent.ALLOWED&&observed?.admission?.canStart==true&&observed?.proxyDirect==true
     val candidate:OriginalUpdateOwner.CandidateReceipt? get()=(state as? OriginalUpdateOwner.State.Verified)?.receipt
     val pending:OriginalUpdateOwner.PendingPresentation? get()=
         observed?.pending?.takeIf{(state as? OriginalUpdateOwner.State.CommitReserved)?.selection===it.selection}
@@ -100,7 +100,7 @@ internal class OriginalUpdaterUiController(private val scope:CoroutineScope,
         if(if(enabled)!expected.canEnable else !expected.canDisable)return
         run(expected,replace=!enabled){
             val saved=runtime.changeConsent(enabled)==OriginalUpdateOwner.ConsentResult.SAVED
-            if(saved&&enabled)runtime.startProduction(OriginalUpdateCheckPolicy.Trigger.AUTO)
+            if(saved&&enabled&&runtime.observeUi().proxyDirect==true)runtime.startProduction(OriginalUpdateCheckPolicy.Trigger.AUTO)
             result(saved)
         }
     }
