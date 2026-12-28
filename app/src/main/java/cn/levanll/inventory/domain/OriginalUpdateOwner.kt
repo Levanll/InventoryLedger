@@ -1,5 +1,7 @@
 package cn.levanll.inventory.domain
 
+import cn.levanll.inventory.MainActivity
+
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
@@ -86,7 +88,11 @@ internal class OriginalUpdateOwner(
         data class InstallReady(val selection:DownloadSelection):State
         data class ConfirmingInstall(val selection:DownloadSelection):State
         data class CommitReserved(val selection:DownloadSelection):State
+        data class InstallReported(val terminal:OriginalInstallerCallbackGate.Terminal):State
     }
+
+    class PendingPresentation internal constructor(val selection:DownloadSelection,
+        internal val pending:OriginalInstallerCallbackGate.PendingAction)
 
     enum class ConsentResult { SAVED, UNVERIFIED, DETACHED }
     private class Active(val reservation: OriginalUpdateCheckSession.Reservation)
@@ -112,6 +118,9 @@ internal class OriginalUpdateOwner(
         var issuedGrant:OwnedDownloadGrant?=null
         var callbackMade=false
         var callbackGate:OriginalInstallerCallbackGate?=null
+        var pendingPresentation:PendingPresentation?=null
+        var reported:OriginalInstallerCallbackGate.Terminal?=null
+        var workerFinishedNormally=false
         var job:Job?=null
     }
     private var download: DownloadActive? = null
@@ -523,10 +532,16 @@ internal class OriginalUpdateOwner(
             }
             physical = job
             a.job=job
-            job.invokeOnCompletion {
+            job.invokeOnCompletion { cause ->
                 synchronized(lock) {
                     if (physical === job) physical = null
-                    if (download === a) invalidateLocked(State.Unavailable)
+                    if (download === a){
+                        val terminal=a.reported
+                        val next=if(cause==null&&a.workerFinishedNormally&&terminal!=null&&scope.isActive&&
+                            !blocked&&!physicalQuarantined&&transition==null&&unresolvedInstall&&unresolvedPermit===a.permit)
+                            State.InstallReported(terminal) else State.Unavailable
+                        invalidateLocked(next)
+                    }
                 }
             }
             if (!liveScopeLocked() || download !== a || physical !== job || blocked || unresolvedInstall || transition != null) {
@@ -821,20 +836,97 @@ internal class OriginalUpdateOwner(
         return issued
     }
 
+    /** Exact post-permit native ownership, with fresh legacy consent. */
+    private fun pendingCurrentLocked(a:DownloadActive):Boolean {
+        val job=a.job?:return false
+        val permit=a.permit?:return false
+        fun exact()=requiresNativeMarker&&download===a&&selected===a.choice&&physical===job&&job.isActive&&
+            a.issuedGrant!=null&&a.nativeStager!=null&&a.callbackGate!=null&&a.markerLease!=null&&
+            unresolvedInstall&&unresolvedPermit===permit&&(state as? State.CommitReserved)?.selection===a.choice
+        return exact()&&downloadCurrentLocked(a,job)!=null&&exact()
+    }
+
+    /** Pure presentation of the real drained callback; no launch by observation. */
+    fun pendingPresentation():PendingPresentation?=synchronized(lock){
+        val a=download?:return@synchronized null
+        if(!pendingCurrentLocked(a))return@synchronized null
+        val pending=AndroidOriginalInstallerCallback.pendingForOwner(a.issuedGrant!!,a.permit!!,a.nativeStager!!,
+            a.job!!,a.callbackGate!!)
+        if(pending==null){a.pendingPresentation=null;return@synchronized null}
+        val prior=a.pendingPresentation
+        if(prior?.pending===pending)prior
+        else PendingPresentation(a.choice,pending).also{a.pendingPresentation=it}
+    }
+
+    /** Explicit actual foreground click; caller does not supply target metadata. */
+    internal suspend fun claimPendingLaunch(expected:PendingPresentation,activity:MainActivity,
+        lease:MainActivity.UpdateForegroundLease):AndroidOriginalInstallerCallback.LaunchClaim? {
+        val callerJob=currentCoroutineContext()[Job]?:return null
+        return synchronized(lock){
+            val a=download?:return@synchronized null
+            if(!callerJob.isActive||!activity.ownsUpdateForegroundLease(lease)||a.pendingPresentation!==expected||
+                a.choice!==expected.selection||!pendingCurrentLocked(a))return@synchronized null
+            val grant=a.issuedGrant!!;val permit=a.permit!!;val issuer=a.nativeStager!!
+            val job=a.job!!;val gate=a.callbackGate!!
+            val prepared=AndroidOriginalInstallerCallback.preparePendingForOwner(grant,permit,issuer,job,gate,
+                expected.pending,activity,lease)?:return@synchronized null
+            var claimed=false
+            try{
+                // Same physical actor and fresh consent after native PM calls.
+                if(!callerJob.isActive||!activity.ownsUpdateForegroundLease(lease)||a.pendingPresentation!==expected||
+                    !pendingCurrentLocked(a)||a.issuedGrant!==grant||a.permit!==permit||a.nativeStager!==issuer||
+                    a.job!==job||a.callbackGate!==gate)return@synchronized null
+                val result=AndroidOriginalInstallerCallback.claimPreparedPending(grant,permit,issuer,job,gate,
+                    prepared,callerJob)?:return@synchronized null
+                claimed=true
+                a.pendingPresentation=null
+                result
+            }finally{
+                if(!claimed)AndroidOriginalInstallerCallback.discardPreparedPending(prepared)
+            }
+        }
+    }
+
+    /** Exact real registry report only, retained until actual worker completion. */
+    internal suspend fun recordNativeReported(grant:DownloadGrant,
+        registration:AndroidOriginalInstallerCallback.Registration):Boolean {
+        val task=currentCoroutineContext()
+        val job=task[Job]?:return false
+        return synchronized(lock){
+            val a=download?:return@synchronized false
+            if(a.issuedGrant!==grant||a.job!==job||a.reported!=null||
+                a.permit!==registration.permit||a.nativeStager!==registration.issuer||
+                a.callbackGate!==registration.gate||!pendingCurrentLocked(a))return@synchronized false
+            val terminal=AndroidOriginalInstallerCallback.takeRetiredReportForOwner(registration,grant,
+                a.permit!!,a.nativeStager!!,job)?:return@synchronized false
+            if(!pendingCurrentLocked(a)||a.issuedGrant!==grant||a.job!==job)return@synchronized false
+            a.reported=terminal
+            true
+        }
+    }
+
     private suspend fun executeDownload(a: DownloadActive, workerWork: DownloadWork) {
         val task = currentCoroutineContext()
         val grant = downloadGrant(a, task)
+        var normal=false
         try {
             task.ensureActive()
             if (!grant.current(a.choice.selection)) return
             workerWork.run(grant)
+            normal=true
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
             // A trusted worker owns physical cleanup in finally, and must
             // quarantine observable uncertainty before returning.
         } finally {
-            synchronized(lock) { if (download === a) invalidateLocked(State.Unavailable) }
+            synchronized(lock) {
+                if(download===a){
+                    if(normal&&a.reported!=null&&!blocked&&!physicalQuarantined&&transition==null&&unresolvedInstall)
+                        a.workerFinishedNormally=true
+                    else invalidateLocked(State.Unavailable)
+                }
+            }
         }
     }
 

@@ -194,4 +194,37 @@ class OriginalInstallerCallbackGateTest {
             assertEquals(OriginalInstallerCallbackGate.State.Hold,callback.state())
         }finally{job.cancel()}
     }
+    @Test fun actualPendingAdmissionChecksBothJobsAtOneExactGateAndNoReplay() {
+        val worker=kotlinx.coroutines.Job();val canceledCaller=kotlinx.coroutines.Job()
+        val caller=kotlinx.coroutines.Job();val canceledWorker=kotlinx.coroutines.Job()
+        try{
+            val g=gate();assertTrue(g.beginCommit());assertTrue(g.pending(id,nonce,action()))
+            assertTrue(g.commitReturned(true,true))
+            val exact=(g.state() as OriginalInstallerCallbackGate.State.Pending).exact
+            canceledCaller.cancel();canceledWorker.cancel()
+            assertNull(g.consumePendingForActiveJobs(exact,action(),worker,canceledCaller))
+            assertNull(g.consumePendingForActiveJobs(exact,action(),canceledWorker,caller))
+            assertNull(g.consumePendingForActiveJobs(OriginalInstallerCallbackGate.PendingAction(action()),action(),worker,caller))
+            assertSame(exact,(g.state() as OriginalInstallerCallbackGate.State.Pending).exact)
+            assertEquals(action(),g.consumePendingForActiveJobs(exact,action(),worker,caller))
+            assertNull(g.consumePendingForActiveJobs(exact,action(),worker,caller))
+            val detached=gate();assertTrue(detached.beginCommit());assertTrue(detached.pending(id,nonce,action()))
+            assertTrue(detached.commitReturned(true,true))
+            val stale=(detached.state() as OriginalInstallerCallbackGate.State.Pending).exact
+            detached.detach()
+            assertNull(detached.consumePendingForActiveJobs(stale,action(),worker,caller))
+        }finally{worker.cancel();caller.cancel()}
+    }
+    @Test fun exactAdmittedCallerCannotBeReplacedByAnotherActiveJob() {
+        val admitted=kotlinx.coroutines.Job();val substitute=kotlinx.coroutines.Job()
+        try{
+            assertTrue(OriginalInstallerCallbackGate.sameActiveJob(admitted,admitted))
+            assertFalse(OriginalInstallerCallbackGate.sameActiveJob(admitted,substitute))
+            assertFalse(OriginalInstallerCallbackGate.sameActiveJob(admitted,null))
+            admitted.cancel()
+            assertFalse(OriginalInstallerCallbackGate.sameActiveJob(admitted,admitted))
+            assertTrue(substitute.isActive)
+            assertFalse(OriginalInstallerCallbackGate.sameActiveJob(admitted,substitute))
+        }finally{admitted.cancel();substitute.cancel()}
+    }
 }

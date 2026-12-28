@@ -49,6 +49,9 @@ internal class AndroidOriginalSessionStager(
     private var createdMarker:OriginalInstallFence.Created?=null
     private var terminalCleanup:CleanupWitness?=null
     private var issuedCleanup:CleanupWitness?=null
+    private var commitDrain:NativeCommitDrain?=null
+    internal class NativeCommitDrain internal constructor(internal val registration:AndroidOriginalInstallerCallback.Registration,
+        internal val accepted:Boolean,internal val drained:Boolean)
 
     // A staged receipt is not install authority, and no session ID/handle
     // escapes to the caller. The exact object is the only discard capability.
@@ -371,17 +374,27 @@ internal class AndroidOriginalSessionStager(
             markerCloseAttempted.set(true)
             try{markerClosed=marker.close(worker);if(!markerClosed)uncertain.set(true)}
             catch(t:Throwable){terminal=terminal?.let{merge(it,t)}?:t;uncertain.set(true)}
-            val callbackAdmitted=try{
-                AndroidOriginalInstallerCallback.nativeCommitReturned(registration,this,accepted,drained&&markerClosed)
-            }catch(t:Throwable){
-                terminal=terminal?.let{merge(it,t)}?:t;uncertain.set(true);false
-            }
+            // Store actual completion on the concrete issuer. The registry
+            // consumes it only after this function's gate finally released.
+            val clean=drained&&markerClosed&&!uncertain.get()
+            commitDrain=NativeCommitDrain(registration,accepted,clean)
             terminal?.let{if(it is Error||it is CancellationException||it !is Exception)throw it}
-            return if(accepted&&drained&&markerClosed&&callbackAdmitted&&!uncertain.get())
-                CommitResult.ATTEMPTED_WAIT else CommitResult.ATTEMPTED_HELD
+            return if(accepted&&clean)CommitResult.ATTEMPTED_WAIT else CommitResult.ATTEMPTED_HELD
         }catch(t:CancellationException){throw t}
         catch(e:Exception){if(commitAttempted.get()){uncertain.set(true);return CommitResult.ATTEMPTED_HELD};return CommitResult.NOT_ADMITTED}
         finally{gate.set(false)}
+    }
+
+    /** Exact actual completion, not caller-supplied booleans; no claim while commit gate busy. */
+    internal fun takeCommitDrain(expected:AndroidOriginalInstallerCallback.Registration):NativeCommitDrain? {
+        if(!gate.compareAndSet(false,true))return null
+        try{
+            val proof=commitDrain?:return null
+            if(proof.registration!==expected||expected.issuer!==this||!commitAttempted.get()||
+                !markerCloseAttempted.get()||ownedSession!=null||ready!=null)return null
+            commitDrain=null
+            return proof
+        }finally{gate.set(false)}
     }
 
     /** Caller must discard this exact staged receipt if not continued by a separately reviewed future adapter. */

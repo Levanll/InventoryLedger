@@ -1,6 +1,7 @@
 package cn.levanll.inventory.domain
 
 import android.content.Context
+import cn.levanll.inventory.MainActivity
 import android.content.SharedPreferences
 import android.os.Build
 import kotlinx.coroutines.CoroutineScope
@@ -50,6 +51,27 @@ internal object AndroidOriginalUpdateRuntime {
         suspend fun cancelDownload(expected:OriginalUpdateOwner.DownloadSelection):Boolean=owner.cancelDownload(expected)
         suspend fun requestPrepareInstall(expected:OriginalUpdateOwner.DownloadSelection):Boolean=owner.requestPrepareInstall(expected)
         suspend fun requestConfirmInstall(expected:OriginalUpdateOwner.DownloadSelection):Boolean=owner.requestConfirmInstall(expected)
+        suspend fun pendingPresentation():OriginalUpdateOwner.PendingPresentation?=withContext(Dispatchers.IO){
+            if(factory!==apacheFactory)null else owner.pendingPresentation()
+        }
+        /** Explicit foreground action only; no UI caller in this slice. */
+        suspend fun continuePending(expected:OriginalUpdateOwner.PendingPresentation,activity:MainActivity,
+            lease:MainActivity.UpdateForegroundLease):Boolean=withContext(Dispatchers.Main.immediate){
+            val caller=currentCoroutineContext()
+            caller.ensureActive()
+            if(factory!==apacheFactory||activity.applicationContext!==app||!activity.ownsUpdateForegroundLease(lease))
+                return@withContext false
+            try{
+                val claim=owner.claimPendingLaunch(expected,activity,lease)?:return@withContext false
+                // No suspension between owner claim and final actual registry/lease admission.
+                val launched=AndroidOriginalInstallerCallback.launchClaimed(claim)
+                if(!launched||AndroidOriginalInstallerCallback.cleanupUnconfirmed())owner.quarantinePhysical()
+                launched
+            }catch(t:Throwable){
+                try{owner.quarantinePhysical()}catch(other:Throwable){if(rank(other)>rank(t))throw other}
+                throw t
+            }
+        }
         init {
             ownerRef = OriginalUpdateOwner(scope, Dispatchers.IO, store, System::currentTimeMillis, requiresNativeMarker=factory===apacheFactory) { ticket, gate, installed ->
                 // Trusted concrete/fake factory creates one wire for this
@@ -192,6 +214,7 @@ internal object AndroidOriginalUpdateRuntime {
                 var staged:AndroidOriginalSessionStager.StagedReceipt?=null
                 var permit:OriginalUpdateOwner.InstallPermit?=null
                 var callback:AndroidOriginalInstallerCallback.Registration?=null
+                var callbackDrainAttempted=false
                 var primary: Throwable? = null
                 fun record(t: Throwable) {
                     if (primary == null || rank(t) > rank(primary!!)) primary = t
@@ -277,18 +300,21 @@ internal object AndroidOriginalUpdateRuntime {
                         return@beginDownload
                     }
                     callback=registration
-                    when(sessionWorker.commit(exactPermit,registration,grant)){
-                        AndroidOriginalSessionStager.CommitResult.NOT_ADMITTED->return@beginDownload
-                        AndroidOriginalSessionStager.CommitResult.ATTEMPTED_HELD->{quarantine();return@beginDownload}
-                        AndroidOriginalSessionStager.CommitResult.ATTEMPTED_WAIT->{
-                            // Keep the exact physical actor through pending
-                            // status; no UI yet consumes it. Revoke may detach
-                            // and cancel this wait, not an attempted OS call.
-                            if(!AndroidOriginalInstallerCallback.awaitTerminal(registration,sessionWorker)||
-                                !AndroidOriginalInstallerCallback.retireReported(registration,sessionWorker))quarantine()
-                            if(AndroidOriginalInstallerCallback.cleanupUnconfirmed())quarantine()
-                        }
+                    val committed=sessionWorker.commit(exactPermit,registration,grant)
+                    if(committed==AndroidOriginalSessionStager.CommitResult.NOT_ADMITTED)return@beginDownload
+                    // Actual commit function/gate finally returned. Registry
+                    // independently consumes only its concrete actual report.
+                    callbackDrainAttempted=true
+                    val admitted=AndroidOriginalInstallerCallback.nativeCommitReturned(registration,sessionWorker)
+                    if(!admitted||committed!=AndroidOriginalSessionStager.CommitResult.ATTEMPTED_WAIT){
+                        quarantine();return@beginDownload
                     }
+                    // Same physical actor remains live through pending user's
+                    // explicit decision, then exact terminal registry retirement.
+                    if(!AndroidOriginalInstallerCallback.awaitTerminal(registration,sessionWorker)||
+                        !AndroidOriginalInstallerCallback.retireReported(registration,sessionWorker)||
+                        !owner.recordNativeReported(grant,registration))quarantine()
+                    if(AndroidOriginalInstallerCallback.cleanupUnconfirmed())quarantine()
                 } catch (t: Throwable) {
                     record(t)
                     throw t
@@ -299,6 +325,11 @@ internal object AndroidOriginalUpdateRuntime {
                     val attemptedCommit=sessionWorker?.commitWasAttempted==true
                     var callbackClean=true
                     val registration=callback
+                    if(attemptedCommit&&registration!=null&&sessionWorker!=null&&!callbackDrainAttempted){
+                        callbackDrainAttempted=true
+                        try{if(!AndroidOriginalInstallerCallback.nativeCommitReturned(registration,sessionWorker))quarantine()}
+                        catch(t:Throwable){record(t);quarantine()}
+                    }
                     if(!attemptedCommit&&registration!=null)try{
                         callbackClean=AndroidOriginalInstallerCallback.discardReserved(registration)
                         if(!callbackClean)quarantine()

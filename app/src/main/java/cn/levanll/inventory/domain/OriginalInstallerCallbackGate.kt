@@ -40,6 +40,11 @@ internal class OriginalInstallerCallbackGate(private val sessionId:Int,private v
     private var launched=false
     private var poisoned=false
 
+    companion object {
+        /** Final caller identity is the actual admitted Job, never a substitute. */
+        internal fun sameActiveJob(admitted:Job,current:Job?):Boolean=admitted===current&&admitted.isActive
+    }
+
     @Synchronized fun state():State=state
     @Synchronized fun beginCommit():Boolean=beginOwned()
     /** Actual registry claim only, after exact owner check and sender
@@ -158,6 +163,13 @@ internal class OriginalInstallerCallbackGate(private val sessionId:Int,private v
         if(!valid(fresh)||fresh!=expected.identity){poison();return null}
         pending=null;launched=true;state=State.PendingLaunched
         return fresh
+    }
+
+    /** Actual native claim reads both Jobs at the same synchronized admission. */
+    @Synchronized internal fun consumePendingForActiveJobs(expected:PendingAction,fresh:PrivilegedAction,
+        physical:Job,caller:Job):PrivilegedAction? {
+        if(!physical.isActive||!caller.isActive)return null
+        return consumePending(expected,fresh,true)
     }
 
     /** Revoke does not infer cancellation of an already attempted OS call. */

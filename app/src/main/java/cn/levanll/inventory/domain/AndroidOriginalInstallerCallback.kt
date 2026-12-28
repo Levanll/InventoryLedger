@@ -1,6 +1,7 @@
 package cn.levanll.inventory.domain
 
 import android.Manifest
+import cn.levanll.inventory.MainActivity
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.ComponentName
@@ -77,9 +78,13 @@ internal object AndroidOriginalInstallerCallback {
         var returned=false
         var callAccepted=false
         var handleDrained=false
+        var preparedPending:PreparedPending?=null
+        var launchClaim:LaunchClaim?=null
         val terminal=CompletableDeferred<Unit>()
     }
     private var active:Owned?=null
+    private class RetiredReport(val registration:Registration,val terminal:OriginalInstallerCallbackGate.Terminal)
+    private var retiredReport:RetiredReport?=null
     private var physicalUnconfirmed=false
     fun cleanupUnconfirmed():Boolean=synchronized(lock){physicalUnconfirmed}
 
@@ -114,7 +119,7 @@ internal object AndroidOriginalInstallerCallback {
         // Owner lock first; no owner calls inside registry lock.
         val gate=OriginalUpdateOwner.registerNativeCallback(grant,permit,issuer,job,address.nonce,sdk)?:return null
         return synchronized(lock){
-            if(active!=null){physicalUnconfirmed=true;return@synchronized null}
+            if(active!=null||retiredReport!=null){physicalUnconfirmed=true;return@synchronized null}
             if(!job.isActive||physicalUnconfirmed||gate.state()!==OriginalInstallerCallbackGate.State.Reserved)return@synchronized null
             val flags=if(sdk>=31)PendingIntent.FLAG_MUTABLE else 0
             val pi=try{PendingIntent.getBroadcast(app,0,address.baseIntent(),flags)}catch(t:Throwable){
@@ -217,17 +222,145 @@ internal object AndroidOriginalInstallerCallback {
     }
 
     /** Publish only after the one native call, exact Session handle close and retained marker descriptor close. */
-    internal fun nativeCommitReturned(expected:Registration,issuer:AndroidOriginalSessionStager,
-        accepted:Boolean,drained:Boolean):Boolean=synchronized(lock){
+    internal fun nativeCommitReturned(expected:Registration,issuer:AndroidOriginalSessionStager):Boolean=synchronized(lock){
         val exact=active?:return@synchronized false
         if(exact.registration!==expected||expected.issuer!==issuer||!exact.claimed||!exact.senderConsumed||exact.returned)
             return@synchronized false
+        // Independently consume the concrete issuer's actual exact report.
+        // It cannot be taken while the commit gate is still in its finally.
+        val proof=issuer.takeCommitDrain(expected)?:return@synchronized false
         exact.returned=true
-        exact.callAccepted=accepted
-        exact.handleDrained=drained
-        val admitted=expected.gate.commitReturned(accepted,drained)
+        exact.callAccepted=proof.accepted
+        exact.handleDrained=proof.drained
+        val admitted=expected.gate.commitReturned(proof.accepted,proof.drained)
         signalTerminal(exact)
         admitted
+    }
+
+    /** Opaque actual prepared target; exact registry retention required. */
+    internal class PreparedPending internal constructor(internal val registration:Registration,
+        internal val pending:OriginalInstallerCallbackGate.PendingAction,
+        internal val activity:MainActivity,internal val lease:MainActivity.UpdateForegroundLease,
+        internal val fresh:OriginalInstallerCallbackGate.PrivilegedAction)
+    internal class LaunchClaim internal constructor(internal val prepared:PreparedPending,internal val callerJob:Job)
+
+    private fun foreground(activity:MainActivity,lease:MainActivity.UpdateForegroundLease):Boolean=
+        exactApp(activity.applicationContext)&&activity.applicationContext===activity.application&&
+            activity.ownsUpdateForegroundLease(lease)
+
+    /** Registry lock only, actual owner already holds its own gate. */
+    private fun exactPending(grant:OriginalUpdateOwner.DownloadGrant,permit:OriginalUpdateOwner.InstallPermit,
+        issuer:AndroidOriginalSessionStager,job:Job,gate:OriginalInstallerCallbackGate):Owned? {
+        val exact=active?:return null
+        val registration=exact.registration
+        return exact.takeIf{
+            !physicalUnconfirmed&&job.isActive&&registration.grant===grant&&registration.permit===permit&&
+                registration.issuer===issuer&&registration.job===job&&registration.gate===gate&&
+                exact.claimed&&exact.senderConsumed&&exact.returned&&exact.callAccepted&&exact.handleDrained&&
+                !exact.cancelAttempted
+        }
+    }
+
+    internal fun pendingForOwner(grant:OriginalUpdateOwner.DownloadGrant,permit:OriginalUpdateOwner.InstallPermit,
+        issuer:AndroidOriginalSessionStager,job:Job,gate:OriginalInstallerCallbackGate):
+        OriginalInstallerCallbackGate.PendingAction?=synchronized(lock){
+        val exact=exactPending(grant,permit,issuer,job,gate)?:return@synchronized null
+        if(exact.preparedPending!=null||exact.launchClaim!=null)return@synchronized null
+        (gate.state() as? OriginalInstallerCallbackGate.State.Pending)?.exact
+    }
+
+    /** Actual fresh PM recheck, no caller-provided identity or raw Intent. */
+    internal fun preparePendingForOwner(grant:OriginalUpdateOwner.DownloadGrant,
+        permit:OriginalUpdateOwner.InstallPermit,issuer:AndroidOriginalSessionStager,job:Job,
+        gate:OriginalInstallerCallbackGate,pending:OriginalInstallerCallbackGate.PendingAction,
+        activity:MainActivity,lease:MainActivity.UpdateForegroundLease):PreparedPending?=synchronized(lock){
+        val exact=exactPending(grant,permit,issuer,job,gate)?:return@synchronized null
+        if(exact.preparedPending!=null||exact.launchClaim!=null||
+            (gate.state() as? OriginalInstallerCallbackGate.State.Pending)?.exact!==pending||
+            !foreground(activity,lease))return@synchronized null
+        val id=pending.identity
+        val fresh=try{resolve(activity.applicationContext,PendingRequest(id.action,id.packageName,id.sessionId))}
+        catch(t:Throwable){
+            gate.malformed(exact.registration.address.id,exact.registration.address.nonce)
+            signalTerminal(exact)
+            if(t is Error||t is CancellationException)throw t
+            return@synchronized null
+        }
+        if(exactPending(grant,permit,issuer,job,gate)!==exact||
+            (gate.state() as? OriginalInstallerCallbackGate.State.Pending)?.exact!==pending||
+            !foreground(activity,lease))return@synchronized null
+        if(fresh==null||fresh!=id){
+            gate.malformed(exact.registration.address.id,exact.registration.address.nonce)
+            signalTerminal(exact)
+            return@synchronized null
+        }
+        PreparedPending(exact.registration,pending,activity,lease,fresh).also{exact.preparedPending=it}
+    }
+
+    /** Abandon only an unused preparation, never an attempted launch. */
+    internal fun discardPreparedPending(expected:PreparedPending):Boolean=synchronized(lock){
+        val exact=active?:return@synchronized false
+        if(exact.preparedPending!==expected||exact.registration!==expected.registration)return@synchronized false
+        exact.preparedPending=null
+        true
+    }
+
+    /** Owner rechecks persisted consent/Job after PM calls, then claims once. */
+    internal fun claimPreparedPending(grant:OriginalUpdateOwner.DownloadGrant,
+        permit:OriginalUpdateOwner.InstallPermit,issuer:AndroidOriginalSessionStager,job:Job,
+        gate:OriginalInstallerCallbackGate,expected:PreparedPending,callerJob:Job):LaunchClaim?=synchronized(lock){
+        val exact=exactPending(grant,permit,issuer,job,gate)?:return@synchronized null
+        if(exact.preparedPending!==expected||exact.registration!==expected.registration||
+            exact.launchClaim!=null||!foreground(expected.activity,expected.lease)||
+            (gate.state() as? OriginalInstallerCallbackGate.State.Pending)?.exact!==expected.pending)
+            return@synchronized null
+        val claim=LaunchClaim(expected,callerJob)
+        if(gate.consumePendingForActiveJobs(expected.pending,expected.fresh,job,callerJob)==null)return@synchronized null
+        exact.preparedPending=null
+        exact.launchClaim=claim
+        claim
+    }
+
+    /**
+     * Exact native one-shot explicit foreground launch. No owner lock during
+     * startActivity, no caller launcher or raw Intent. After the final registry
+     * admission a concurrent revoke can race; never replay it.
+     */
+    internal suspend fun launchClaimed(expected:LaunchClaim):Boolean {
+        val callerJob=currentCoroutineContext()[Job]
+        val exact=synchronized(lock){
+            val current=active?:return@synchronized null
+            val prepared=expected.prepared
+            val registration=current.registration
+            if(current.launchClaim!==expected||registration!==prepared.registration)return@synchronized null
+            current.launchClaim=null
+            if(physicalUnconfirmed||!OriginalInstallerCallbackGate.sameActiveJob(expected.callerJob,callerJob)||
+                !registration.job.isActive||current.cancelAttempted||
+                !current.returned||!current.callAccepted||!current.handleDrained||
+                registration.gate.state()!==OriginalInstallerCallbackGate.State.PendingLaunched||
+                !foreground(prepared.activity,prepared.lease)){
+                registration.gate.malformed(registration.address.id,registration.address.nonce)
+                signalTerminal(current)
+                return@synchronized null
+            }
+            current
+        }?:return false
+        val prepared=expected.prepared
+        try{
+            val id=prepared.fresh
+            val intent=Intent(id.action).setComponent(ComponentName(id.packageName,id.activityName))
+                .putExtra(PackageInstaller.EXTRA_SESSION_ID,id.sessionId)
+            prepared.activity.startActivity(intent)
+            return true
+        }catch(t:Throwable){
+            synchronized(lock){
+                physicalUnconfirmed=true
+                exact.registration.gate.malformed(exact.registration.address.id,exact.registration.address.nonce)
+                signalTerminal(exact)
+            }
+            if(t is Error||t is CancellationException)throw t
+            return false
+        }
     }
 
     /** Registry lock only. Synchronous status before the call/close drain
@@ -256,16 +389,31 @@ internal object AndroidOriginalInstallerCallback {
         val exact=active?:return@synchronized false
         if(exact.registration!==expected||expected.issuer!==issuer||!exact.claimed||!exact.returned||
             !exact.callAccepted||!exact.handleDrained||exact.cancelAttempted||
-            expected.gate.state() !is OriginalInstallerCallbackGate.State.Reported)return@synchronized false
+            expected.gate.state() !is OriginalInstallerCallbackGate.State.Reported||retiredReport!=null)return@synchronized false
+        val state=expected.gate.state() as? OriginalInstallerCallbackGate.State.Reported?:return@synchronized false
+        val report=RetiredReport(expected,state.terminal)
         exact.cancelAttempted=true
         try{exact.pending.cancel()}catch(t:Throwable){
             physicalUnconfirmed=true
             if(t is Error||t is CancellationException)throw t
             return@synchronized false
         }
+        retiredReport=report
         active=null
         true
     }
+
+    /** Exact private reported status only, consumed once by its same real owner. */
+    internal fun takeRetiredReportForOwner(expected:Registration,grant:OriginalUpdateOwner.DownloadGrant,
+        permit:OriginalUpdateOwner.InstallPermit,issuer:AndroidOriginalSessionStager,job:Job):OriginalInstallerCallbackGate.Terminal?=
+        synchronized(lock){
+            val report=retiredReport?:return@synchronized null
+            if(physicalUnconfirmed||report.registration!==expected||expected.grant!==grant||expected.permit!==permit||
+                expected.issuer!==issuer||expected.job!==job||!job.isActive||
+                expected.gate.state() !is OriginalInstallerCallbackGate.State.Reported)return@synchronized null
+            retiredReport=null
+            report.terminal
+        }
 
     internal class PendingRequest internal constructor(val action:String,val recipientPackage:String,val id:Int)
     internal sealed interface Observation {
