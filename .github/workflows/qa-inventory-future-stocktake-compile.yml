@@ -1,0 +1,348 @@
+name: Inventory future stocktake checklist source checks (isolated compile only)
+on:
+  push:
+    branches: [qa/inventory-future-stocktake-compile-v1-20261229-r1]
+
+permissions: {}
+
+jobs:
+  compile-only:
+    if: github.repository == 'Levanll/InventoryLedger' && github.event_name == 'push' && github.ref == 'refs/heads/qa/inventory-future-stocktake-compile-v1-20261229-r1' && github.run_attempt == '1'
+    permissions:
+      contents: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Admit first standard hosted Linux run before any action
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_ACTIONS" = true
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$RUNNER_OS" = Linux
+      - name: Checkout exact isolated source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 3
+          persist-credentials: false
+      - name: Verify exact future product tree and add-only QA workflow
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          status_output="$(git status --porcelain --untracked-files=all)" || exit 2
+          test -z "$status_output" || exit 2
+          # Synthetic regression: a failed Git status with empty stdout must not pass.
+          if bash -c 'set -euo pipefail; git(){ return 42; }; status_output="$(git status --porcelain --untracked-files=all)" || exit 2; test -z "$status_output" || exit 2'; then
+            exit 2
+          else
+            status_fixture=$?
+            test "$status_fixture" = 2 || exit 2
+          fi
+          echo QA_STOCKTAKE_GIT_STATUS_FIXTURE=PASS
+          test ! -e keystore/keystore.properties
+          test ! -L keystore/keystore.properties
+          python3 - <<'PY'
+          import os,re,stat,subprocess
+          from pathlib import Path
+          def need(ok):
+              if not ok: raise SystemExit("exact source gate HOLD")
+          def git(*args):
+              return subprocess.check_output(["git",*args],text=True).strip()
+          head=os.environ["GITHUB_SHA"]
+          need(re.fullmatch("[0-9a-f]{40}",head) and git("rev-parse","HEAD")==head)
+          hp=git("rev-list","--parents","-n1","HEAD").split()
+          need(len(hp)==2 and hp[0]==head)
+          product=hp[1]
+          base="212d9b82cb778cbda02ed96c84a349e1dd82689c"
+          need(git("rev-list","--parents","-n1",product).split()==[product,base])
+          need(git("rev-parse",product+"^{tree}")=="2f2b8f5b15b3e093d150a4832eb037e02bde640e")
+          need(git("rev-parse",base+"^{tree}")=="f813517e393aa000855c8eaabff18e0b5eef1bde")
+          qa=".github/workflows/qa-inventory-future-stocktake-compile.yml"
+          need(git("diff","--name-status","--no-renames",product,head)=="A\t"+qa)
+          need(len(git("ls-tree","-r",product).splitlines())==284)
+          need(len(git("ls-tree","-r",head).splitlines())==285)
+          expected={
+              "app/src/main/java/cn/levanll/inventory/domain/StocktakeChecklist.kt": ("A", "3fdfadb1ca0511001daf90353fd498be40441849", 6669),
+              "app/src/main/java/cn/levanll/inventory/domain/StocktakeReader.kt": ("A", "7413aeaa9f5b447cf34997c5239622695a6afd46", 9132),
+              "app/src/main/java/cn/levanll/inventory/domain/CategoryHierarchyReader.kt": ("M", "eadb89b7d547c07c2e52abdd171bd6a9f9ff0fa3", 10529),
+              "app/src/main/java/cn/levanll/inventory/ui/MainViewModel.kt": ("M", "455e77aa368054a16bd43bbed64df45987afa6ec", 78532),
+              "app/src/main/java/cn/levanll/inventory/ui/RemovedItemReviewController.kt": ("M", "2a35a3e91f74603ca65a13b771f879036c230779", 10667),
+              "app/src/main/java/cn/levanll/inventory/ui/SettingsScreen.kt": ("M", "6f42b87f5f72e2112ee05c545911abcbfb952d6d", 28747),
+              "app/src/main/java/cn/levanll/inventory/ui/StocktakeChecklistController.kt": ("A", "3faefe663d9a0e74e2308dc76c49f0c9454ce23b", 3298),
+              "app/src/main/java/cn/levanll/inventory/ui/StocktakeChecklistScreen.kt": ("A", "2e62da7eb526daaeac64414bc07392e076b656fc", 14624),
+              "app/src/test/java/cn/levanll/inventory/domain/StocktakeChecklistTest.kt": ("A", "ad9a99f79e60bc6ff3679f96de0a1e06d266d0fc", 7379),
+              "app/src/test/java/cn/levanll/inventory/ui/StocktakeChecklistControllerTest.kt": ("A", "42af5e18d32cd15e27793f85af4de8a900409eff", 5811),
+              "docs/post_release_stocktake_checklist.md": ("A", "5fc817d45ec786c14419efe5ab5525ee3dbd47a7", 5857),
+          }
+          need(set(git("diff","--name-status","--no-renames",base,product).splitlines())==
+               {status+"\t"+path for path,(status,_,_) in expected.items()})
+          for path,(status,sha,size) in expected.items():
+              need(git("rev-parse",product+":"+path)==sha and git("rev-parse",head+":"+path)==sha)
+              p=Path(path)
+              need(stat.S_ISREG(p.lstat().st_mode) and p.stat().st_size==size)
+              need(git("hash-object",path)==sha)
+              need(git("ls-tree",head,"--",path).split()[0]=="100644")
+          fixed={
+              ".github/workflows/android-pr-checks.yml": "77dc554d1ad5ea0bf760cdebe2b0d08aef342670",
+              "app/build.gradle.kts": "2b878bc5622c7960ad7b66ed4b2d65589cce4414",
+              "app/src/main/AndroidManifest.xml": "c1f1efe0e66279abd171582dc71ba14f667e74f0",
+              "build.gradle.kts": "38bac25b37d856269a894f5fdb2fdd0c31356d64",
+              "gradle.properties": "deda0fd031dee53658013ecaa94911f5dbd72fae",
+              "settings.gradle.kts": "016762ac77f5575fd1a326332874fc7a81d203f3",
+              "scripts/create_release.py": "c99607ac0b8c2c8643b6bdc2604210704301be33",
+              "scripts/update_releases.py": "838bad13fde64c0e9ed4b547fc45afa7ed814315",
+          }
+          for path,sha in fixed.items():
+              need(git("rev-parse",base+":"+path)==sha and git("rev-parse",head+":"+path)==sha)
+              need(git("hash-object",path)==sha and stat.S_ISREG(Path(path).lstat().st_mode))
+          print("QA_STOCKTAKE_PRODUCT="+product)
+          print("QA_STOCKTAKE_EXACT_SOURCE=PASS")
+          PY
+      - name: Set up Java 17
+        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Set up Gradle 8.9 without cache
+        uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a
+        with:
+          gradle-version: '8.9'
+          cache-disabled: true
+      - name: Check existing official Android compile tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk="${ANDROID_SDK_ROOT:-${ANDROID_HOME:?Android SDK unavailable}}"
+          test -f "$sdk/platforms/android-34/android.jar"
+          test -d "$sdk/build-tools/34.0.0"
+          test ! -e app/build/test-results/testDebugUnitTest
+          test ! -e keystore/keystore.properties
+          test ! -L keystore/keystore.properties
+      - name: Compile exact future source and run all debug JVM tests (no package or device)
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          log="$(mktemp "$RUNNER_TEMP/stocktake-compile.XXXXXXXX")"
+          test -f "$log" && test ! -L "$log" || exit 2
+          trap 'rm -f -- "$log"' EXIT
+          timeout 22m gradle --console=plain --no-daemon --no-configuration-cache --no-build-cache --rerun-tasks --stacktrace :app:compileDebugKotlin :app:testDebugUnitTest :app:compileDebugAndroidTestKotlin | tee "$log"
+          for task in compileDebugKotlin testDebugUnitTest compileDebugAndroidTestKotlin; do
+            grep -Fxq "> Task :app:$task" "$log" || exit 2
+          done
+          forbidden='^> Task :app:(assemble[[:alnum:]_]*|bundle(Debug|Release)(Bundle|Aar)?|package(Debug|Release)(AndroidTest|Bundle)?|packageBundle[[:alnum:]_]*|sign[[:alnum:]_]*|validateSigning[[:alnum:]_]*|write[[:alnum:]_]*Signing[[:alnum:]_]*|install[[:alnum:]_]*|connected[[:alnum:]_]*|publish[[:alnum:]_]*)( |$)'
+          # Actual historic AGP compile/JVM prerequisites use these names.
+          # They are class/resource JAR work, not an APK/AAB packaging task.
+          if printf '%s\n' '> Task :app:bundleDebugClassesToCompileJar' '> Task :app:bundleDebugClassesToRuntimeJar' '> Task :app:packageDebugResources' '> Task :app:compileDebugAndroidTestKotlin' | grep -Eq "$forbidden"; then
+            exit 2
+          else
+            grep_status=$?
+            test "$grep_status" = 1 || exit 2
+          fi
+          for task in assembleDebug bundleDebug bundleRelease packageDebug packageDebugAndroidTest packageReleaseBundle packageBundleRelease signReleaseBundle validateSigningDebug writeDebugSigningConfigVersions installDebug connectedDebugAndroidTest publishRelease; do
+            grep -Eq "$forbidden" <<< "> Task :app:$task" || exit 2
+          done
+          echo QA_STOCKTAKE_TASK_PATTERN_FIXTURES=PASS
+          if grep -Eq "$forbidden" "$log"; then
+            echo QA_STOCKTAKE_UNEXPECTED_PACKAGE_OR_DEVICE_TASK=HOLD
+            exit 2
+          else
+            grep_status=$?
+            test "$grep_status" = 1 || exit 2
+          fi
+          test -d app/build
+          outputs="$(find app/build \( -name '*.apk' -o -name '*.aab' \) -print -quit)" || exit 2
+          test -z "$outputs"
+          test ! -e keystore/keystore.properties
+          test ! -L keystore/keystore.properties
+          echo QA_STOCKTAKE_COMPILE_AND_JVM_TASKS=PASS
+      - name: Verify fresh bounded exact JUnit results
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os,re,stat,tempfile,xml.etree.ElementTree as ET
+          from pathlib import Path
+          MAX_FILE=2*1024*1024
+          MAX_TOTAL=16*1024*1024
+          MAX_REPORTS=512
+          def need(ok):
+              if not ok: raise RuntimeError("JUnit report gate HOLD")
+          expected={
+              "cn.levanll.inventory.domain.StocktakeChecklistTest":{
+                  "separateDuplicateNamesCategoriesAndUnitsIncludingKeptZero",
+                  "exactRenderedStateAndRowRejectCopiedStaleToggleAndEqualRefreshAba",
+                  "refreshDropsChangedRemovedAndQuantityAbaHistoryRevisionButKeepsExactPeer",
+                  "failedReadAndResetDoNotRetainReviewOrAcceptLateResult",
+                  "boundedAndUnambiguousSnapshotsAndExactDecimalFormatting",
+                  "publishedRowsPathAndIdsAreDetachedFromSuppliedContainers",
+              },
+              "cn.levanll.inventory.ui.StocktakeChecklistControllerTest":{
+                  "detachedNonCancellableReadCannotReplaceNewOwnerOrMarkIt",
+                  "blockingGateAndRouteExitRetireMarksBeforeLaterAdmission",
+                  "stocktakeChildOwnsExactRouteAndRetiresSettingsUpdateRoot",
+              },
+          }
+          def integer(s):
+              need(type(s) is str and re.fullmatch(r"0|[1-9][0-9]{0,7}",s))
+              return int(s)
+          def identity(st):
+              return (st.st_dev,st.st_ino,st.st_mode,st.st_size,st.st_mtime_ns)
+          def bounded(report, remaining):
+              st=report.lstat()
+              need(stat.S_ISREG(st.st_mode) and 0<st.st_size<=min(MAX_FILE,remaining))
+              fd=os.open(report,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)
+              with os.fdopen(fd,"rb") as src:
+                  need(identity(os.fstat(src.fileno()))==identity(st))
+                  raw=src.read(st.st_size+1)
+                  need(len(raw)==st.st_size and identity(os.fstat(src.fileno()))==identity(st))
+              need(identity(report.lstat())==identity(st))
+              return raw
+          def parse_xml(raw):
+              text=raw.decode("utf-8",errors="strict")
+              need("\x00" not in text and not text.startswith("\ufeff"))
+              need("<!DOCTYPE" not in text.upper() and "<!ENTITY" not in text.upper())
+              if text.startswith("<?xml"):
+                  decl=re.match(r"""<\?xml[ \t\r\n]+version[ \t\r\n]*=[ \t\r\n]*(["\'])1\.0\1(?:[ \t\r\n]+encoding[ \t\r\n]*=[ \t\r\n]*(["\'])(?i:utf-8)\2)?(?:[ \t\r\n]+standalone[ \t\r\n]*=[ \t\r\n]*(["\'])(?:yes|no)\3)?[ \t\r\n]*\?>""",text)
+                  need(decl is not None)
+              return ET.fromstring(text)
+          def verify_reports(root):
+              need(root.is_dir() and not root.is_symlink() and root.absolute()==root.resolve(strict=True))
+              reports=[]
+              entries=0
+              # Bound the number of XML reports before collecting/sorting.
+              with os.scandir(root) as scan:
+                  for entry in scan:
+                      entries+=1
+                      need(entries<=2048)
+                      if entry.name.startswith("TEST-") and entry.name.endswith(".xml"):
+                          need(len(reports)<MAX_REPORTS)
+                          reports.append(root/entry.name)
+              need(reports)
+              found={k:set() for k in expected}
+              all_cases=set()
+              count=failures=errors=skips=raw_bytes=0
+              for report in sorted(reports):
+                  raw=bounded(report,MAX_TOTAL-raw_bytes)
+                  raw_bytes+=len(raw)
+                  suite=parse_xml(raw)
+                  need(suite.tag=="testsuite" and not suite.findall(".//testsuite"))
+                  need(all(child.tag in ("properties","testcase","system-out","system-err") for child in suite))
+                  for child in suite:
+                      if child.tag=="properties":
+                          need(all(p.tag=="property" and len(p)==0 for p in child))
+                      elif child.tag in ("system-out","system-err"):
+                          need(len(child)==0)
+                  cases=suite.findall("testcase")
+                  need(len(cases)==integer(suite.get("tests")) and 0<len(cases)<=10000)
+                  need(len(suite.findall(".//testcase"))==len(cases))
+                  need(not any(suite.findall(".//"+tag) for tag in ("failure","error","skipped")))
+                  need(all(integer(suite.get(k))==0 for k in ("failures","errors","skipped")))
+                  owner=suite.get("name")
+                  need(type(owner) is str and owner)
+                  for case in cases:
+                      need(all(child.tag in ("system-out","system-err") and len(child)==0 for child in case))
+                      cls,name=case.get("classname"),case.get("name")
+                      need(type(cls) is str and type(name) is str and cls and name)
+                      key=(cls,name)
+                      need(key not in all_cases)
+                      all_cases.add(key)
+                      if cls in expected or owner in expected:
+                          need(cls==owner and cls in expected and report.name=="TEST-"+cls+".xml")
+                          need(name in expected[cls])
+                          found[cls].add(name)
+                  count+=len(cases)
+                  need(count<=20000)
+              need(found==expected and count>=9)
+              return count
+
+          # Source-only synthetic parser fixtures, never in actual Gradle reports.
+          def self_test():
+              def write(folder,owner,names):
+                  root=ET.Element("testsuite",name=owner,tests=str(len(names)),failures="0",errors="0",skipped="0")
+                  for name in names:
+                      ET.SubElement(root,"testcase",classname=owner,name=name)
+                  path=folder/("TEST-"+owner+".xml")
+                  path.write_bytes(ET.tostring(root))
+                  return root,path
+              def rejected(fn):
+                  try: fn()
+                  except (RuntimeError,ET.ParseError,OSError,UnicodeError):return
+                  raise AssertionError("synthetic negative was accepted")
+              with tempfile.TemporaryDirectory() as tmp:
+                  folder=Path(tmp)
+                  saved={}
+                  for owner,names in expected.items():
+                      tree,path=write(folder,owner,sorted(names))
+                      saved[path]=path.read_bytes()
+                  _,other=write(folder,"qa.Other",["baseline"])
+                  need(verify_reports(folder)==10)
+                  path=next(iter(saved))
+                  def mutate(fn):
+                      root=ET.fromstring(saved[path])
+                      fn(root)
+                      path.write_bytes(ET.tostring(root))
+                      rejected(lambda:verify_reports(folder))
+                      path.write_bytes(saved[path])
+                  def nested_case(root):
+                      nested=ET.SubElement(root,"wrapper")
+                      nested.append(ET.Element("testcase",classname="qa.Other",name="hidden"))
+                  mutate(nested_case)
+                  for tag in ("failure","error","skipped"):
+                      mutate(lambda root,t=tag:ET.SubElement(ET.SubElement(root,"wrapper"),t))
+                      mutate(lambda root,t=tag:ET.SubElement(ET.SubElement(root.find("testcase"),"wrapper"),t))
+                  mutate(lambda root:root.set("tests","999"))
+                  mutate(lambda root:root.set("skipped","1"))
+                  mutate(lambda root:root.find("testcase").set("name","unexpected"))
+                  mutate(lambda root:root.find("testcase").set("name",root.findall("testcase")[1].get("name")))
+                  mutate(lambda root:ET.SubElement(root,"testsuite"))
+                  path.write_bytes(b"<!DOCTYPE testsuite [<!ENTITY e 'x'>]>"+saved[path])
+                  rejected(lambda:verify_reports(folder));path.write_bytes(saved[path])
+                  content=saved[path].decode("utf-8")
+                  valid_decl='<?xml version="1.0" encoding="UTF-8"?>'+content
+                  path.write_bytes(valid_decl.encode("utf-8"))
+                  need(verify_reports(folder)==10)
+                  for bad in (
+                      ('<!DOCTYPE testsuite [<!ENTITY e "x">]>'+content).encode("utf-16-le"),
+                      ('<!DOCTYPE testsuite [<!ENTITY e "x">]>'+content).encode("utf-16-be"),
+                      content.encode("utf-16"),
+                      ('<?xml version="1.0" encoding="ISO-8859-1"?>'+content).encode("ascii"),
+                      b"\xff"+saved[path], b"\x00"+saved[path], b"\xef\xbb\xbf"+saved[path]):
+                      path.write_bytes(bad);rejected(lambda:verify_reports(folder))
+                  path.write_bytes(saved[path])
+                  path.unlink()
+                  rejected(lambda:verify_reports(folder))
+                  path.symlink_to(other)
+                  rejected(lambda:verify_reports(folder));path.unlink()
+                  path.write_bytes(saved[path])
+                  with other.open("wb") as out:out.truncate(MAX_FILE+1)
+                  rejected(lambda:verify_reports(folder))
+                  write(folder,"qa.Other",["baseline"])
+                  rejected(lambda:bounded(other,1))
+                  # Use a small synthetic remaining allowance to prove that
+                  # per-file admission cannot exceed aggregate remaining bytes.
+                  need(verify_reports(folder)==10)
+                  real=folder/"real"
+                  real.mkdir()
+                  (real/"reports").mkdir()
+                  alias=folder/"alias"
+                  alias.symlink_to(real,target_is_directory=True)
+                  rejected(lambda:verify_reports(alias/"reports"))
+              print("QA_STOCKTAKE_JUNIT_PARSER_FIXTURES=PASS")
+          self_test()
+          count=verify_reports(Path("app/build/test-results/testDebugUnitTest"))
+          # The exact same frozen base plus 17 added Restock test methods
+          # gave 460 on run 52501954279; this adds 9 instead, no removals.
+          need(count==452)
+          print("QA_STOCKTAKE_MODEL_JVM=6/6;ZERO_SKIP")
+          print("QA_STOCKTAKE_CONTROLLER_JVM=3/3;ZERO_SKIP")
+          print(f"QA_STOCKTAKE_FULL_JVM={count};FAILURES=0;ERRORS=0;SKIPS=0")
+          PY
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          status_output="$(git status --porcelain --untracked-files=all)" || exit 2
+          test -z "$status_output" || exit 2
+          echo QA_STOCKTAKE_ANDROID_TEST_SOURCE_COMPILED_ONLY=PASS
+          echo QA_STOCKTAKE_NO_ASSEMBLY_NO_DEVICE_NO_STOCKTAKE_RUNTIME=PASS
