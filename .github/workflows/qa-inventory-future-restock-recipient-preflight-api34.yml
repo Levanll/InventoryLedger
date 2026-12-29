@@ -1,0 +1,55 @@
+name: Inventory future restock recipient no-app resolver preflight (isolated API34)
+on:
+  push:
+    branches: [qa/inventory-future-restock-recipient-preflight-api34-v1-20261229]
+permissions: {}
+jobs:
+  no-app-preflight:
+    if: github.repository == 'Levanll/InventoryLedger' && github.event_name == 'push' && github.ref == 'refs/heads/qa/inventory-future-restock-recipient-preflight-api34-v1-20261229' && github.run_attempt == '1'
+    permissions:
+      contents: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - name: Admit one standard hosted Linux attempt
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_ACTIONS" = true
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$GITHUB_EVENT_NAME" = push
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$RUNNER_OS" = Linux
+          uid="$(id -u)" || exit 2
+          [[ "$uid" =~ ^[1-9][0-9]*$ ]]
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 3
+          persist-credentials: false
+      - name: Verify exact no-app helper and host
+        shell: bash
+        run: |
+          set -euo pipefail
+          helper=.github/qa/restock-recipient-preflight-gate.py
+          host=.github/qa/restock-recipient-preflight-hosted.sh
+          for file in "$helper" "$host"; do
+            test -f "$file" && test ! -L "$file" || exit 2
+          done
+          got="$(git hash-object "$helper")" || exit 2
+          test "$got" = 4ea87518c1fc3389813a1a3b74b9b7d80e54d4af
+          got="$(git hash-object "$host")" || exit 2
+          test "$got" = 697e7972892661aa0f8e53722b4d714af3824b69
+          python3 "$helper" --scope
+          python3 "$helper" --self-test
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '17.0.21+2'
+      - name: Run owned offline no-app package resolver queries only
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash .github/qa/restock-recipient-preflight-hosted.sh
