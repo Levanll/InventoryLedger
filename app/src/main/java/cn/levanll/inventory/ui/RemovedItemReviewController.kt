@@ -20,6 +20,7 @@ import java.util.Collections
 internal sealed interface RemovedSettingsPage {
     class Root : RemovedSettingsPage
     class Recovery : RemovedSettingsPage
+    class RecoverySave : RemovedSettingsPage
     class Removed : RemovedSettingsPage
 }
 
@@ -41,6 +42,13 @@ internal class RemovedSettingsRoutes {
     fun openRecovery(expected: RemovedSettingsPage.Root, allowed: () -> Boolean): RemovedSettingsPage.Recovery? {
         if (!isCurrent(expected) || !allowed() || !isCurrent(expected)) return null
         val next = RemovedSettingsPage.Recovery()
+        _page.value = next
+        return next.takeIf { isCurrent(it) }
+    }
+
+    fun openRecoverySave(expected: RemovedSettingsPage.Root, allowed: () -> Boolean): RemovedSettingsPage.RecoverySave? {
+        if (!isCurrent(expected) || !allowed() || !isCurrent(expected)) return null
+        val next = RemovedSettingsPage.RecoverySave()
         _page.value = next
         return next.takeIf { isCurrent(it) }
     }

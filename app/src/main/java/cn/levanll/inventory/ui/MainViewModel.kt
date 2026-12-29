@@ -35,6 +35,9 @@ import cn.levanll.inventory.domain.RestockObservation
 import cn.levanll.inventory.domain.RestockReader
 import cn.levanll.inventory.domain.ExpiryReviewObservation
 import cn.levanll.inventory.domain.ExpiryReviewReader
+import cn.levanll.inventory.domain.recovery.RecoveryDocumentExport
+import cn.levanll.inventory.domain.recovery.RecoveryDocumentWriteResult
+import cn.levanll.inventory.domain.recovery.SelectedRecoveryDocument
 import cn.levanll.inventory.domain.recovery.RecoveryLocalObservation
 import cn.levanll.inventory.domain.recovery.RecoveryLocalReview
 import cn.levanll.inventory.domain.StatsService
@@ -384,6 +387,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val version = settings.value.currentVersion
         if (version.isBlank()) return RecoveryLocalObservation.Unavailable
         return RecoveryLocalReview(db).observe(version)
+    }
+
+    /** One explicit caller-owned export on the existing DB; never restores or changes stock. */
+    internal suspend fun saveRecoveryDocument(selected: SelectedRecoveryDocument): RecoveryDocumentWriteResult {
+        val version = settings.value.currentVersion
+        if (version.isBlank()) return RecoveryDocumentWriteResult.CaptureUnavailable
+        return RecoveryDocumentExport(db).export(version, selected)
     }
 
     /** Read-only category graph for a future explicitly owned picker. */
