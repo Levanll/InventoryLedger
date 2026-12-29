@@ -37,15 +37,22 @@ object I18n {
     var lang: Lang by mutableStateOf(Lang.ZH)
         private set
 
+    /** Transient identity; does not persist or alter language preferences. */
+    internal var languageEpoch: Any by mutableStateOf(Any())
+        private set
+
     /** 在 Application / Activity 启动时调用一次，恢复上次选择 */
     fun init(ctx: Context) {
         if (prefs != null) return
         val p = ctx.applicationContext.getSharedPreferences(PREF, Context.MODE_PRIVATE)
         prefs = p
-        lang = Lang.fromCode(p.getString(KEY_LANG, null))
+        val restored = Lang.fromCode(p.getString(KEY_LANG, null))
+        if (lang != restored) languageEpoch = Any()
+        lang = restored
     }
 
     fun set(l: Lang) {
+        if (lang != l) languageEpoch = Any()
         lang = l
         prefs?.edit()?.putString(KEY_LANG, l.code)?.apply()
     }

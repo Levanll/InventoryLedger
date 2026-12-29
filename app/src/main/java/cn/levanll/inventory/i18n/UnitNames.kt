@@ -23,8 +23,11 @@ object UnitNames {
         "毫升" to "ml"
     )
 
-    fun of(zhUnit: String): String {
-        if (I18n.lang == Lang.ZH) return zhUnit
+    fun of(zhUnit: String): String = of(zhUnit, I18n.lang)
+
+    /** Pure projection for a captured language; does not read or change preferences. */
+    internal fun of(zhUnit: String, lang: Lang): String {
+        if (lang == Lang.ZH) return zhUnit
         return MAP[zhUnit] ?: zhUnit
     }
 }

@@ -40,7 +40,10 @@ import cn.levanll.inventory.i18n.UnitNames
 internal fun RestockDialog(
     state: RestockDialogState,
     onRefresh: (RestockDialogState.Terminal) -> Unit,
-    onClose: (Any) -> Unit
+    onClose: (Any) -> Unit,
+    shareRoute: RestockShareDialogRoute? = null,
+    onPrepareShare: (RestockShareDialogRoute, Any) -> Unit = { _, _ -> },
+    onShare: (RestockShareDialogRoute, RestockSharePane.Preview) -> Unit = { _, _ -> }
 ) {
     val owner = when (state) {
         RestockDialogState.Closed, is RestockDialogState.ExpiryLoading, is RestockDialogState.ExpiryTerminal -> return
@@ -51,7 +54,10 @@ internal fun RestockDialog(
     // Exact completed read identity. Refresh/new owner resets All; a stale
     // option callback can only change its detached selection instance.
     val selection = remember(terminal) { mutableStateOf(RestockFilter.ALL) }
-    val chosen = selection.value
+    val route = shareRoute?.takeIf { it.terminal === terminal }
+    val chosen = route?.filter ?: selection.value
+    val selectionTicket = route?.selectionTicket()
+    val pane = route?.visiblePane() ?: RestockSharePane.ListView
     Dialog(
         onDismissRequest = { onClose(owner) },
         properties = DialogProperties(usePlatformDefaultWidth = false)
@@ -74,6 +80,32 @@ internal fun RestockDialog(
                     modifier = Modifier.weight(1f).fillMaxWidth().testTag("restock.list"),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
+                    if (pane is RestockSharePane.Preview && route != null) {
+                        item(key = "share-title") {
+                            Text(I18n.s("分享文本预览", "Preview share text"),
+                                style = MaterialTheme.typography.titleMedium,
+                                modifier = Modifier.fillMaxWidth().testTag("restock.share.title"))
+                        }
+                        item(key = "share-disclosure") {
+                            Text(pane.model.disclosure, modifier = Modifier.fillMaxWidth()
+                                .testTag("restock.share.disclosure"))
+                        }
+                        item(key = "share-payload") {
+                            Text(pane.model.text, modifier = Modifier.fillMaxWidth().testTag("restock.share.payload"))
+                        }
+                        item(key = "share-confirm") {
+                            TextButton(
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("restock.share.confirm"),
+                                onClick = { onShare(route, pane) }
+                            ) { Text(I18n.s("打开系统分享菜单", "Open system share menu"), Modifier.fillMaxWidth(), textAlign = TextAlign.Center) }
+                        }
+                        item(key = "share-cancel") {
+                            TextButton(
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("restock.share.cancel"),
+                                onClick = { route.cancelPreview(pane) }
+                            ) { Text(I18n.s("返回清单", "Back to list"), Modifier.fillMaxWidth(), textAlign = TextAlign.Center) }
+                        }
+                    } else {
                     item(key = "scope") {
                         Text(
                             I18n.s(
@@ -120,7 +152,10 @@ internal fun RestockDialog(
                                 RestockFilter.entries.forEach { option ->
                                     item(key = "filter-${option.name}") {
                                         RestockFilterOption(option, restockFilterCount(result.needs, option),
-                                            selected = chosen == option, onClick = { selection.value = option })
+                                            selected = chosen == option, onClick = {
+                                                if (route != null && terminal != null && selectionTicket != null) route.select(terminal, selectionTicket, option)
+                                                else selection.value = option
+                                            })
                                     }
                                 }
                                 if (visible.isEmpty()) {
@@ -137,12 +172,36 @@ internal fun RestockDialog(
                                         modifier = Modifier.fillMaxWidth().testTag("restock.filter.zeroCounts"))
                                 }
                             }
+                            if (route != null && visible.isNotEmpty()) {
+                                item(key = "share-prepare") {
+                                    TextButton(
+                                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("restock.share.prepare"),
+                                        onClick = { if (selectionTicket != null) onPrepareShare(route, selectionTicket) }
+                                    ) { Text(I18n.s("预览分享文本", "Preview share text"), Modifier.fillMaxWidth(), textAlign = TextAlign.Center) }
+                                }
+                                when (pane) {
+                                    is RestockSharePane.Blocked -> item(key = "share-blocked") {
+                                        Text(when (pane.reason) {
+                                            RestockShareUnavailable.TOO_LARGE -> I18n.s("清单过长，无法完整预览。请缩小筛选范围。", "The list is too large for a complete preview. Narrow the filter.")
+                                            RestockShareUnavailable.INVALID -> I18n.s("清单包含无法预览的数据。", "The list contains unsupported preview data.")
+                                            RestockShareUnavailable.EMPTY -> I18n.s("当前筛选没有记录。", "No records in the current filter.")
+                                            RestockShareUnavailable.NOT_READY -> I18n.s("清单尚未就绪。", "The list is not ready.")
+                                        }, modifier = Modifier.fillMaxWidth().testTag("restock.share.blocked"))
+                                    }
+                                    RestockSharePane.LaunchFailed -> item(key = "share-failed") {
+                                        Text(I18n.s("无法打开系统分享菜单，未确认任何发送。", "Could not open the system share menu; no sending was confirmed."),
+                                            modifier = Modifier.fillMaxWidth().testTag("restock.share.failed"))
+                                    }
+                                    else -> Unit
+                                }
+                            }
                             items(visible, key = { it.id }) { need -> RestockNeedRow(need) }
                         }
                         else -> item(key = "unavailable") {
                             Text(restockUnavailable(result), color = MaterialTheme.colorScheme.error,
                                 modifier = Modifier.fillMaxWidth().testTag("restock.unavailable"))
                         }
+                    }
                     }
                 }
                 if (terminal != null) {

@@ -1,5 +1,7 @@
 package cn.levanll.inventory.ui
 
+import cn.levanll.inventory.MainActivity
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -145,7 +147,9 @@ fun InventoryScreen(
     vm: MainViewModel,
     onOpenInbound: (Long?) -> Unit,
     isInboundShowing: () -> Boolean = { false },
-    isInventoryShowing: () -> Boolean = { true }
+    isInventoryShowing: () -> Boolean = { true },
+    restockShareActivity: MainActivity? = null,
+    restockShareParent: Any? = null
 ) {
     val state by vm.inventory.collectAsState()
     val windowEntry = remember(vm) { InventoryWindowEntryLifetime() }
@@ -276,6 +280,33 @@ fun InventoryScreen(
         vm.physicalCountDialog.value != CountDialogState.Closed,
         pendingDelete != null, pendingUsedUpDelete != null, vm.inventory.value.expiredOnLaunch.isNotEmpty()
     )
+    val shareTerminal = restockState as? RestockDialogState.Terminal
+    val shareRoute = remember(restockShareParent, restockShareActivity, shareTerminal, vm, restock, picker, journal, lifecycle) {
+        if (restockShareParent == null || shareTerminal == null) null else
+            RestockShareDialogRoute(restockShareParent, shareTerminal) {
+                RestockShareLive(restock.state.value, vm.inventory.value,
+                    inventoryVisibility.value(), inboundVisibility.value(),
+                    lifecycle.currentState == Lifecycle.State.RESUMED,
+                    livePriority(), picker.isClosed(), journal.isClosed(),
+                    I18n.lang, I18n.languageEpoch)
+            }
+    }
+    DisposableEffect(shareRoute, restockShareActivity, lifecycle) {
+        val route = shareRoute
+        if (route != null) restockShareActivity?.attachRestockShareRoute(route)
+        val observer = LifecycleEventObserver { _, _ ->
+            if (lifecycle.currentState != Lifecycle.State.RESUMED) route?.retire()
+        }
+        lifecycle.addObserver(observer)
+        onDispose {
+            lifecycle.removeObserver(observer)
+            if (route != null) restockShareActivity?.detachRestockShareRoute(route)
+            route?.dispose()
+        }
+    }
+    LaunchedEffect(shareRoute, state, priority, inboundShowing, inventoryShowing, I18n.languageEpoch) {
+        shareRoute?.preemptIfIneligible()
+    }
     fun canContinuePicker(): Boolean =
         lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
             inventoryVisibility.value() && !inboundVisibility.value() &&
@@ -670,6 +701,7 @@ fun InventoryScreen(
                                                                     // This async result belongs to an already
                                                                     // committed authorized stock action.
                                                                     // Establish priority before cancelling Restock.
+                                                                    shareRoute?.retire()
                                                                     pendingDelete = zero
                                                                     picker.preempt()
                                                                     restock.preempt()
@@ -682,7 +714,7 @@ fun InventoryScreen(
                                                             if (admitRow(renderedEntry, scopeRow)) vm.adjustQty(item.id, step)
                                                         },
                                                         countEnabled = countEntryEnabled && item.quantity.isFinite() && item.quantity >= 0.0,
-                                                        onCount = { if (admitRow(renderedEntry, scopeRow)) vm.openPhysicalCount(scopeRow?.row ?: item) }
+                                                        onCount = { if (admitRow(renderedEntry, scopeRow)) { shareRoute?.retire(); vm.openPhysicalCount(scopeRow?.row ?: item) } }
                                                     )
                                                     val journalEntry = journalEntryForRenderedRow(displayed, item, JournalRowSource.ACTIVE, displayedJournalEpoch)
                                                     ItemJournalEntryButton(item, journalEntryEnabled && journalEntry != null) {
@@ -744,10 +776,10 @@ fun InventoryScreen(
                                                     if (admitRow(renderedEntry, scopeRow)) vm.restoreUsedUp(item.id, item.name, USED_UP_ADD_QUANTITY)
                                                 },
                                                 onDelete = {
-                                                    if (admitRow(renderedEntry, scopeRow)) pendingUsedUpDelete = scopeRow?.row ?: item
+                                                    if (admitRow(renderedEntry, scopeRow)) { shareRoute?.retire(); pendingUsedUpDelete = scopeRow?.row ?: item }
                                                 },
                                                 countEnabled = countEntryEnabled && item.quantity == 0.0,
-                                                onCount = { if (admitRow(renderedEntry, scopeRow)) vm.openPhysicalCount(scopeRow?.row ?: item) }
+                                                onCount = { if (admitRow(renderedEntry, scopeRow)) { shareRoute?.retire(); vm.openPhysicalCount(scopeRow?.row ?: item) } }
                                             )
                                             val journalEntry = journalEntryForRenderedRow(displayed, item, JournalRowSource.USED_UP, displayedJournalEpoch)
                                             ItemJournalEntryButton(item, journalEntryEnabled && journalEntry != null) {
@@ -964,10 +996,19 @@ fun InventoryScreen(
             }
             is RestockDialogState.Loading, is RestockDialogState.Terminal -> RestockDialog(
                 state = restockState,
-                onRefresh = { expected -> if (pickerAllowsExistingModal { restock.state.value === expected }) restock.refresh(expected) },
+                shareRoute = shareRoute,
+                onPrepareShare = { route, ticket -> restockShareActivity?.prepareRestockShare(route,ticket) },
+                onShare = { route, preview -> restockShareActivity?.requestRestockShare(route, preview) },
+                onRefresh = { expected -> if (pickerAllowsExistingModal { restock.state.value === expected }) {
+                    shareRoute?.retire()
+                    restock.refresh(expected)
+                } },
                 onClose = { owner -> if (pickerAllowsExistingModal {
                     (restock.state.value as? RestockDialogState.Owned)?.owner === owner
-                }) restock.close(owner) }
+                }) {
+                    shareRoute?.retire()
+                    restock.close(owner)
+                } }
             )
             is RestockDialogState.ExpiryLoading, is RestockDialogState.ExpiryTerminal -> ExpiryReviewDialog(
                 state = restockState,

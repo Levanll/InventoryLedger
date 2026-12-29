@@ -24,6 +24,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
 import androidx.compose.runtime.collectAsState
@@ -52,6 +53,17 @@ fun MainScreen(vm: MainViewModel,updateActivity:MainActivity?=null) {
     var currentTab by remember { mutableIntStateOf(0) }
     var tabEpoch by remember { mutableStateOf(Any()) }
     var showInbound by remember { mutableStateOf(false) }
+    var restockShareParent by remember { mutableStateOf(Any()) }
+    DisposableEffect(updateActivity) {
+        updateActivity?.attachRestockShareParent(restockShareParent)
+        onDispose { updateActivity?.detachRestockShareParent(restockShareParent) }
+    }
+    fun rotateRestockShareParent() {
+        val old=restockShareParent
+        val next=Any()
+        updateActivity?.rotateRestockShareParent(old,next)
+        restockShareParent=next
+    }
 
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -66,6 +78,7 @@ fun MainScreen(vm: MainViewModel,updateActivity:MainActivity?=null) {
     }
 
     fun openInbound(id: Long?) {
+        if(!showInbound)rotateRestockShareParent()
         vm.openInbound(id)
         showInbound = true
     }
@@ -76,6 +89,7 @@ fun MainScreen(vm: MainViewModel,updateActivity:MainActivity?=null) {
             if (!showInbound) {
                 BottomTabBar(currentTab) {
                     if (currentTab != it) {
+                        rotateRestockShareParent()
                         val oldTab = currentTab
                         if(oldTab==1&&it!=1)updateActivity?.clearUpdateSettingsParent()
                         val oldDetail = vm.statsState.value.detail
@@ -104,7 +118,9 @@ fun MainScreen(vm: MainViewModel,updateActivity:MainActivity?=null) {
                     vm = vm,
                     onOpenInbound = { openInbound(it) },
                     isInboundShowing = { showInbound },
-                    isInventoryShowing = { currentTab == 0 }
+                    isInventoryShowing = { currentTab == 0 },
+                    restockShareActivity = updateActivity,
+                    restockShareParent = restockShareParent
                 )
                 else -> {
                     // 每次切到统计页都重载本月数据。
@@ -139,6 +155,7 @@ fun MainScreen(vm: MainViewModel,updateActivity:MainActivity?=null) {
                         is InboundSaveCompletion.Saved -> {
                             val r = completion.result
                             if (completion.ownsForm) {
+                                if(showInbound)rotateRestockShareParent()
                                 showInbound = false
                                 vm.resetInbound()
                             }
@@ -172,6 +189,7 @@ fun MainScreen(vm: MainViewModel,updateActivity:MainActivity?=null) {
                     }
                 },
                 onClose = {
+                    if(showInbound)rotateRestockShareParent()
                     showInbound = false
                     vm.resetInbound()
                 }
