@@ -123,4 +123,27 @@ class ItemJournalModelsTest {
         } catch (_: UnsupportedOperationException) { }
         assertEquals(expected, result.rows)
     }
+    @Test fun recordedBarcodePreservesPrintableAsciiIncludingLeadingZerosAndSymbols() {
+        for (value in listOf("00012345", "aA!%_-:/+?=", "x".repeat(ITEM_JOURNAL_BARCODE_BYTES))) {
+            val observed = journalBarcodeObservation(true, value.encodeToByteArray()) as JournalBarcode.Displayable
+            assertEquals(value, observed.value)
+            assertEquals("JournalBarcode.Displayable", observed.toString())
+        }
+        assertNotEquals(journalBarcodeObservation(true, "abc".encodeToByteArray()),
+            journalBarcodeObservation(true, "ABC".encodeToByteArray()))
+    }
+
+    @Test fun recordedBarcodeSeparatesMissingFromUnavailableAndNeverTruncatesOrNormalizes() {
+        assertSame(JournalBarcode.NotRecorded, journalBarcodeObservation(false, null))
+        assertSame(JournalBarcode.Unavailable, journalBarcodeObservation(false, byteArrayOf(65)))
+        assertSame(JournalBarcode.Unavailable, journalBarcodeObservation(true, null))
+        for (raw in listOf(byteArrayOf(), byteArrayOf(0), byteArrayOf(0x80.toByte()),
+            " ".encodeToByteArray(), " a".encodeToByteArray(), "a ".encodeToByteArray(),
+            "a b".encodeToByteArray(), "a\n".encodeToByteArray(), "a\u007f".encodeToByteArray(),
+            "商品".encodeToByteArray(), "a\u202eb".encodeToByteArray(),
+            "x".repeat(ITEM_JOURNAL_BARCODE_BYTES + 1).encodeToByteArray())) {
+            assertSame(JournalBarcode.Unavailable, journalBarcodeObservation(true, raw))
+        }
+    }
+
 }

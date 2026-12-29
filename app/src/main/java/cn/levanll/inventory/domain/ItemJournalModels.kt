@@ -8,6 +8,7 @@ import java.util.Collections
 internal const val ITEM_JOURNAL_LIMIT = 50
 internal const val ITEM_JOURNAL_READ_LIMIT = ITEM_JOURNAL_LIMIT + 1
 internal const val ITEM_JOURNAL_IDENTITY_BYTES = 4096
+internal const val ITEM_JOURNAL_BARCODE_BYTES = 256
 internal const val ITEM_JOURNAL_UNIT_BYTES = 128
 internal const val ITEM_JOURNAL_KIND_BYTES = 32
 internal const val ITEM_JOURNAL_REASON_BYTES = 64
@@ -42,10 +43,33 @@ internal fun journalReason(value: String?): JournalReason = when (value) {
     else -> JournalReason.UNKNOWN
 }
 
-/** Only current identity and recorded quantity. No historical name/unit snapshot exists. */
+/** A separately bounded current stored code, not physical verification or
+ * proof that the code is unique. Non-displayable observations remain distinct
+ * from SQL NULL; never normalize, truncate, or fall back to a memo/source. */
+internal sealed interface JournalBarcode {
+    data object NotRecorded : JournalBarcode
+    data object Unavailable : JournalBarcode
+    data class Displayable(val value: String) : JournalBarcode {
+        init { require(value.length in 1..ITEM_JOURNAL_BARCODE_BYTES && value.all { it.code in 0x21..0x7e }) }
+        override fun toString(): String = "JournalBarcode.Displayable"
+    }
+}
+
+/** Deliberately display only printable, non-space ASCII without truncation.
+ * Other stored formats are preserved in the database, not declared invalid. */
+internal fun journalBarcodeObservation(present: Boolean, boundedBytes: ByteArray?): JournalBarcode {
+    if (!present) return if (boundedBytes == null) JournalBarcode.NotRecorded else JournalBarcode.Unavailable
+    val value = boundedBytes?.let { journalDecodedText(it, ITEM_JOURNAL_BARCODE_BYTES) }
+        ?: return JournalBarcode.Unavailable
+    if (value.isEmpty() || !value.all { it.code in 0x21..0x7e }) return JournalBarcode.Unavailable
+    return JournalBarcode.Displayable(value)
+}
+
+/** Only current identity, recorded quantity and bounded recorded code. No historical identity snapshot exists. */
 internal data class JournalCurrentItem(
     val id: Long, val name: String, val spec: String, val unit: String,
-    val quantity: JournalNumber
+    val quantity: JournalNumber,
+    val barcode: JournalBarcode = JournalBarcode.Unavailable
 )
 
 /** Numbers are independent stored observations. No reconstructed balance, unit or audit inference. */
