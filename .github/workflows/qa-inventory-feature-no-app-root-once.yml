@@ -1,0 +1,76 @@
+name: QA Inventory original feature host no-app root qualification once
+on:
+  push:
+    branches: [qa/inventory-feature-no-app-root-qualification-20261230-v1]
+permissions: {}
+jobs:
+  qualification:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 24
+    permissions: {}
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+      GIT_TERMINAL_PROMPT: '0'
+      GIT_CONFIG_GLOBAL: /dev/null
+      GIT_CONFIG_SYSTEM: /dev/null
+    steps:
+      - name: Anonymous exact source checkout and static no-app preflight
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_ACTIONS" = true
+          test "$GITHUB_REPOSITORY" = Levanll/InventoryLedger
+          test "$GITHUB_EVENT_NAME" = push
+          test "$GITHUB_REF" = refs/heads/qa/inventory-feature-no-app-root-qualification-20261230-v1
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$RUNNER_OS" = Linux
+          test "$RUNNER_ARCH" = X64
+          test "$(id -u)" != 0
+          [[ "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ ]]
+          test -z "${QA_READ_TOKEN+x}"
+          base=8153929efd2e41968a1b9a2e0b8bdda5ca3915b6
+          test -z "$(ls -A)"
+          git init --quiet
+          git remote add origin https://github.com/Levanll/InventoryLedger.git
+          git -c credential.helper= fetch --quiet --no-tags --depth=2 origin "$GITHUB_SHA"
+          git checkout --quiet --detach "$GITHUB_SHA"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git show -s --format=%P HEAD)" = "$base"
+          test "$(git rev-parse "$base^{tree}")" = dd1cc5862eee23e0d958a53e805a0ad526c71eca
+          test "$(git ls-tree -r "$base" | wc -l)" = 285
+          test "$(git ls-tree -r HEAD | wc -l)" = 288
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test "$(git diff --name-status --no-renames "$base" HEAD)" = "$(printf 'A\t.github/qa/inventory-feature-no-app-root-hosted.sh\nA\t.github/qa/inventory-feature-no-app-root.py\nA\t.github/workflows/qa-inventory-feature-no-app-root-once.yml')"
+          test "$(git hash-object .github/qa/inventory-feature-no-app-root-hosted.sh)" = b8caf6a8aff0668c47ff6e435900e08e208d0146
+          test "$(git hash-object .github/qa/inventory-feature-no-app-root.py)" = 52aeb1cbda81e3974df19fce7d9874ccf9234319
+          for p in .github/qa/inventory-feature-no-app-root-hosted.sh .github/qa/inventory-feature-no-app-root.py .github/workflows/qa-inventory-feature-no-app-root-once.yml; do
+            test -f "$p" && test ! -L "$p"
+            test "$(git ls-tree HEAD -- "$p" | cut -d' ' -f1)" = 100644
+          done
+          bash -n .github/qa/inventory-feature-no-app-root-hosted.sh
+          python3 -B .github/qa/inventory-feature-no-app-root.py self-test
+          test -z "$(git status --porcelain --untracked-files=all)"
+          echo QA_INVENTORY_NO_APP_ROOT_EXACT_SOURCE=PASS
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '17.0.21+2'
+      - name: One owned offline feature-host no-app exact root observation
+        timeout-minutes: 21
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          test -z "${QA_READ_TOKEN+x}"
+          tmp_parent="$(realpath -e -- "$RUNNER_TEMP")" || exit 2
+          test "$tmp_parent" = "$RUNNER_TEMP" || exit 2
+          parent_pin="$(stat -c '%d:%i:%u:%a' -- "$tmp_parent")" || exit 2
+          root="$(mktemp -d "$tmp_parent/inventory-original-upgrade-10-XXXXXXXX")" || exit 2
+          test ! -L "$root" && test -d "$root" || exit 2
+          test "$(realpath -e -- "$root")" = "$root" || exit 2
+          root_uid="$(id -u)" || exit 2
+          root_pin="$(stat -c '%d:%i:%u:%a' -- "$root")" || exit 2
+          [[ "$root_pin" =~ ^[0-9]+:[1-9][0-9]*:${root_uid}:700$ ]] || exit 2
+          ORIGINAL_FEATURE_PARENT_PIN="$parent_pin" ORIGINAL_FEATURE_ROOT_PIN="$root_pin" \
+            bash .github/qa/inventory-feature-no-app-root-hosted.sh "$root"
