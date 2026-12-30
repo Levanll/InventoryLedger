@@ -374,6 +374,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         ItemJournalReader(db).observe(itemId)
     }
 
+    /** Read-only local checklist snapshot; the page owns its cancellation. */
+    internal suspend fun readStocktakeChecklist(): cn.levanll.inventory.domain.StocktakeObservation =
+        withContext(Dispatchers.IO) { cn.levanll.inventory.domain.StocktakeReader(db).observe() }
+
     /** Explicit caller-owned global retained removed-item read. No history or restore. */
     internal suspend fun readRemovedItems(): RemovedItemObservation = withContext(Dispatchers.IO) {
         RemovedItemReader(db).observe()

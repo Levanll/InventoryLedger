@@ -21,12 +21,14 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import cn.levanll.inventory.data.dao.ItemWithCategory
 import cn.levanll.inventory.domain.ItemJournalObservation
 import cn.levanll.inventory.domain.JournalKind
+import cn.levanll.inventory.domain.JournalBarcode
 import cn.levanll.inventory.domain.JournalReason
 import cn.levanll.inventory.domain.JournalRow
 import cn.levanll.inventory.i18n.I18n
@@ -99,6 +101,23 @@ internal fun ItemJournalDialog(
                                         Text(I18n.s("读取时账面库存：${formatJournalNumber(item.quantity)} ${item.unit}",
                                             "Recorded stock when read: ${formatJournalNumber(item.quantity)} ${item.unit}"),
                                             Modifier.fillMaxWidth().testTag("item-journal.current.quantity"))
+                                        Text(I18n.s("读取时登记条码", "Recorded barcode (when read)"),
+                                            Modifier.fillMaxWidth(), style = MaterialTheme.typography.bodyMedium)
+                                        when (val barcode = item.barcode) {
+                                            JournalBarcode.NotRecorded -> Text(
+                                                I18n.s("未登记", "Not recorded"),
+                                                Modifier.fillMaxWidth().testTag("item-journal.current.barcode.missing"))
+                                            JournalBarcode.Unavailable -> Text(
+                                                I18n.s("本次无法完整安全展示登记条码。", "The recorded barcode cannot be fully displayed safely in this read."),
+                                                Modifier.fillMaxWidth().testTag("item-journal.current.barcode.unavailable"))
+                                            is JournalBarcode.Displayable -> {
+                                                Text(barcode.value, Modifier.fillMaxWidth().testTag("item-journal.current.barcode.value"),
+                                                    fontFamily = FontFamily.Monospace)
+                                                Text(I18n.s("本机记录，不证明实物条码或唯一归属。",
+                                                    "Local record only; not proof of the physical barcode or unique ownership."),
+                                                    Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            }
+                                        }
                                     }
                                 }
                                 item(key = "scope") {
