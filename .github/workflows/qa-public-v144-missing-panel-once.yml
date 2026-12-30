@@ -1,0 +1,93 @@
+name: Inventory public original v1.4.4 MISSING panel read-only diagnostic V3 once
+on:
+  push:
+    branches:
+      - qa/inventory-public-v144-missing-panel-diagnostic-20261230-v3
+
+permissions: {}
+
+jobs:
+  public-old-observe:
+    if: github.repository == 'Levanll/InventoryLedger' && github.ref == 'refs/heads/qa/inventory-public-v144-missing-panel-diagnostic-20261230-v3' && github.event_name == 'push' && github.run_attempt == '1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Anonymous exact checkout and source-only preflight
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          test "$GITHUB_ACTIONS" = true
+          test "$GITHUB_EVENT_NAME" = push
+          test "$GITHUB_REPOSITORY" = Levanll/InventoryLedger
+          test "$GITHUB_REF" = refs/heads/qa/inventory-public-v144-missing-panel-diagnostic-20261230-v3
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$RUNNER_OS" = Linux
+          test "$RUNNER_ARCH" = X64
+          [[ "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ ]]
+          test ! -e .git
+          export GIT_TERMINAL_PROMPT=0 GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+          git init -q
+          git -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=2 https://github.com/Levanll/InventoryLedger.git "$GITHUB_SHA"
+          git checkout --detach -q FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git show -s --format=%P HEAD)" = 8153929efd2e41968a1b9a2e0b8bdda5ca3915b6
+          test "$(git rev-parse HEAD^^{tree})" = dd1cc5862eee23e0d958a53e805a0ad526c71eca
+          test "$(git diff --name-status HEAD^ HEAD)" = "$(printf 'A\t.github/qa/public-v144-missing-panel.py\nA\t.github/qa/public-v144-missing-panel.sh\nA\t.github/workflows/qa-public-v144-missing-panel-once.yml')"
+          test "$(git ls-tree -r HEAD^ | wc -l)" = 285
+          test "$(git ls-tree -r HEAD | wc -l)" = 288
+          test "$(git hash-object .github/qa/public-v144-missing-panel.py)" = 887d4c36ecc45bcc7e061eb59058aafebee27ea8
+          test "$(git hash-object .github/qa/public-v144-missing-panel.sh)" = c04cd3b398a9ddebaab8cc8638ec70a143bdfe56
+          test "$(git ls-tree HEAD -- .github/qa/public-v144-missing-panel.py | cut -d' ' -f1)" = 100644
+          test "$(git ls-tree HEAD -- .github/qa/public-v144-missing-panel.sh | cut -d' ' -f1)" = 100644
+          test "$(git ls-tree HEAD -- .github/workflows/qa-public-v144-missing-panel-once.yml | cut -d' ' -f1)" = 100644
+          python3 -c 'import ast,pathlib;ast.parse(pathlib.Path(".github/qa/public-v144-missing-panel.py").read_bytes())'
+          bash -n .github/qa/public-v144-missing-panel.sh
+          python3 .github/qa/public-v144-missing-panel.py --self-test
+          echo 'QA_PUBLIC_OLD_DIAG_SOURCE=PASS'
+      - name: Public old exact GET and owned offline shell-only diagnostic
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          export LC_ALL=C.UTF-8 PYTHONDONTWRITEBYTECODE=1
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          test -x "$JAVA_HOME/bin/java"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          tmp_parent="$(realpath -e -- "$RUNNER_TEMP")" || exit 2
+          test "$tmp_parent" = "$RUNNER_TEMP" || exit 2
+          parent_pin="$(stat -c '%d:%i:%u:%a' -- "$tmp_parent")" || exit 2
+          root="$(mktemp -d "$RUNNER_TEMP/inventory-original-upgrade-public-diag-XXXXXXXX")" || exit 2
+          test ! -L "$root" && test -d "$root" || exit 2
+          test "$(dirname "$root")" = "$tmp_parent" || exit 2
+          root_uid="$(id -u)"
+          root_pin="$(stat -c '%d:%i:%u:%a' -- "$root")"
+          [[ "$root_pin" =~ ^[0-9]+:[1-9][0-9]*:${root_uid}:700$ ]] || exit 2
+          root_now() {
+            test ! -L "$root" && test -d "$root" || return 1
+            test "$(realpath -e -- "$root")" = "$root" || return 1
+            test "$(realpath -e -- "$RUNNER_TEMP")" = "$tmp_parent" || return 1
+            test "$(stat -c '%d:%i:%u:%a' -- "$tmp_parent")" = "$parent_pin" || return 1
+            test "$(dirname "$root")" = "$tmp_parent" || return 1
+            test "$(stat -c '%d:%i:%u:%a' -- "$root")" = "$root_pin" || return 1
+          }
+          handed=false
+          cleanup_fetch() {
+            if test "$handed" = false; then
+              if root_now && rm -f -- "$root/old.apk" && root_now && rmdir -- "$root"; then
+                test ! -e "$root" && test ! -L "$root" || exit 2
+                echo 'QA_PUBLIC_OLD_DIAG_FETCH_CLEANUP=PASS'
+              else
+                echo 'QA_PUBLIC_OLD_DIAG_FETCH_CLEANUP=HOLD'
+                exit 2
+              fi
+            fi
+          }
+          trap cleanup_fetch EXIT
+          root_now || exit 2
+          export ORIGINAL_DIAG_ROOT_PIN="$root_pin" ORIGINAL_DIAG_PARENT_PIN="$parent_pin"
+          python3 .github/qa/public-v144-missing-panel.py fetch "$root"
+          root_now || exit 2
+          handed=true
+          bash .github/qa/public-v144-missing-panel.sh "$root"
