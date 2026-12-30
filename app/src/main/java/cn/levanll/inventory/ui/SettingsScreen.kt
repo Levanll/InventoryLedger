@@ -122,6 +122,13 @@ fun SettingsScreen(
             }
             return
         }
+        is RemovedSettingsPage.Stocktake -> {
+            key(displayedPage) {
+                StocktakeChecklistScreen(vm = vm, isCurrent = ::pageCurrent,
+                    onClose = { if (pageCurrent()) routes.close(displayedPage) })
+            }
+            return
+        }
         is RemovedSettingsPage.Root -> Unit
     }
     val st by vm.settings.collectAsState()
@@ -235,6 +242,26 @@ fun SettingsScreen(
                     }
                     Text(I18n.s("手动查看最近保留的已移除商品；不能恢复或修改。",
                         "Manually view recently retained removed items. No restore or edit."),
+                        fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.fillMaxWidth())
+                }
+            }
+
+            Spacer(Modifier.height(12.dp))
+
+            SectionCard {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp)) {
+                    TextButton(
+                        onClick = { (displayedPage as? RemovedSettingsPage.Root)?.let {
+                            routes.openStocktake(it, ::rootCurrent)
+                        } },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("settings.stocktake.checklist")
+                    ) {
+                        Text(I18n.s("分类盘点工作清单", "Stocktake checklist"),
+                            modifier = Modifier.fillMaxWidth())
+                    }
+                    Text(I18n.s("手动逐项核对本机库存；仅本次页面记录勾选，不会调整数量。",
+                        "Manually review local stock item by item. Temporary checks on this page only; no stock adjustment."),
                         fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.fillMaxWidth())
                 }

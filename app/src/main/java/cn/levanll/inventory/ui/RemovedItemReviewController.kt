@@ -21,6 +21,7 @@ internal sealed interface RemovedSettingsPage {
     class Root : RemovedSettingsPage
     class Recovery : RemovedSettingsPage
     class Removed : RemovedSettingsPage
+    class Stocktake : RemovedSettingsPage
 }
 
 /** Main-confined, composed parent owner. No read or callback on stock data. */
@@ -41,6 +42,13 @@ internal class RemovedSettingsRoutes {
     fun openRecovery(expected: RemovedSettingsPage.Root, allowed: () -> Boolean): RemovedSettingsPage.Recovery? {
         if (!isCurrent(expected) || !allowed() || !isCurrent(expected)) return null
         val next = RemovedSettingsPage.Recovery()
+        _page.value = next
+        return next.takeIf { isCurrent(it) }
+    }
+
+    fun openStocktake(expected: RemovedSettingsPage.Root, allowed: () -> Boolean): RemovedSettingsPage.Stocktake? {
+        if (!isCurrent(expected) || !allowed() || !isCurrent(expected)) return null
+        val next = RemovedSettingsPage.Stocktake()
         _page.value = next
         return next.takeIf { isCurrent(it) }
     }

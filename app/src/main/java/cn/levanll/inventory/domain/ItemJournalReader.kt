@@ -18,7 +18,7 @@ private fun readFailure(): Nothing = throw JournalReadFailure()
 
 /** One explicitly requested, read-only observation of the current item and recent
  * stock records, in one new Room transaction. No history-wide validation, balance
- * reconstruction, note/batch read, or assertion of completeness.
+ * reconstruction, note/batch read, barcode lookup or assertion of completeness.
  * Output/SQL projections are bounded, not SQLite internal work or memory.
  */
 internal class ItemJournalReader(private val db: AppDatabase) {
@@ -103,12 +103,16 @@ internal class ItemJournalReader(private val db: AppDatabase) {
           CASE WHEN deleted_at IS NULL AND typeof(name)='text' AND length(CAST(name AS BLOB)) <= ? THEN CAST(name AS BLOB) END,
           CASE WHEN deleted_at IS NULL AND typeof(spec)='text' AND length(CAST(spec AS BLOB)) <= ? THEN CAST(spec AS BLOB) END,
           CASE WHEN deleted_at IS NULL AND typeof(unit)='text' AND length(CAST(unit AS BLOB)) <= ? THEN CAST(unit AS BLOB) END,
-          CASE WHEN deleted_at IS NULL AND typeof(quantity) IN ('integer','real') THEN quantity END
+          CASE WHEN deleted_at IS NULL AND typeof(quantity) IN ('integer','real') THEN quantity END,
+          CASE WHEN deleted_at IS NULL THEN barcode IS NOT NULL END,
+          CASE WHEN deleted_at IS NULL AND typeof(barcode)='text' AND length(CAST(barcode AS BLOB)) <= ? THEN CAST(barcode AS BLOB) END
         FROM item WHERE id=? LIMIT 2
         """.trimIndent(),
-        arrayOf(ITEM_JOURNAL_IDENTITY_BYTES, ITEM_JOURNAL_IDENTITY_BYTES, ITEM_JOURNAL_UNIT_BYTES, itemId)
+        arrayOf(ITEM_JOURNAL_IDENTITY_BYTES, ITEM_JOURNAL_IDENTITY_BYTES, ITEM_JOURNAL_UNIT_BYTES,
+            ITEM_JOURNAL_BARCODE_BYTES, itemId)
     ).use { c ->
         currentCoroutineContext().ensureActive()
+        if (c.columnCount != 9) readFailure()
         val count = c.count
         if (count == 0) {
             if (c.moveToFirst()) readFailure()
@@ -120,14 +124,22 @@ internal class ItemJournalReader(private val db: AppDatabase) {
         val deleted = c.optionalInteger(2, 1)
         val result = if (deleted != null) {
             // Do not read identity fields or history of deleted items.
-            if ((3..6).any { !c.isNull(it) }) unsupported()
+            if ((3..8).any { !c.isNull(it) }) unsupported()
             ItemRead.Deleted
         } else {
             val name = c.text(3, ITEM_JOURNAL_IDENTITY_BYTES)
             val spec = c.text(4, ITEM_JOURNAL_IDENTITY_BYTES)
             val unit = c.text(5, ITEM_JOURNAL_UNIT_BYTES)
             if (name.isBlank() || unit.isBlank()) unsupported()
-            ItemRead.Active(JournalCurrentItem(id, name, spec, unit, c.number(6)))
+            val quantity = c.number(6)
+            val present = c.present(7)
+            val barcode = when (c.getType(8)) {
+                Cursor.FIELD_TYPE_NULL -> journalBarcodeObservation(present, null)
+                Cursor.FIELD_TYPE_BLOB -> c.getBlob(8)?.let { journalBarcodeObservation(present, it) }
+                    ?: JournalBarcode.Unavailable
+                else -> JournalBarcode.Unavailable
+            }
+            ItemRead.Active(JournalCurrentItem(id, name, spec, unit, quantity, barcode))
         }
         if (c.moveToNext()) readFailure()
         currentCoroutineContext().ensureActive()

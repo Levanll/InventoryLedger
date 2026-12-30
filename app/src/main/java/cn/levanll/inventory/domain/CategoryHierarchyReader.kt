@@ -120,6 +120,10 @@ internal class CategoryHierarchyReader(private val db: AppDatabase) {
         }
     }
 
+    /** Stocktake's caller owns the same new Room transaction for graph and rows. */
+    internal suspend fun readForStocktake(sql: SupportSQLiteDatabase): CategoryHierarchyObservation =
+        if (db.isOpen && sql.inTransaction()) read(sql) else CategoryHierarchyObservation.ReadFailed
+
     private suspend fun read(sql: SupportSQLiteDatabase): CategoryHierarchyObservation {
         val schema = sql.query("PRAGMA user_version").use { c ->
             c.moveToFirst() && c.integer(0) == 4L && !c.moveToNext()
