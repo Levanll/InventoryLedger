@@ -2,6 +2,16 @@
 
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 格式，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [Unreleased — 1.4.5 candidate] / 未发布原包候选 · Not released
+
+- **临时盘点清单**：从统计页的设置进入，手动读取记录库存（最多 500 条保留商品及 500 类别，含零库存，不含已删除商品）；按全部或具体分类查看，保留商品编号、名称、规格、单位与记录数量。仅在内存中标记已查看，重新读取仅保留完全相同的已观察行标记，离开／失去前台／读取失败后清除。不会修改库存、生成盘点流水、自动校正、保存盘点进度或证明实际货架数量；超过限制不显示部分清单。
+- **商品流水中的已记录条码**：主动打开某商品流水后，展示本机该商品当前记录的条码（仍按现有最近 50 条流水查看）。保留前导零、大小写和可显示符号；未记录或不支持显示时明确提示，不改写条码、不判断唯一性或商品实际身份、不新增扫描、复制、分享或联网查询。
+- 候选仍使用原包名 `cn.levanll.inventory`、versionCode 11，要求原正式签名；架构、迁移、备份策略及更新通道逻辑未改变。正式发行仍为 v1.4.4（单一 APK，无独立更新描述文件）；v1.4.5 尚未签名、覆盖升级验收或发布。继续手动安装经过核验的原签名 APK，不卸载、清除或自动迁移独立 Next。无实际线上 HTTP、下载、系统安装、真实用户数据或新增备份／恢复能力承诺。
+- **Temporary stocktake checklist**: Settings from Stats opens an explicit read of recorded stock (up to 500 retained items and 500 categories, including zero stock and excluding deleted items). View all or one exact category, with item ID, name, specification, unit and recorded quantity. Review marks are memory-only; rereading retains marks only for exactly equal observed rows, and leaving, observed foreground loss or read failure clears state. No stock correction, inventory journal record, saved checklist progress or proof of physical counts; over-limit data is not shown as a partial list.
+- **Recorded barcode in the item journal**: opening an item's journal explicitly shows its current locally recorded code alongside the existing recent 50 records. Preserves leading zeros, case and supported punctuation; missing or unsupported display is explicit. No barcode write, uniqueness or physical-identity inference, new scanner, copying, sharing or online lookup.
+- Original package `cn.levanll.inventory`, candidate versionCode 11, original official signer required; schema, migrations, backup policy and update-channel logic unchanged. Stable remains v1.4.4 with one APK and no independent update descriptor. Candidate is not signed, upgrade-accepted or published. Install only independently verified original-signer APKs over the existing app; do not uninstall, clear or automatically migrate separate Next. No live HTTP, download, system-install, real-user data or new backup/restore claim.
+- 验证 / Evidence: [formal checks](https://github.com/Levanll/InventoryLedger/actions/runs/52747002651) on the exact merged feature tree: 454 JVM tests / 31 specified methods, zero skips/errors/failures, compile including AndroidTest/R8; [combined Android 14 debug UI](https://github.com/Levanll/InventoryLedger/actions/runs/52748530463) on a disposable owned synthetic guest, both application languages in a normal profile and one combined actual route, exact tested logical data preserved aside from the deliberate language preference change. This is not signed-candidate, scanner/provider, narrow-profile or TalkBack acceptance; v1.4.5 requires fresh formal and signed retention gates.
+
 ## [1.4.4] - 2026-12-30 / 原包正式版 · Original-package stable
 
 - 正式发布原包名 `cn.levanll.inventory`（versionCode 10），沿用原正式签名。完善实盘盘点与流水、只读补货和临期筛选、搜索、数量输入与商品流水查看。
