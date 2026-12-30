@@ -1,0 +1,81 @@
+name: Inventory public-old provider no-app shell qualification V3 once
+on:
+  push:
+    branches:
+      - qa/inventory-v144-provider-no-app-qualification-20261230-v3
+
+permissions: {}
+
+jobs:
+  provider-no-app:
+    if: github.repository == 'Levanll/InventoryLedger' && github.ref == 'refs/heads/qa/inventory-v144-provider-no-app-qualification-20261230-v3' && github.event_name == 'push' && github.run_attempt == '1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Anonymous exact checkout and source-only preflight
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          test "$GITHUB_ACTIONS" = true
+          test "$(id -u)" != 0
+          test -z "${QA_READ_TOKEN+x}" && test -z "${GITHUB_TOKEN+x}" && test -z "${GH_TOKEN+x}"
+          test "$GITHUB_EVENT_NAME" = push
+          test "$GITHUB_REPOSITORY" = Levanll/InventoryLedger
+          test "$GITHUB_REF" = refs/heads/qa/inventory-v144-provider-no-app-qualification-20261230-v3
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$RUNNER_OS" = Linux
+          test "$RUNNER_ARCH" = X64
+          [[ "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ ]]
+          test ! -e .git
+          export GIT_TERMINAL_PROMPT=0 GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+          git init -q
+          git -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=2 https://github.com/Levanll/InventoryLedger.git "$GITHUB_SHA"
+          git checkout --detach -q FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git show -s --format=%P HEAD)" = 8153929efd2e41968a1b9a2e0b8bdda5ca3915b6
+          test "$(git rev-parse HEAD^^{tree})" = dd1cc5862eee23e0d958a53e805a0ad526c71eca
+          test "$(git diff --name-status HEAD^ HEAD)" = "$(printf 'A\t.github/qa/public-v144-provider-no-app.py\nA\t.github/qa/public-v144-provider-no-app.sh\nA\t.github/workflows/qa-public-v144-provider-no-app-once.yml')"
+          test "$(git ls-tree -r HEAD^ | wc -l)" = 285
+          test "$(git ls-tree -r HEAD | wc -l)" = 288
+          test "$(git hash-object .github/qa/public-v144-provider-no-app.py)" = d598eac353415dd20770ff81d9d5d210f5777414
+          test "$(git hash-object .github/qa/public-v144-provider-no-app.sh)" = 7750b80bf7ba6bbe09f06fe2949872c978d125a0
+          test "$(git ls-tree HEAD -- .github/qa/public-v144-provider-no-app.py | cut -d' ' -f1)" = 100644
+          test "$(git ls-tree HEAD -- .github/qa/public-v144-provider-no-app.sh | cut -d' ' -f1)" = 100644
+          test "$(git ls-tree HEAD -- .github/workflows/qa-public-v144-provider-no-app-once.yml | cut -d' ' -f1)" = 100644
+          python3 -c 'import ast,pathlib;ast.parse(pathlib.Path(".github/qa/public-v144-provider-no-app.py").read_bytes())'
+          bash -n .github/qa/public-v144-provider-no-app.sh
+          python3 .github/qa/public-v144-provider-no-app.py --self-test
+          echo 'QA_INVENTORY_PROVIDER_NO_APP_SOURCE=PASS'
+      - name: No-app owned offline provider and cleanup qualification
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          export LC_ALL=C.UTF-8 PYTHONDONTWRITEBYTECODE=1
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          test -x "$JAVA_HOME/bin/java"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          tmp_parent="$(realpath -e -- "$RUNNER_TEMP")" || exit 2
+          test "$tmp_parent" = "$RUNNER_TEMP" || exit 2
+          parent_pin="$(stat -c '%d:%i:%u:%a' -- "$tmp_parent")" || exit 2
+          root="$(mktemp -d "$RUNNER_TEMP/inventory-original-upgrade-provider-diag-XXXXXXXX")" || exit 2
+          test ! -L "$root" && test -d "$root" || exit 2
+          test "$(dirname "$root")" = "$tmp_parent" || exit 2
+          root_uid="$(id -u)"
+          root_pin="$(stat -c '%d:%i:%u:%a' -- "$root")"
+          [[ "$root_pin" =~ ^[0-9]+:[1-9][0-9]*:${root_uid}:700$ ]] || exit 2
+          root_now() {
+            test ! -L "$root" && test -d "$root" || return 1
+            test "$(realpath -e -- "$root")" = "$root" || return 1
+            test "$(realpath -e -- "$RUNNER_TEMP")" = "$tmp_parent" || return 1
+            test "$(stat -c '%d:%i:%u:%a' -- "$tmp_parent")" = "$parent_pin" || return 1
+            test "$(dirname "$root")" = "$tmp_parent" || return 1
+            test "$(stat -c '%d:%i:%u:%a' -- "$root")" = "$root_pin" || return 1
+          }
+          # Exact new root is handed directly to the no-app host, no asset download.
+          root_now || exit 2
+          test -z "${QA_READ_TOKEN+x}" && test -z "${GITHUB_TOKEN+x}" && test -z "${GH_TOKEN+x}"
+          export ORIGINAL_DIAG_ROOT_PIN="$root_pin" ORIGINAL_DIAG_PARENT_PIN="$parent_pin"
+          bash .github/qa/public-v144-provider-no-app.sh "$root"
