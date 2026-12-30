@@ -1,0 +1,213 @@
+name: Original package legacy-true offline signed parity QA (isolated)
+on:
+  push:
+    branches:
+      - qa/inventory-original-allowed-offline-20261230-v1
+
+permissions: {}
+
+jobs:
+  signed-upgrade:
+    if: github.repository == 'Levanll/InventoryLedger' && github.ref == 'refs/heads/qa/inventory-original-allowed-offline-20261230-v1' && github.event_name == 'push' && github.run_attempt == '1'
+    # GitHub draft GET requires push access. Only the fixed fetch step
+    # receives the job token; no persisted credentials or upload/write API.
+    permissions:
+      contents: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        legacy: [6]
+    steps:
+      - name: Checkout exact isolated source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify isolated source and signed profile pins before acquiring token
+        shell: bash
+        env:
+          LEGACY: ${{ matrix.legacy }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_ACTIONS" = true
+          test "$GITHUB_EVENT_NAME" = push
+          test "$GITHUB_REPOSITORY" = Levanll/InventoryLedger
+          test "$GITHUB_REF" = refs/heads/qa/inventory-original-allowed-offline-20261230-v1
+          test "$RUNNER_OS" = Linux
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          python3 - <<'PY'
+          import importlib.util,os,subprocess,sys,tempfile
+          from pathlib import Path
+          sys.dont_write_bytecode=True
+          legacy=int(os.environ["LEGACY"])
+          assert legacy == 6
+          def git(*args):
+              return subprocess.check_output(["git",*args],text=True).strip()
+          assert git("show","-s","--format=%P","HEAD")=="212d9b82cb778cbda02ed96c84a349e1dd82689c"
+          assert git("rev-parse","HEAD^"+"^{tree}")=="f813517e393aa000855c8eaabff18e0b5eef1bde"
+          expected={".github/qa/original-two-legacy-upgrade.py",
+                    ".github/qa/original-two-legacy-upgrade.sh",
+                    ".github/qa/original-two-legacy-pins-6.json",
+                    ".github/workflows/qa-original-two-legacy-upgrade.yml"}
+          def paths(extra):
+              return set(git("diff-tree","--no-commit-id","--name-only","-r",*extra,"HEAD").splitlines())
+          assert paths([])==expected and paths(["--diff-filter=A"])==expected
+          for path,sha in {
+              ".github/qa/original-two-legacy-upgrade.py":"7fb2bfe15a5186dc6f4c605e5dccf17c7980240f",
+              ".github/qa/original-two-legacy-upgrade.sh":"d3625d31edafa779abf42542faf9f173e5503764",
+              ".github/qa/original-two-legacy-pins-6.json":"e87462eb747e3a4cbb60bdfff81048e90f298362"}.items():
+              assert git("hash-object",path)==sha
+          def rejected(action):
+              try: action()
+              except (gate.Hold,subprocess.TimeoutExpired): return
+              raise AssertionError("bounded command negative admitted")
+          spec=importlib.util.spec_from_file_location("signed_gate",Path(".github/qa/original-two-legacy-upgrade.py"))
+          gate=importlib.util.module_from_spec(spec)
+          spec.loader.exec_module(gate)
+          cmd=lambda code:[sys.executable,"-c",code]
+          assert gate.bounded_run(cmd("print(123)"),stdout_cap=4).stdout==b"123\n"
+          rejected(lambda:gate.bounded_run(cmd("print(123)"),stdout_cap=3))
+          rejected(lambda:gate.bounded_run(cmd("import sys;sys.stderr.write('1234')"),stderr_cap=3))
+          rejected(lambda:gate.bounded_run(cmd("import time;time.sleep(4)"),timeout=0.1))
+          rejected(lambda:gate.run(cmd("raise SystemExit(7)")))
+          assert gate.bounded_run(cmd("raise SystemExit(7)")).returncode==7
+          print("QA_COMPAT_BOUNDED_COMMAND_SELFTEST=PASS",flush=True)
+          import copy
+          def allowed(stamp,digest):
+              return {"prefs":{"update_check.xml":(digest,{"enabled":("boolean","true",None),
+                       "last_check_at":("long",str(stamp),None)}),"i18n.xml":("f"*64,{"lang":("string",None,"en")})},
+                       "data":{"synthetic":[1]}}
+          before=allowed(1000,"a"*64)
+          after=allowed(2000,"b"*64)
+          assert gate.allowed_last(before)==1000
+          gate.expected_offline_manual(before,after,1999,2001)
+          rejected(lambda:gate.expected_offline_manual(before,before,1999,2001))
+          rejected(lambda:gate.expected_offline_manual(before,after,2001,2002))
+          changed=copy.deepcopy(after);changed["data"]["synthetic"]=[2]
+          rejected(lambda:gate.expected_offline_manual(before,changed,1999,2001))
+          changed=copy.deepcopy(after);changed["prefs"]["update_check.xml"][1]["enabled"]=("boolean","false",None)
+          rejected(lambda:gate.expected_offline_manual(before,changed,1999,2001))
+          empty_sessions="Active install sessions:\n\nFinalized install sessions:\n\nHistorical install sessions:\n  synthetic historical row\nLegacy install sessions:\n  {}\n\nGentle update with constraints info:\n  hasPendingIdleJob=false\n"
+          base_receipt=gate.installer_session_receipt(empty_sessions)
+          assert base_receipt!=gate.installer_session_receipt(empty_sessions.replace("synthetic historical row","different history"))
+          silent=empty_sessions.replace("Gentle update with constraints info:","Last silent updated Infos:\n  synthetic\nGentle update with constraints info:")
+          assert gate.installer_session_receipt(silent)==base_receipt
+          indented="\n".join(("  "+line if line else line) for line in empty_sessions.split("\n"))
+          assert gate.installer_session_receipt(indented)
+          for defective in (
+              empty_sessions.replace("Active install sessions:\n","Active install sessions:\n  active\n"),
+              empty_sessions.replace("Finalized install sessions:\n","Orphaned install sessions:\nFinalized install sessions:\n"),
+              empty_sessions.replace("Finalized install sessions:\n","Finalized install sessions:\n  finalized\n"),
+              empty_sessions.replace("  {}\n","  {3=true}\n"),
+              empty_sessions.replace("  {}\n","  {}\n  {3=true}\n"),
+              empty_sessions.replace("  {}\n","  {}\nExtra unknown section:\n"),
+              empty_sessions.replace("  {}\n","    {}\n"),
+              empty_sessions.replace("Historical install sessions:","Historical install sessions:\nHistorical install sessions:"),
+              empty_sessions.replace("Historical install sessions:","Historical install sessions:\nHistorical install sessions: unexpected"),
+              empty_sessions.replace("Historical install sessions:","  Historical install sessions:"),
+              empty_sessions.replace("Legacy install sessions:","Orphaned install sessions:\nLegacy install sessions:"),
+              "Orphaned install sessions:\n"+empty_sessions,
+              empty_sessions+"Orphaned install sessions:\n",
+              empty_sessions+"Orphaned install sessions: unexpected\n",
+              empty_sessions.replace("Gentle update with constraints info:","Unknown update boundary:"),
+              empty_sessions+"Gentle update with constraints info:\n",
+              silent+"Last silent updated Infos:\n",
+              empty_sessions.replace("Gentle update with constraints info:","  Gentle update with constraints info:")):
+              rejected(lambda:gate.installer_session_receipt(defective))
+          print("QA_ALLOWED_TYPED_LAST_SESSION_PARSER_SELFTEST=PASS",flush=True)
+          # Run the exact shell root predicate against original, replaced
+          # inode and symlink. Never invoke actual cleanup on replacements.
+          shell=Path(".github/qa/original-two-legacy-upgrade.sh").read_text()
+          left=shell.index("root_now() {")
+          right=shell.index("\nroot_now || exit 2",left)
+          predicate=shell[left:right]
+          with tempfile.TemporaryDirectory() as tmp:
+              parent=Path(tmp).resolve()
+              root=parent/"inventory-original-upgrade-test"
+              root.mkdir(mode=0o700)
+              meta=root.stat()
+              pin=f"{meta.st_dev}:{meta.st_ino}:{meta.st_uid}:700"
+              env=dict(os.environ,RUNNER_TEMP=str(parent),TEST_ROOT=str(root),TEST_PIN=pin)
+              def probe(expected):
+                  result=subprocess.run(["bash","-c",'set -eu; root="$TEST_ROOT"; tmp_parent="$RUNNER_TEMP"; root_pin="$TEST_PIN";\n'+predicate+'\nroot_now'],env=env,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=5)
+                  assert (result.returncode==0)==expected
+              probe(True)
+              original=parent/"retired"
+              root.rename(original)
+              root.mkdir(mode=0o700)
+              probe(False)
+              root.rmdir()
+              root.symlink_to(original,target_is_directory=True)
+              probe(False)
+          print("QA_COMPAT_ROOT_IDENTITY_SELFTEST=PASS",flush=True)
+          for code in (6,):
+              spec=importlib.util.spec_from_file_location("signed_gate",Path(".github/qa/original-two-legacy-upgrade.py"))
+              gate=importlib.util.module_from_spec(spec)
+              spec.loader.exec_module(gate)
+              p=gate.load_pins(Path(f".github/qa/original-two-legacy-pins-{code}.json"),code)
+              assert p["new"]["source"]=="212d9b82cb778cbda02ed96c84a349e1dd82689c"
+              assert p["new"]["version"]=="1.4.4" and p["new"]["draft"] is True
+          PY
+          echo "QA_COMPAT_LEGACY_CODE=$LEGACY"
+          echo 'QA_COMPAT_ISOLATED_SCOPE=PASS'
+      - name: Set up Java 17
+        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Read exact old and candidate draft signed assets (fixed GET only)
+        shell: bash
+        env:
+          QA_READ_TOKEN: ${{ github.token }}
+          LEGACY: ${{ matrix.legacy }}
+        run: |
+          set -euo pipefail
+          umask 077
+          [[ "$LEGACY" = 6 ]]
+          root="$(mktemp -d "$RUNNER_TEMP/inventory-original-upgrade-$LEGACY-XXXXXXXX")" || exit 2
+          test ! -L "$root" && test -d "$root" || exit 2
+          test "$(realpath -e -- "$root")" = "$root" || exit 2
+          tmp_parent="$(realpath -e -- "$RUNNER_TEMP")" || exit 2
+          test "$(dirname "$root")" = "$tmp_parent" || exit 2
+          root_uid="$(id -u)" || exit 2
+          root_pin="$(stat -c '%d:%i:%u:%a' -- "$root")" || exit 2
+          [[ "$root_pin" =~ ^[0-9]+:[1-9][0-9]*:${root_uid}:700$ ]] || exit 2
+          root_now() {
+            local observed canonical parent
+            test ! -L "$root" && test -d "$root" || return 1
+            canonical="$(realpath -e -- "$root")" || return 1
+            parent="$(realpath -e -- "$RUNNER_TEMP")" || return 1
+            test "$canonical" = "$root" && test "$parent" = "$tmp_parent" || return 1
+            test "$(dirname "$root")" = "$tmp_parent" || return 1
+            observed="$(stat -c '%d:%i:%u:%a' -- "$root")" || return 1
+            test "$observed" = "$root_pin" && test ! -L "$root" || return 1
+          }
+          fetch_ok=false
+          cleanup() {
+            if test "$fetch_ok" = false; then
+              # Never inspect or remove contents of a replacement directory.
+              root_now && rm -f -- "$root/signed.apk" "$root/old.apk" || exit 2
+              root_now && rmdir -- "$root" || exit 2
+            fi
+          }
+          trap cleanup EXIT
+          root_now || exit 2
+          python3 .github/qa/original-two-legacy-upgrade.py fetch ".github/qa/original-two-legacy-pins-$LEGACY.json" "$root" --legacy "$LEGACY"
+          root_now || exit 2
+          printf 'ORIGINAL_UPGRADE_ROOT=%s\nORIGINAL_UPGRADE_ROOT_PIN=%s\n' "$root" "$root_pin" >> "$GITHUB_ENV"
+          fetch_ok=true
+      - name: Fresh owned offline API34 legacy-true signed parity
+        shell: bash
+        env:
+          LEGACY: ${{ matrix.legacy }}
+        run: |
+          set -euo pipefail
+          umask 077
+          [[ "$LEGACY" = 6 ]]
+          bash .github/qa/original-two-legacy-upgrade.sh "$ORIGINAL_UPGRADE_ROOT" .github/qa/original-two-legacy-upgrade.py ".github/qa/original-two-legacy-pins-$LEGACY.json" "$LEGACY"
