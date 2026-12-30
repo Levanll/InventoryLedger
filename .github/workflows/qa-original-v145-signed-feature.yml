@@ -1,0 +1,136 @@
+name: Original signed v1.4.4 to v1.4.5 ordinary-shell representative UI-only continuity QA V4
+on:
+  push:
+    branches: [qa/inventory-original-v145-signed-ordinary-shell-ui-20261231-v4]
+permissions: {}
+jobs:
+  signed-ui-only-continuity:
+    if: github.repository == 'Levanll/InventoryLedger' && github.event_name == 'push' && github.ref == 'refs/heads/qa/inventory-original-v145-signed-ordinary-shell-ui-20261231-v4' && github.run_attempt == '1'
+    # GitHub draft asset GET requires push access; credential only enters
+    # the fixed read-only fetch step, never device/host QA or persisted config.
+    permissions:
+      contents: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - name: Admit one standard hosted Linux attempt
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_ACTIONS" = true
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$GITHUB_EVENT_NAME" = push
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$RUNNER_OS" = Linux
+          test "$RUNNER_ARCH" = X64
+          test -z "${QA_READ_TOKEN+x}"
+          uid="$(id -u)" || exit 2
+          [[ "$uid" =~ ^[1-9][0-9]*$ ]]
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify exact frozen product and all add-only QA source before token
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -B - <<'PY'
+          import importlib.util,os,subprocess,sys
+          from pathlib import Path
+          def git(*a):return subprocess.check_output(["git",*a],text=True).strip()
+          assert git("rev-parse","HEAD")==os.environ["GITHUB_SHA"]
+          assert git("show","-s","--format=%P","HEAD")=="8153929efd2e41968a1b9a2e0b8bdda5ca3915b6"
+          assert git("rev-parse","HEAD^"+"^{tree}")=="dd1cc5862eee23e0d958a53e805a0ad526c71eca"
+          assert len(git("ls-tree","-r","HEAD^").splitlines())==285
+          assert len(git("ls-tree","-r","HEAD").splitlines())==289
+          helpers={".github/qa/original-v145-signed-feature.py":"1eab4257792a455028ad8d256d5215f0caa970ba",".github/qa/original-v145-signed-feature-hosted.sh":"6c8c558b01c2422cf35ce5a8e1e2ca7cb69756b4",".github/qa/original-v145-signed-feature-pins.json":"a3ffcbf46546637131e667a6709bf94780cc247c"}
+          fixed={".github/workflows/android-pr-checks.yml":"94e119504aae31368eb1a50788d0fde7b2808c4a","app/build.gradle.kts":"cd3ce03bcce908c9679637f522cd66618d810414","app/src/main/AndroidManifest.xml":"c1f1efe0e66279abd171582dc71ba14f667e74f0","app/src/main/java/cn/levanll/inventory/MainActivity.kt":"ad61fafc3114d327a5705c188f830465d710eda4","app/src/main/java/cn/levanll/inventory/data/db/AppDatabase.kt":"d032e4dbb91fc04bb75f0bdb8c69abfd25149f6a","app/src/main/java/cn/levanll/inventory/domain/AndroidOriginalUpdateRuntime.kt":"52994786e37f942aea3b23ac91bf3d316cfff536","app/src/main/java/cn/levanll/inventory/domain/ItemJournalModels.kt":"3002c553d70c971660e256c307f40465d824a989","app/src/main/java/cn/levanll/inventory/domain/ItemJournalReader.kt":"8ff8aa0d9eecd0f5bfa655a39a54681398aed807","app/src/main/java/cn/levanll/inventory/domain/OriginalUpdateOwner.kt":"a83c97b485f2227603176b3331a668006a61fc7b","app/src/main/java/cn/levanll/inventory/domain/OriginalUpdateTrust.kt":"b2f79ed6528bfcd5bc1bd0d631a9a9020d4bb336","app/src/main/java/cn/levanll/inventory/domain/StocktakeChecklist.kt":"3fdfadb1ca0511001daf90353fd498be40441849","app/src/main/java/cn/levanll/inventory/domain/StocktakeReader.kt":"7413aeaa9f5b447cf34997c5239622695a6afd46","app/src/main/java/cn/levanll/inventory/i18n/I18n.kt":"35591c5b0f47874fbb83bf2f6bda1d9b2793f9cf","app/src/main/java/cn/levanll/inventory/ui/InventoryScreen.kt":"bf61466a95bdc0e6895d07e8b871e11788e22f05","app/src/main/java/cn/levanll/inventory/ui/ItemJournalDialog.kt":"7b0f2ed4618c837e8225252791509c2b56bfa11f","app/src/main/java/cn/levanll/inventory/ui/ItemJournalUiController.kt":"e9c39c8c3ac0b0fc895396a1e514f502351ba2dd","app/src/main/java/cn/levanll/inventory/ui/MainScreen.kt":"4799aeca1af6cbb179fb8ff0226c07a5d3e4b0ad","app/src/main/java/cn/levanll/inventory/ui/MainViewModel.kt":"455e77aa368054a16bd43bbed64df45987afa6ec","app/src/main/java/cn/levanll/inventory/ui/OriginalUpdaterUiController.kt":"17a96e5873f895ca0ec7560ac7a5fc2b145f6bae","app/src/main/java/cn/levanll/inventory/ui/SettingsScreen.kt":"6f42b87f5f72e2112ee05c545911abcbfb952d6d","app/src/main/java/cn/levanll/inventory/ui/StocktakeChecklistController.kt":"3faefe663d9a0e74e2308dc76c49f0c9454ce23b","app/src/main/java/cn/levanll/inventory/ui/StocktakeChecklistScreen.kt":"2e62da7eb526daaeac64414bc07392e076b656fc","app/src/main/res/xml/file_paths.xml":"72c544423b1fc33718418c558ff40104d27bdd28","scripts/create_release.py":"c99607ac0b8c2c8643b6bdc2604210704301be33","scripts/update_releases.py":"838bad13fde64c0e9ed4b547fc45afa7ed814315","app/src/main/java/cn/levanll/inventory/ui/InboundScreen.kt":"d6ea6cb234e848d692bf3ae028c4b54bac9a390b","app/src/main/java/cn/levanll/inventory/ui/StockStepAccessibility.kt":"8d4ce6f3986a7e8932665d4682576682bb432dac","app/src/main/java/cn/levanll/inventory/domain/InventoryService.kt":"e4aaf59701ef01d995119abbf92297dec2c3ef4a","app/src/main/java/cn/levanll/inventory/ui/ItemJournalPresentation.kt":"37be05dc7b9013a34e8eae06f8939b9735acf842"}
+          expected=set(helpers)|{".github/workflows/qa-original-v145-signed-feature.yml"}
+          assert set(git("diff","--name-status","--no-renames","HEAD^","HEAD").splitlines())=={"A\t"+x for x in expected}
+          for p,sha in {**fixed,**helpers}.items():
+              path=Path(p)
+              assert path.is_file() and not path.is_symlink()
+              assert git("hash-object",p)==sha==git("rev-parse","HEAD:"+p)
+              assert git("ls-tree","HEAD","--",p).split()[0]=="100644"
+          for p,sha in fixed.items():assert git("rev-parse","HEAD^:"+p)==sha
+          assert git("status","--porcelain","--untracked-files=all")==""
+          spec=importlib.util.spec_from_file_location("gate",Path(".github/qa/original-v145-signed-feature.py"))
+          gate=importlib.util.module_from_spec(spec);spec.loader.exec_module(gate)
+          p=gate.load_pins(Path(".github/qa/original-v145-signed-feature-pins.json"),10)
+          assert p["new"]["source"]=="8153929efd2e41968a1b9a2e0b8bdda5ca3915b6"
+          gate.self_test()
+          assert git("status","--porcelain","--untracked-files=all")==""
+          print("QA_SIGNED_FEATURE_EXACT_SOURCE=PASS",flush=True)
+          PY
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '17.0.21+2'
+      - name: Fixed GET only for exact old and still-private candidate signed assets
+        shell: bash
+        env:
+          QA_READ_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          tmp_parent="$(realpath -e -- "$RUNNER_TEMP")" || exit 2
+          test "$tmp_parent" = "$RUNNER_TEMP" || exit 2
+          parent_pin="$(stat -c '%d:%i:%u:%a' -- "$tmp_parent")" || exit 2
+          root="$(mktemp -d "$tmp_parent/inventory-original-upgrade-10-XXXXXXXX")" || exit 2
+          test ! -L "$root" && test -d "$root" || exit 2
+          test "$(realpath -e -- "$root")" = "$root" || exit 2
+          root_uid="$(id -u)" || exit 2
+          root_pin="$(stat -c '%d:%i:%u:%a' -- "$root")" || exit 2
+          [[ "$root_pin" =~ ^[0-9]+:[1-9][0-9]*:${root_uid}:700$ ]] || exit 2
+          root_now() {
+            local observed canonical parent current_parent
+            test ! -L "$root" && test -d "$root" || return 1
+            canonical="$(realpath -e -- "$root")" || return 1
+            parent="$(realpath -e -- "$RUNNER_TEMP")" || return 1
+            test "$canonical" = "$root" && test "$parent" = "$tmp_parent" || return 1
+            current_parent="$(stat -c '%d:%i:%u:%a' -- "$tmp_parent")" || return 1
+            test "$current_parent" = "$parent_pin" || return 1
+            test "$(dirname "$root")" = "$tmp_parent" || return 1
+            observed="$(stat -c '%d:%i:%u:%a' -- "$root")" || return 1
+            test "$observed" = "$root_pin" && test ! -L "$root" || return 1
+          }
+          fetched=false
+          fetch_started=false
+          fetch_terminal=""
+          cleanup() {
+            status=$?
+            if test "$fetched" = false; then
+              if test "$status" = 3; then echo QA_SIGNED_FEATURE_FETCH_CLEANUP=HOLD; exit 3; fi
+              if test "$fetch_started" = true; then
+                case "$fetch_terminal:$status" in
+                  0:0|0:2|2:2) ;;
+                  *) echo QA_SIGNED_FEATURE_FETCH_CLEANUP=HOLD; exit 3 ;;
+                esac
+              fi
+              root_now && rm -f -- "$root/signed.apk" "$root/old.apk" || exit 2
+              root_now && rmdir -- "$root" || exit 2
+              test ! -e "$root" && test ! -L "$root" || exit 2
+              echo QA_SIGNED_FEATURE_FETCH_CLEANUP=PASS
+            fi
+          }
+          trap cleanup EXIT
+          root_now || exit 2
+          fetch_started=true
+          if python3 -B .github/qa/original-v145-signed-feature.py fetch .github/qa/original-v145-signed-feature-pins.json "$root" --legacy 10; then
+            fetch_terminal=0
+          else
+            fetch_terminal=$?
+            exit "$fetch_terminal"
+          fi
+          root_now || exit 2
+          printf 'ORIGINAL_FEATURE_ROOT=%s\nORIGINAL_FEATURE_ROOT_PIN=%s\nORIGINAL_FEATURE_PARENT_PIN=%s\n' "$root" "$root_pin" "$parent_pin" >> "$GITHUB_ENV"
+          fetched=true
+      - name: One fresh owned offline original-signed representative ordinary-shell UI-only lane
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -z "${QA_READ_TOKEN+x}" && test -z "${GH_TOKEN+x}" && test -z "${GITHUB_TOKEN+x}" || exit 2
+          bash .github/qa/original-v145-signed-feature-hosted.sh "$ORIGINAL_FEATURE_ROOT"
