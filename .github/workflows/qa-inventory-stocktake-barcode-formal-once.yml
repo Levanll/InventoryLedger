@@ -1,0 +1,449 @@
+name: Inventory original Stocktake and Recorded Barcode formal checks (isolated)
+on:
+  push:
+    branches: [qa/inventory-stocktake-barcode-formal-20261230-v2]
+
+permissions: {}
+
+jobs:
+  formal-only:
+    if: github.repository == 'Levanll/InventoryLedger' && github.event_name == 'push' && github.ref == 'refs/heads/qa/inventory-stocktake-barcode-formal-20261230-v2' && github.run_attempt == '1'
+    permissions:
+      contents: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - name: Admit first standard hosted Linux run before any action
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_ACTIONS" = true
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$RUNNER_OS" = Linux
+          test "$RUNNER_ARCH" = X64
+          test "$(id -u)" != 0
+          test -z "${QA_READ_TOKEN+x}"
+      - name: Checkout exact isolated source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 3
+          persist-credentials: false
+      - name: Verify exact future product tree and add-only QA workflow
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          status_output="$(git status --porcelain --untracked-files=all)" || exit 2
+          test -z "$status_output" || exit 2
+          # Synthetic regression: a failed Git status with empty stdout must not pass.
+          if bash -c 'set -euo pipefail; git(){ return 42; }; status_output="$(git status --porcelain --untracked-files=all)" || exit 2; test -z "$status_output" || exit 2'; then
+            exit 2
+          else
+            status_fixture=$?
+            test "$status_fixture" = 2 || exit 2
+          fi
+          echo QA_COMPOSITE_GIT_STATUS_FIXTURE=PASS
+          test ! -e keystore/keystore.properties
+          test ! -L keystore/keystore.properties
+          python3 - <<'PY'
+          import os,re,stat,subprocess
+          from pathlib import Path
+          def need(ok):
+              if not ok: raise SystemExit("exact source gate HOLD")
+          def git(*args):
+              return subprocess.check_output(["git",*args],text=True).strip()
+          head=os.environ["GITHUB_SHA"]
+          need(re.fullmatch("[0-9a-f]{40}",head) and git("rev-parse","HEAD")==head)
+          hp=git("rev-list","--parents","-n1","HEAD").split()
+          need(len(hp)==2 and hp[0]==head)
+          product=hp[1]
+          need(product=="c88cab85f9a1fc5a1b91943be12f39f8f8db54b8")
+          base="e41727a64d679e50d3efb2bfca496f68a9d1f003"
+          need(git("rev-list","--parents","-n1",product).split()==[product,base])
+          need(git("rev-parse",product+"^{tree}")=="cf7f6852a1ec2237a1e42e29dbc43d82ff42bc92")
+          need(git("rev-parse",base+"^{tree}")=="f6576301cfead9c3eb81ebd4d46187764c13c17f")
+          qa=".github/workflows/qa-inventory-stocktake-barcode-formal-once.yml"
+          need(git("diff","--name-status","--no-renames",product,head)=="A\t"+qa)
+          need(len(git("ls-tree","-r",product).splitlines())==285)
+          need(len(git("ls-tree","-r",head).splitlines())==286)
+          need(git("ls-tree",head,"--",qa).split()[0]=="100644")
+          need(stat.S_ISREG(Path(qa).lstat().st_mode))
+          expected={
+              "app/src/main/java/cn/levanll/inventory/domain/StocktakeChecklist.kt": ("A", "3fdfadb1ca0511001daf90353fd498be40441849", 6669),
+              "app/src/main/java/cn/levanll/inventory/domain/StocktakeReader.kt": ("A", "7413aeaa9f5b447cf34997c5239622695a6afd46", 9132),
+              "app/src/main/java/cn/levanll/inventory/domain/CategoryHierarchyReader.kt": ("M", "eadb89b7d547c07c2e52abdd171bd6a9f9ff0fa3", 10529),
+              "app/src/main/java/cn/levanll/inventory/ui/MainViewModel.kt": ("M", "455e77aa368054a16bd43bbed64df45987afa6ec", 78532),
+              "app/src/main/java/cn/levanll/inventory/ui/RemovedItemReviewController.kt": ("M", "2a35a3e91f74603ca65a13b771f879036c230779", 10667),
+              "app/src/main/java/cn/levanll/inventory/ui/SettingsScreen.kt": ("M", "6f42b87f5f72e2112ee05c545911abcbfb952d6d", 28747),
+              "app/src/main/java/cn/levanll/inventory/ui/StocktakeChecklistController.kt": ("A", "3faefe663d9a0e74e2308dc76c49f0c9454ce23b", 3298),
+              "app/src/main/java/cn/levanll/inventory/ui/StocktakeChecklistScreen.kt": ("A", "2e62da7eb526daaeac64414bc07392e076b656fc", 14624),
+              "app/src/test/java/cn/levanll/inventory/domain/StocktakeChecklistTest.kt": ("A", "ad9a99f79e60bc6ff3679f96de0a1e06d266d0fc", 7379),
+              "app/src/test/java/cn/levanll/inventory/ui/StocktakeChecklistControllerTest.kt": ("A", "42af5e18d32cd15e27793f85af4de8a900409eff", 5811),
+              "docs/post_release_stocktake_checklist.md": ("A", "5fc817d45ec786c14419efe5ab5525ee3dbd47a7", 5857),
+              "app/src/main/java/cn/levanll/inventory/domain/ItemJournalModels.kt": ("M", "3002c553d70c971660e256c307f40465d824a989", 5733),
+              "app/src/main/java/cn/levanll/inventory/domain/ItemJournalReader.kt": ("M", "8ff8aa0d9eecd0f5bfa655a39a54681398aed807", 10202),
+              "app/src/main/java/cn/levanll/inventory/ui/ItemJournalDialog.kt": ("M", "7b0f2ed4618c837e8225252791509c2b56bfa11f", 13569),
+              "app/src/test/java/cn/levanll/inventory/domain/ItemJournalModelsTest.kt": ("M", "d880ec98e50b2576764c0ad00e86c61d61eae88a", 8512),
+              "docs/post_release_recorded_barcode_review.md": ("A", "0b9d961d9fdbd52ced7a65fafa3781c95afd3d17", 2799),
+          }
+          need(set(git("diff","--name-status","--no-renames",base,product).splitlines())==
+               {status+"\t"+path for path,(status,_,_) in expected.items()})
+          for path,(status,sha,size) in expected.items():
+              need(git("rev-parse",product+":"+path)==sha and git("rev-parse",head+":"+path)==sha)
+              p=Path(path)
+              need(stat.S_ISREG(p.lstat().st_mode) and p.stat().st_size==size)
+              need(git("hash-object",path)==sha)
+              need(git("ls-tree",head,"--",path).split()[0]=="100644")
+          fixed={
+              ".github/workflows/android-pr-checks.yml": "fdb5725e98414b45c11787533046c4bc2564c554",
+              "app/build.gradle.kts": "2b878bc5622c7960ad7b66ed4b2d65589cce4414",
+              "app/src/main/AndroidManifest.xml": "c1f1efe0e66279abd171582dc71ba14f667e74f0",
+              "build.gradle.kts": "38bac25b37d856269a894f5fdb2fdd0c31356d64",
+              "gradle.properties": "deda0fd031dee53658013ecaa94911f5dbd72fae",
+              "settings.gradle.kts": "016762ac77f5575fd1a326332874fc7a81d203f3",
+              "scripts/create_release.py": "c99607ac0b8c2c8643b6bdc2604210704301be33",
+              "scripts/update_releases.py": "838bad13fde64c0e9ed4b547fc45afa7ed814315",
+              "app/src/main/java/cn/levanll/inventory/data/dao/BarcodeDao.kt": "a519bf9753920c580af694892d89049e9387aebf",
+              "app/src/main/java/cn/levanll/inventory/data/db/AppDatabase.kt": "d032e4dbb91fc04bb75f0bdb8c69abfd25149f6a",
+              "app/src/main/java/cn/levanll/inventory/domain/BarcodeLookupService.kt": "5fd4882a9528b33113659e7768c67a29d152f380",
+              "app/src/main/java/cn/levanll/inventory/domain/InventoryService.kt": "e4aaf59701ef01d995119abbf92297dec2c3ef4a",
+              "app/src/main/java/cn/levanll/inventory/domain/StockSearchLiteral.kt": "df4884c35dfb0ac836d722258b4a5129a4843d7e",
+              "app/src/main/java/cn/levanll/inventory/data/dao/ItemDao.kt": "f2e20bcc45c47da10ed534b0151fec99164cf82b",
+              "app/src/main/java/cn/levanll/inventory/domain/BarcodeOwnerReader.kt": "910e58dd3655154f2ee39cc4a7d386f416fc3689",
+              "app/src/main/java/cn/levanll/inventory/ui/InventoryScreen.kt": "bf61466a95bdc0e6895d07e8b871e11788e22f05",
+              "app/src/main/java/cn/levanll/inventory/ui/ItemJournalPresentation.kt": "37be05dc7b9013a34e8eae06f8939b9735acf842",
+              "app/src/main/java/cn/levanll/inventory/ui/ItemJournalUiController.kt": "e9c39c8c3ac0b0fc895396a1e514f502351ba2dd",
+              "app/src/test/java/cn/levanll/inventory/ui/ItemJournalPresentationTest.kt": "6e76895f374af132c59aa0514d70db3393ce61e6",
+              "app/src/test/java/cn/levanll/inventory/ui/ItemJournalUiControllerTest.kt": "eb457af634745512ca75a773cf1cbe4f0f788308",
+          }
+          for path,sha in fixed.items():
+              need(git("rev-parse",base+":"+path)==sha and git("rev-parse",head+":"+path)==sha)
+              need(git("hash-object",path)==sha and stat.S_ISREG(Path(path).lstat().st_mode))
+          print("QA_COMPOSITE_PRODUCT="+product)
+          print("QA_COMPOSITE_EXACT_SOURCE=PASS")
+          PY
+      - name: Set up Java 17
+        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Set up Gradle 8.9 without cache
+        uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a
+        with:
+          gradle-version: '8.9'
+          cache-disabled: true
+      - name: Check existing official Android compile tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk="${ANDROID_SDK_ROOT:-${ANDROID_HOME:?Android SDK unavailable}}"
+          test -f "$sdk/platforms/android-34/android.jar"
+          test -d "$sdk/build-tools/34.0.0"
+          test ! -e app/build
+          test ! -L app/build
+          test ! -e app/build/test-results/testDebugUnitTest
+          test ! -e keystore/keystore.properties
+          test ! -L keystore/keystore.properties
+      - name: Compile debug/release and AndroidTest Kotlin, JVM, R8 unsigned release only
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          log="$(mktemp "$RUNNER_TEMP/stocktake-barcode-formal.XXXXXXXX")"
+          test -f "$log" && test ! -L "$log" || exit 2
+          trap 'rm -f -- "$log"' EXIT
+          timeout 25m gradle --console=plain --no-daemon --no-configuration-cache --no-build-cache --rerun-tasks --stacktrace :app:compileDebugKotlin :app:compileReleaseKotlin :app:testDebugUnitTest :app:compileDebugAndroidTestKotlin :app:assembleRelease | tee "$log"
+          for task in compileDebugKotlin compileReleaseKotlin testDebugUnitTest compileDebugAndroidTestKotlin minifyReleaseWithR8 packageRelease assembleRelease; do
+            grep -Fxq "> Task :app:$task" "$log" || exit 2
+          done
+          # Release assemble of exactly one unsigned APK is intended. AGP may
+          # writeReleaseSigningConfigVersions bookkeeping; it may not sign,
+          # package debug/test/bundle outputs, access credentials or run a device.
+          forbidden='^> Task :app:(assemble(Debug|.*AndroidTest|.*UnitTest)|bundle(Debug|Release)(Bundle|Aar)?|package(Debug|ReleaseAndroidTest|ReleaseBundle)(AndroidTest|Bundle)?|packageBundle[[:alnum:]_]*|sign[[:alnum:]_]*|validateSigning[[:alnum:]_]*|writeDebugSigning[[:alnum:]_]*|install[[:alnum:]_]*|connected[[:alnum:]_]*|publish[[:alnum:]_]*)( |$)'
+          for task in bundleDebugClassesToCompileJar bundleDebugClassesToRuntimeJar packageDebugResources packageReleaseResources bundleReleaseResources writeReleaseSigningConfigVersions packageRelease assembleRelease compileDebugAndroidTestKotlin; do
+            if grep -Eq "$forbidden" <<< "> Task :app:$task"; then exit 2; else test "$?" = 1 || exit 2; fi
+          done
+          for task in assembleDebug assembleDebugAndroidTest bundleDebug bundleRelease packageDebug packageDebugAndroidTest packageReleaseBundle packageBundleRelease signReleaseBundle validateSigningDebug writeDebugSigningConfigVersions installDebug connectedDebugAndroidTest publishRelease; do
+            grep -Eq "$forbidden" <<< "> Task :app:$task" || exit 2
+          done
+          echo QA_COMPOSITE_TASK_PATTERN_FIXTURES=PASS
+          if grep -Eq "$forbidden" "$log"; then echo QA_COMPOSITE_UNEXPECTED_PACKAGE_OR_DEVICE_TASK=HOLD; exit 2; else test "$?" = 1 || exit 2; fi
+          outputs="$(find app/build \( -name '*.apk' -o -name '*.aab' \) -print)" || exit 2
+          test "$outputs" = app/build/outputs/apk/release/app-release-unsigned.apk
+          test ! -e keystore/keystore.properties && test ! -L keystore/keystore.properties
+          echo QA_COMPOSITE_COMPILE_JVM_R8_UNSIGNED_TASKS=PASS
+      - name: Verify fresh bounded exact JUnit results
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os,re,stat,tempfile,xml.etree.ElementTree as ET
+          from pathlib import Path
+          MAX_FILE=2*1024*1024
+          MAX_TOTAL=16*1024*1024
+          MAX_REPORTS=512
+          def need(ok):
+              if not ok: raise RuntimeError("JUnit report gate HOLD")
+          expected={
+              "cn.levanll.inventory.domain.ItemJournalModelsTest":{
+                  "finiteRealBitsAndIntegerValuesArePreservedWithoutConversion",
+                  "exactKindAndReasonTokensStayIndependentAndUnknownTokensAreNotExposed",
+                  "strictUtf8UsesByteBoundRejectsMalformedAndPreservesValidText",
+                  "zeroFiftyFiftyOneAndExcessRequireActualLookahead",
+                  "allRowsIncludingSentinelMustOwnExactItemAndHaveUniquePositiveIdsAndReferences",
+                  "strictTimestampThenIdDescendingUsesComparisonsNotOverflowOrReordering",
+                  "returnedPrefixIsAnIndependentReadOnlyCopyAndFlagsDoNotClaimCompleteness",
+                  "recordedBarcodePreservesPrintableAsciiIncludingLeadingZerosAndSymbols",
+                  "recordedBarcodeSeparatesMissingFromUnavailableAndNeverTruncatesOrNormalizes",
+              },
+              "cn.levanll.inventory.ui.ItemJournalPresentationTest":{
+                  "exactIntegerAndRoundTripRealNeverRoundOrAttachUnits",
+                  "recordedLocalTimeHasMillisOffsetAndLocaleNeutralFormat",
+                  "subMinuteZoneOffsetsKeepRawEpochInsteadOfTruncatedOffset",
+                  "extremeOrOutOfRangeLocalYearUsesExactRawTimestampWithoutInventingDate",
+              },
+              "cn.levanll.inventory.ui.ItemJournalUiControllerTest":{
+                  "exactSnapshotMembershipAndVisibleGroupOwnOnlyRenderedRow",
+                  "duplicateAdmissionAndFreshPriorityRejectOldSnapshotEvenAfterSameFilterReturns",
+                  "lateOldReadAndCloseCannotOwnNewItemOrRereadGeneration",
+                  "delayedFailureAndHigherPriorityPreemptDoNotPublishOrReopen",
+                  "unsupportedWrongIdAndReadFailureAreExplicitAndRereadIsNotAutomatic",
+                  "localCancellationAndDisposedLifetimeCannotProduceReady",
+                  "pausedEpochRejectsOldRenderedEntryAndLateReadAfterResumeWithSameSnapshot",
+                  "synchronousLoadingObserverCannotAttachOldJobOverReplacement",
+                  "synchronousClosedObserverKeepsNewJobAndAdmissionReentryCannotReviveOldOpen",
+              },
+              "cn.levanll.inventory.domain.StocktakeChecklistTest":{
+                  "separateDuplicateNamesCategoriesAndUnitsIncludingKeptZero",
+                  "exactRenderedStateAndRowRejectCopiedStaleToggleAndEqualRefreshAba",
+                  "refreshDropsChangedRemovedAndQuantityAbaHistoryRevisionButKeepsExactPeer",
+                  "failedReadAndResetDoNotRetainReviewOrAcceptLateResult",
+                  "boundedAndUnambiguousSnapshotsAndExactDecimalFormatting",
+                  "publishedRowsPathAndIdsAreDetachedFromSuppliedContainers",
+              },
+              "cn.levanll.inventory.ui.StocktakeChecklistControllerTest":{
+                  "detachedNonCancellableReadCannotReplaceNewOwnerOrMarkIt",
+                  "blockingGateAndRouteExitRetireMarksBeforeLaterAdmission",
+                  "stocktakeChildOwnsExactRouteAndRetiresSettingsUpdateRoot",
+              },
+          }
+          def integer(s):
+              need(type(s) is str and re.fullmatch(r"0|[1-9][0-9]{0,7}",s))
+              return int(s)
+          def identity(st):
+              return (st.st_dev,st.st_ino,st.st_mode,st.st_size,st.st_mtime_ns)
+          def bounded(report, remaining):
+              st=report.lstat()
+              need(stat.S_ISREG(st.st_mode) and 0<st.st_size<=min(MAX_FILE,remaining))
+              fd=os.open(report,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)
+              with os.fdopen(fd,"rb") as src:
+                  need(identity(os.fstat(src.fileno()))==identity(st))
+                  raw=src.read(st.st_size+1)
+                  need(len(raw)==st.st_size and identity(os.fstat(src.fileno()))==identity(st))
+              need(identity(report.lstat())==identity(st))
+              return raw
+          def parse_xml(raw):
+              text=raw.decode("utf-8",errors="strict")
+              need("\x00" not in text and not text.startswith("\ufeff"))
+              need("<!DOCTYPE" not in text.upper() and "<!ENTITY" not in text.upper())
+              if text.startswith("<?xml"):
+                  decl=re.match(r"""<\?xml[ \t\r\n]+version[ \t\r\n]*=[ \t\r\n]*(["\'])1\.0\1(?:[ \t\r\n]+encoding[ \t\r\n]*=[ \t\r\n]*(["\'])(?i:utf-8)\2)?(?:[ \t\r\n]+standalone[ \t\r\n]*=[ \t\r\n]*(["\'])(?:yes|no)\3)?[ \t\r\n]*\?>""",text)
+                  need(decl is not None)
+              return ET.fromstring(text)
+          def verify_reports(root):
+              need(root.is_dir() and not root.is_symlink() and root.absolute()==root.resolve(strict=True))
+              reports=[]
+              entries=0
+              # Bound the number of XML reports before collecting/sorting.
+              with os.scandir(root) as scan:
+                  for entry in scan:
+                      entries+=1
+                      need(entries<=2048)
+                      if entry.name.startswith("TEST-") and entry.name.endswith(".xml"):
+                          need(len(reports)<MAX_REPORTS)
+                          reports.append(root/entry.name)
+              need(reports)
+              found={k:set() for k in expected}
+              all_cases=set()
+              count=failures=errors=skips=raw_bytes=0
+              for report in sorted(reports):
+                  raw=bounded(report,MAX_TOTAL-raw_bytes)
+                  raw_bytes+=len(raw)
+                  suite=parse_xml(raw)
+                  need(suite.tag=="testsuite" and not suite.findall(".//testsuite"))
+                  need(all(child.tag in ("properties","testcase","system-out","system-err") for child in suite))
+                  for child in suite:
+                      if child.tag=="properties":
+                          need(all(p.tag=="property" and len(p)==0 for p in child))
+                      elif child.tag in ("system-out","system-err"):
+                          need(len(child)==0)
+                  cases=suite.findall("testcase")
+                  need(len(cases)==integer(suite.get("tests")) and 0<len(cases)<=10000)
+                  need(len(suite.findall(".//testcase"))==len(cases))
+                  need(not any(suite.findall(".//"+tag) for tag in ("failure","error","skipped")))
+                  need(all(integer(suite.get(k))==0 for k in ("failures","errors","skipped")))
+                  owner=suite.get("name")
+                  need(type(owner) is str and owner)
+                  for case in cases:
+                      need(all(child.tag in ("system-out","system-err") and len(child)==0 for child in case))
+                      cls,name=case.get("classname"),case.get("name")
+                      need(type(cls) is str and type(name) is str and cls and name)
+                      key=(cls,name)
+                      need(key not in all_cases)
+                      all_cases.add(key)
+                      if cls in expected or owner in expected:
+                          need(cls==owner and cls in expected and report.name=="TEST-"+cls+".xml")
+                          need(name in expected[cls])
+                          found[cls].add(name)
+                  count+=len(cases)
+                  need(count<=20000)
+              need(found==expected and count==454)
+              return count
+
+          # Source-only synthetic parser fixtures, never in actual Gradle reports.
+          def self_test():
+              def write(folder,owner,names):
+                  root=ET.Element("testsuite",name=owner,tests=str(len(names)),failures="0",errors="0",skipped="0")
+                  for name in names:
+                      ET.SubElement(root,"testcase",classname=owner,name=name)
+                  path=folder/("TEST-"+owner+".xml")
+                  path.write_bytes(ET.tostring(root))
+                  return root,path
+              def rejected(fn):
+                  try: fn()
+                  except (RuntimeError,ET.ParseError,OSError,UnicodeError):return
+                  raise AssertionError("synthetic negative was accepted")
+              with tempfile.TemporaryDirectory() as tmp:
+                  folder=Path(tmp)
+                  saved={}
+                  for owner,names in expected.items():
+                      tree,path=write(folder,owner,sorted(names))
+                      saved[path]=path.read_bytes()
+                  _,other=write(folder,"qa.Other",[f"baseline_{i}" for i in range(423)])
+                  need(verify_reports(folder)==454)
+                  path=next(iter(saved))
+                  def mutate(fn):
+                      root=ET.fromstring(saved[path])
+                      fn(root)
+                      path.write_bytes(ET.tostring(root))
+                      rejected(lambda:verify_reports(folder))
+                      path.write_bytes(saved[path])
+                  def nested_case(root):
+                      nested=ET.SubElement(root,"wrapper")
+                      nested.append(ET.Element("testcase",classname="qa.Other",name="hidden"))
+                  mutate(nested_case)
+                  for tag in ("failure","error","skipped"):
+                      mutate(lambda root,t=tag:ET.SubElement(ET.SubElement(root,"wrapper"),t))
+                      mutate(lambda root,t=tag:ET.SubElement(ET.SubElement(root.find("testcase"),"wrapper"),t))
+                  mutate(lambda root:root.set("tests","999"))
+                  mutate(lambda root:root.set("skipped","1"))
+                  mutate(lambda root:root.find("testcase").set("name","unexpected"))
+                  mutate(lambda root:root.find("testcase").set("name",root.findall("testcase")[1].get("name")))
+                  mutate(lambda root:ET.SubElement(root,"testsuite"))
+                  path.write_bytes(b"<!DOCTYPE testsuite [<!ENTITY e 'x'>]>"+saved[path])
+                  rejected(lambda:verify_reports(folder));path.write_bytes(saved[path])
+                  content=saved[path].decode("utf-8")
+                  valid_decl='<?xml version="1.0" encoding="UTF-8"?>'+content
+                  path.write_bytes(valid_decl.encode("utf-8"))
+                  need(verify_reports(folder)==454)
+                  for bad in (
+                      ('<!DOCTYPE testsuite [<!ENTITY e "x">]>'+content).encode("utf-16-le"),
+                      ('<!DOCTYPE testsuite [<!ENTITY e "x">]>'+content).encode("utf-16-be"),
+                      content.encode("utf-16"),
+                      ('<?xml version="1.0" encoding="ISO-8859-1"?>'+content).encode("ascii"),
+                      b"\xff"+saved[path], b"\x00"+saved[path], b"\xef\xbb\xbf"+saved[path]):
+                      path.write_bytes(bad);rejected(lambda:verify_reports(folder))
+                  path.write_bytes(saved[path])
+                  path.unlink()
+                  rejected(lambda:verify_reports(folder))
+                  path.symlink_to(other)
+                  rejected(lambda:verify_reports(folder));path.unlink()
+                  path.write_bytes(saved[path])
+                  with other.open("wb") as out:out.truncate(MAX_FILE+1)
+                  rejected(lambda:verify_reports(folder))
+                  write(folder,"qa.Other",[f"baseline_{i}" for i in range(423)])
+                  rejected(lambda:bounded(other,1))
+                  # Use a small synthetic remaining allowance to prove that
+                  # per-file admission cannot exceed aggregate remaining bytes.
+                  need(verify_reports(folder)==454)
+                  real=folder/"real"
+                  real.mkdir()
+                  (real/"reports").mkdir()
+                  alias=folder/"alias"
+                  alias.symlink_to(real,target_is_directory=True)
+                  rejected(lambda:verify_reports(alias/"reports"))
+                  # Exactly 454, not merely >= expected; both under/overflow HOLD.
+                  write(folder,"qa.Other",[f"baseline_{i}" for i in range(422)])
+                  rejected(lambda:verify_reports(folder))
+                  write(folder,"qa.Other",[f"baseline_{i}" for i in range(424)])
+                  rejected(lambda:verify_reports(folder))
+              print("QA_COMPOSITE_JUNIT_PARSER_FIXTURES=PASS")
+          self_test()
+          count=verify_reports(Path("app/build/test-results/testDebugUnitTest"))
+          need(count==454)
+          print("QA_COMPOSITE_STOCKTAKE_MODEL_JVM=6/6;ZERO_SKIP")
+          print("QA_COMPOSITE_STOCKTAKE_CONTROLLER_JVM=3/3;ZERO_SKIP")
+          print("QA_COMPOSITE_BARCODE_MODEL_JVM=9/9;NEW=2;REGRESSION=7;ZERO_SKIP")
+          print("QA_COMPOSITE_JOURNAL_PRESENTATION_JVM=4/4;ZERO_SKIP")
+          print("QA_COMPOSITE_JOURNAL_CONTROLLER_JVM=9/9;ZERO_SKIP")
+          print(f"QA_COMPOSITE_FULL_JVM={count};FAILURES=0;ERRORS=0;SKIPS=0")
+          PY
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          status_output="$(git status --porcelain --untracked-files=all)" || exit 2
+          test -z "$status_output" || exit 2
+          echo QA_COMPOSITE_ANDROID_TEST_SOURCE_COMPILED_ONLY=PASS
+
+      - name: Verify unsigned candidate identity (not installable, not a release)
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk_root="${ANDROID_SDK_ROOT:-${ANDROID_HOME:?Android SDK is unavailable}}"
+          analyzer="$sdk_root/cmdline-tools/latest/bin/apkanalyzer"
+          signer="$sdk_root/build-tools/34.0.0/apksigner"
+          apk="app/build/outputs/apk/release/app-release-unsigned.apk"
+          test -x "$analyzer"
+          test -x "$signer"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test -d app/build/outputs/apk/release
+          apk_listing="$(find app/build/outputs/apk/release -type f -name '*.apk' -print)"
+          test "$apk_listing" = "$apk"
+          test -s "$apk"
+          test "$("$analyzer" manifest application-id "$apk")" = cn.levanll.inventory
+          test "$("$analyzer" manifest version-code "$apk")" = 10
+          test "$("$analyzer" manifest version-name "$apk")" = 1.4.4
+          test "$("$analyzer" manifest min-sdk "$apk")" = 24
+          test "$("$analyzer" manifest target-sdk "$apk")" = 34
+          test "$("$analyzer" manifest debuggable "$apk")" = false
+          python3 - "$apk" <<'PY'
+          import pathlib
+          import sys
+          import zipfile
+
+          path = pathlib.Path(sys.argv[1])
+          with zipfile.ZipFile(path) as archive:
+              assert archive.testzip() is None
+              assert len(archive.namelist()) == len(set(archive.namelist()))
+              assert not any(
+                  name.upper().startswith("META-INF/") and
+                  name.upper().endswith((".RSA", ".DSA", ".EC", ".SF"))
+                  for name in archive.namelist()
+              )
+              with path.open("rb") as stream:
+                  assert archive.start_dir >= 16
+                  stream.seek(archive.start_dir - 16)
+                  assert stream.read(16) != b"APK Sig Block 42"
+          PY
+          log="$(mktemp)"
+          trap 'rm -f "$log"' EXIT
+          if "$signer" verify --min-sdk-version 24 "$apk" >"$log" 2>&1; then
+            echo "Unexpected signed candidate." >&2
+            exit 1
+          fi
+          grep -Fq 'DOES NOT VERIFY' "$log"
+          printf 'ORIGINAL_UNSIGNED_APK_SHA256=%s\n' "$(sha256sum "$apk" | cut -d' ' -f1)"
+          printf 'ORIGINAL_UNSIGNED_APK_BYTES=%s\n' "$(stat -c %s "$apk")"
+          echo "ORIGINAL_UNSIGNED_CANDIDATE_ONLY=verified"
+          echo QA_COMPOSITE_FORMAL_NO_DEVICE_NO_SIGNED_RELEASE=PASS
+
