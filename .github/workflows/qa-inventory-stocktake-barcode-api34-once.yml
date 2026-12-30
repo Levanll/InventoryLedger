@@ -1,0 +1,61 @@
+name: Inventory original combined Stocktake + Recorded Barcode API34 (isolated debug QA)
+on:
+  push:
+    branches: [qa/inventory-stocktake-barcode-api34-combined-20261230-v1]
+permissions: {}
+jobs:
+  composite-route-qa:
+    if: github.repository == 'Levanll/InventoryLedger' && github.event_name == 'push' && github.ref == 'refs/heads/qa/inventory-stocktake-barcode-api34-combined-20261230-v1' && github.run_attempt == '1'
+    permissions:
+      contents: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - name: Admit one standard hosted Linux attempt
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_ACTIONS" = true
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$GITHUB_EVENT_NAME" = push
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$RUNNER_OS" = Linux
+          test "$RUNNER_ARCH" = X64
+          test -z "${QA_READ_TOKEN+x}"
+          uid="$(id -u)" || exit 2
+          [[ "$uid" =~ ^[1-9][0-9]*$ ]]
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 3
+          persist-credentials: false
+      - name: Verify exact helper and host before execution
+        shell: bash
+        run: |
+          set -euo pipefail
+          helper=.github/qa/stocktake-barcode-api34-gate.py
+          host=.github/qa/stocktake-barcode-api34-hosted.sh
+          for file in "$helper" "$host"; do
+            test -f "$file" && test ! -L "$file" || exit 2
+          done
+          got="$(git hash-object "$helper")" || exit 2
+          test "$got" = 3015863fbd7e0947e1ac6890e2d8a244a8a7306c
+          got="$(git hash-object "$host")" || exit 2
+          test "$got" = 4273f3a7622527dc6edcdea287e1a8773f93f67e
+          python3 "$helper" --scope
+          python3 "$helper" --self-test
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '17.0.21+2'
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a
+        with:
+          gradle-version: '8.9'
+          cache-disabled: true
+      - name: Build disposable debug pair and run one exact combined offline API34 route in both application locales
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash .github/qa/stocktake-barcode-api34-hosted.sh
