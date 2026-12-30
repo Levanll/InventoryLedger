@@ -1,15 +1,21 @@
-name: InventoryLedger original-package checks (isolated)
+name: InventoryLedger original-package PR checks
 
 on:
+  pull_request:
+    branches: [main]
   push:
-    branches: [original/inventory-v1.4.4-candidate-20261227]
+    branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
   debug-checks:
-    if: github.repository == 'Levanll/InventoryLedger' && github.event_name == 'push' && github.ref == 'refs/heads/original/inventory-v1.4.4-candidate-20261227'
+    if: >-
+      github.repository == 'Levanll/InventoryLedger' &&
+      ((github.event_name == 'pull_request' && github.base_ref == 'main') ||
+       ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'))
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
@@ -17,6 +23,41 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+
+      - name: Verify exact hosted PR merge or main source
+        shell: bash
+        env:
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = Levanll/InventoryLedger
+          test "$GITHUB_ACTIONS" = true
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$RUNNER_OS" = Linux
+          test "$RUNNER_ARCH" = X64
+          test "$(id -u)" != 0
+          [[ "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ ]]
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          checkout_status="$(git status --porcelain)"
+          test -z "$checkout_status"
+          case "$GITHUB_EVENT_NAME" in
+            pull_request)
+              test "${GITHUB_BASE_REF:-}" = main
+              [[ "$GITHUB_REF" =~ ^refs/pull/[1-9][0-9]*/merge$ ]]
+              [[ "$PR_BASE_SHA" =~ ^[0-9a-f]{40}$ && "$PR_HEAD_SHA" =~ ^[0-9a-f]{40}$ ]]
+              test "$PR_BASE_SHA" != "$PR_HEAD_SHA"
+              test "$(git rev-list --parents -n 1 HEAD)" = "$GITHUB_SHA $PR_BASE_SHA $PR_HEAD_SHA"
+              echo ORIGINAL_CI_PR_SYNTHETIC_MERGE=verified
+              ;;
+            push|workflow_dispatch)
+              test "$GITHUB_REF" = refs/heads/main
+              echo ORIGINAL_CI_MAIN_SOURCE=verified
+              ;;
+            *) exit 2 ;;
+          esac
 
       - name: Set up Java 17
         uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
@@ -47,8 +88,8 @@ jobs:
           test -f "$sdk_root/platforms/android-34/android.jar"
           test -d "$sdk_root/build-tools/34.0.0"
 
-      - name: Compile debug Kotlin, run unit tests and assemble unsigned release candidate
-        run: gradle --no-daemon --stacktrace :app:compileDebugKotlin :app:testDebugUnitTest :app:assembleRelease
+      - name: Compile debug and release Kotlin, run JVM tests and assemble unsigned release candidate
+        run: gradle --no-daemon --stacktrace --no-build-cache :app:compileDebugKotlin :app:compileReleaseKotlin :app:testDebugUnitTest :app:assembleRelease
 
       - name: Verify unsigned candidate identity (not installable, not a release)
         shell: bash

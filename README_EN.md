@@ -2,14 +2,14 @@
 
 **Lightweight offline inventory for Android — barcode scan · expiry tracking · 3-level categories**
 
-> **Original-package release candidate: InventoryLedger 1.4.4 (versionCode 10).** The application ID remains `cn.levanll.inventory`, based on independently verified feature source. This candidate is not signed or published. The intended update is a normal same-package update with the original official signing certificate; publication requires actual data-retention acceptance from the original public and compatibility editions. **Do not uninstall the original app or clear its data first.** Use the actual original-package installers in [Releases](https://github.com/Levanll/InventoryLedger/releases). The separate Next app is no longer the public release direction. If you installed it (`cn.levanll.inventory.next`), keep it and its data; this candidate does not read or automatically migrate its private database and does not support cross-package migration or restore. The candidate currently requires manual installation of a verified officially signed APK. The in-app updater remains disabled until a separately verified safe update channel is available.
+> **Original-package stable release: [InventoryLedger v1.4.4](https://github.com/Levanll/InventoryLedger/releases/tag/v1.4.4) (versionCode 10)**, released 2026-12-30 with application ID `cn.levanll.inventory` and the original official signing certificate. Install over the original app; **do not uninstall or clear its data**. If you have the separate Next app (`cn.levanll.inventory.next`), keep it and its data. This edition does not read or automatically migrate its private database and provides no cross-package migration, backup, import or restore.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Kotlin](https://img.shields.io/badge/Kotlin-1.9.24-7F52FF?style=flat-square&logo=kotlin)](https://kotlinlang.org/)
 [![Compose](https://img.shields.io/badge/Compose-BOM%202024.06-4285F4?style=flat-square&logo=jetpackcompose)](https://developer.android.com/jetpack/compose)
 [![Room](https://img.shields.io/badge/Room-2.6.1-3DDC84?style=flat-square)](https://developer.android.com/training/data-storage/room)
 [![minSdk](https://img.shields.io/badge/minSdk-24-3DDC84?style=flat-square&logo=android)](https://developer.android.com/about/versions/nougat)
-[![APK](https://img.shields.io/badge/APK-2.61%20MB-success?style=flat-square)](https://github.com/Levanll/InventoryLedger/releases/latest)
+[![APK](https://img.shields.io/badge/APK-3.04%20MB-success?style=flat-square)](https://github.com/Levanll/InventoryLedger/releases/tag/v1.4.4)
 [![i18n](https://img.shields.io/badge/i18n-%E4%B8%AD%E6%96%87%20%7C%20English-00E5A0?style=flat-square)](#)
 
 [中文](README.md) ｜ **English** ｜ **[Official site](https://levanll.github.io/InventoryLedger/en/)** ｜ [Releases](https://github.com/Levanll/InventoryLedger/releases)
@@ -22,9 +22,11 @@
 
 A personal inventory app for Android: add items by scanning a barcode or typing, adjust quantities right in the list, and **expiring items are tracked and sorted by urgency** — with an expired-item summary every time you open the app.
 
-The following features, screenshots and historical in-app update descriptions use original v1.4.0 as their baseline. This candidate requires manual installation of a verified officially signed APK; its update channel remains unconfigured. Historical automatic update checks in v1.4.0 are not enabled in the candidate.
+The following core-feature examples and screenshots are from the historical original v1.4.0 and are not exhaustive verification of the v1.4.4 UI. The new release improves physical counts and history, read-only restock and expiry filtering, search, quantity input and item journal review.
 
-Three things set it apart from other inventory apps: **it understands three category levels** (Beauty & Care → Skincare → Serum, with same-category items always grouped together and never split by expiry), **it runs entirely offline** (local Room database, no account, no cloud sync — the network is used only for barcode lookup and update checks, both optional and both safe to fail), and **its data is auditable** (records are append-only, undo writes a compensating entry, and monthly movements trace back to the individual transaction).
+Manually download this officially signed APK. The restored original-package checker runs only with consent. Missing or denied consent starts no update check; valid existing consent may allow automatic checks under channel conditions (24-hour throttle) or manual checks. v1.4.4 has one APK and no separate descriptor required by the new channel. Live HTTP behavior, future downloads and system installation have not been accepted.
+
+Three things set it apart from other inventory apps: **it understands three category levels** (Beauty & Care → Skincare → Serum, with same-category items always grouped together and never split by expiry), **routine inventory management works offline** (local Room database, no account, no cloud sync — barcode lookup and consent-gated update checks are optional network functions), and **its data is auditable** (records are append-only, undo writes a compensating entry, and monthly movements trace back to the individual transaction).
 
 ---
 
@@ -56,21 +58,25 @@ A notes app can't do categories. A professional WMS is far too heavy.
 | ↩️ | **Everything is undoable** | Records are append-only; undo writes a reversing entry and never mutates history. One-tap undo | You need to be able to take a mistake back — and to see what changed, when |
 | 📊 | **Monthly stock & usage** | See monthly inbound and outbound record counts, and compare outbound record counts to the previous month | Per-item transactions still show quantities with their units; unlike units are not added together |
 | 🌐 | **Chinese / English, switchable** | Both the Inventory and Stats headers carry an `EN` / `中文` toggle. Takes effect immediately, no restart, and the choice is remembered | Labels, category names, units and date formats all follow — not just the page title |
-| 📴 | **No account, no cloud** | Everything is in a local Room database. Network is used only for barcode lookup; failure affects nothing | Household and small-shop inventory has no reason to live on someone else's server |
+| 📴 | **No account, no cloud** | Inventory records stay in the local Room database; barcode lookup and consent-gated update checks are optional network functions | Routine inventory management does not require uploading stock records |
 
 ---
 
 ## Quick start
 
-### 1. Download (legacy v1.4.0)
+### 1. Download (v1.4.4 original-package stable)
 
-Get original `InventoryLedger-1.4.0.apk` from [its historical release](https://github.com/Levanll/InventoryLedger/releases/tag/v1.4.0). The new candidate is not published until its actual in-place upgrade acceptance. Check package, version and trusted signer; do not uninstall the original app first.
+Get [`InventoryLedger-1.4.4.apk`](https://github.com/Levanll/InventoryLedger/releases/download/v1.4.4/InventoryLedger-1.4.4.apk) (3,041,675 bytes) from the [official release](https://github.com/Levanll/InventoryLedger/releases/tag/v1.4.4). Check the package, version and original signer. Install over the original app; do not uninstall or clear data.
+
+APK SHA-256: `9070c2a68d0bd6a5dbad2e17e17362b2b2ccaaa421604a59d3fe725e877e0c98`
+
+Actual signed v1.4.0 and v1.4.2 upgrades passed on cloud Android 14: same UID, six tables/schema/sequences, quantity, three stock-history records, controlled synthetic barcode memory and preferences retained, then a stock increase and restart passed. A separate offline upgrade from prior allowed update consent retained consent and auto-check throttle; one manual check changed only its timestamp and restart passed. These are representative synthetic fixtures, not every data shape (e.g. zero-stock/deleted rows); no real user data was used. [Two-version acceptance](https://github.com/Levanll/InventoryLedger/actions/runs/52736200127) · [Allowed-consent offline acceptance](https://github.com/Levanll/InventoryLedger/actions/runs/52739661354).
 
 > Android will warn about installing from an unknown source. Allow it for your file manager or browser — this is the normal side-loading flow.
 
-### 2. First launch
+### 2. First launch on a fresh install
 
-The database is created with 80 categories (7 level-1, 20 level-2, 53 level-3) and 83 name-recognition rules. No configuration needed.
+On a fresh install, the database is created with 80 categories (7 level-1, 20 level-2, 53 level-3) and 83 name-recognition rules. No configuration needed.
 
 ### 3. Add something
 
@@ -89,13 +95,13 @@ Adjust quantities with `−/+` on each row. Reaching zero asks whether to delete
 | OS | Android 7.0 (API 24) and above |
 | Storage | About 10 MB |
 | Permissions | Camera (requested only when scanning, can be denied); Network (barcode lookup and update checks); Install apps (in-app updates only) |
-| Network | Optional. Everything except barcode lookup and update checks works offline; update checks can be turned off |
+| Network | Optional. Routine inventory management works offline; external barcode lookup and in-app updates need a network; update checks can be turned off |
 
 ---
 
 ## Screenshots
 
-> All screenshots are light mode with the system status bar cropped, in both languages.
+> Historical v1.4.0 UI examples in light mode, cropped to remove the status bar; not every v1.4.4 screen is represented.
 
 | Inventory list · grouped by category | Expired on launch |
 |---|---|
@@ -242,10 +248,10 @@ Notable spots:
 | Database | Room 2.6.1 (SQLite) | Compile-time SQL validation, recursive CTE, migrations |
 | Scanning | ZXing 3.5.3 + CameraX 1.3.4 | **No GMS / ML Kit** — works on HarmonyOS and other devices without Google services |
 | Build | AGP 8.5.2 + Gradle 8.9 + KSP | KSP instead of KAPT |
-| Minification | R8 (`isMinifyEnabled = true`) | 17.67 MB → **2.61 MB** |
-| Signing | v1 + v2 + v3, RSA 2048 | Android 7.0 through 14 |
+| Minification | R8 (`isMinifyEnabled = true`) | v1.4.4 signed APK: **3,041,675 bytes** |
+| Signing | Original official signer; v2/v3 verified | minSdk 24; actual in-place upgrade acceptance on Android 14 |
 
-**No third-party runtime dependencies** beyond AndroidX and ZXing.
+**Runtime dependencies:** AndroidX, ZXing and the original updater's Apache HttpCore5 5.4.4 plus SLF4J 1.7.36.
 
 ---
 
@@ -287,12 +293,12 @@ Notable spots:
 
 | Question | Answer |
 |---|---|
-| Does it upload my data? | No account, inventory cloud sync or analytics; inventory records remain in the local Room database. A user-initiated barcode lookup may reach the network on a local miss; see the next row. In legacy v1.4.0, if update checks are enabled, the app requests version information from GitHub on launch without sending inventory records |
-| Does it use the network? | A user-initiated barcode lookup may send the barcode to `openfoodfacts.org` and `go-upc.com` on a local miss. Providers also receive ordinary connection metadata (such as IP address and User-Agent); this is not anonymous networking. Legacy v1.4.0 also supports optional startup update checks against the `api.github.com` version endpoint |
-| Can I use it fully offline? | Yes. Everything except barcode lookup and legacy v1.4.0 update checks works without a network |
+| Does it upload my data? | No account, inventory cloud sync or analytics; inventory records remain in the local Room database. User-initiated barcode lookup may use the network on a local miss. Consent-gated original-package update checks request version metadata from GitHub without sending inventory records |
+| Does it use the network? | Barcode lookup may send the barcode to `openfoodfacts.org` and `go-upc.com`; approved update checks use the fixed `api.github.com` version endpoint. Providers can see connection metadata such as IP, time and User-Agent; this is not anonymous networking. Missing or denied consent starts no new update check; switching off cannot guarantee that an already-dispatched request is unsent |
+| Can I use it fully offline? | Routine inventory management works offline. External barcode lookup and updates require a network; live update success is not promised for this release |
 | What permissions? | Camera (scanning), network (lookup and update checks), and install apps (in-app updates only). **No storage, contacts, location or notification permissions** |
-| Where is the data? | The original package uses its private database (for example `/data/data/cn.levanll.inventory/databases/inventory.db`); data in the separate Next app remains in its own private directory and is not read or migrated by this candidate |
-| How do I delete everything? | Uninstall the app; Android removes the private directory |
+| Where is the data? | The original package uses its private database (e.g. `/data/data/cn.levanll.inventory/databases/inventory.db`); separate Next data remains private to that app, not read or migrated here. Ordinary Android cloud backup is not enabled; device-transfer behavior may vary by device and settings and recovery is not guaranteed |
+| How do I delete everything? | Uninstalling the relevant app removes its private directory on this device but does not guarantee deletion of copies elsewhere. Do not uninstall or clear data for an in-place upgrade |
 
 ---
 
@@ -300,7 +306,7 @@ Notable spots:
 
 Issues and pull requests are welcome. Three ground rules:
 
-1. **No new third-party runtime dependencies** (AndroidX + ZXing is enough)
+1. **Avoid unnecessary new runtime dependencies** (do not replace the reviewed updater dependencies without review)
 2. **Every write must go through `withTransaction()`** — no bare database writes
 3. **Undo must use a compensating record** — never mutate or delete historical rows
 

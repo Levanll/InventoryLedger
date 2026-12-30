@@ -1,4 +1,10 @@
-# InventoryLedger Next development / 库存盘点 Next 开发
+# InventoryLedger Next development / 库存盘点 Next 开发（历史记录 / Historical）
+
+> **Superseded 2026-12-30 / 已被原包正式发行策略替代。** The separate Next releases were withdrawn; the current public stable line is the original package [v1.4.4](https://github.com/Levanll/InventoryLedger/releases/tag/v1.4.4). The instructions below are retained as historical development evidence, not the current release workflow or permission to revive Next. Forward-integrate only the original-package candidate and reviewed changes into existing main. Keep any existing Next installation and its data; no uninstall, erase, or automatic cross-package migration.
+>
+> 独立 Next 公开版本已下架，当前正式线为原包名 v1.4.4。以下保留当时的开发规范作为历史证据，不是恢复 Next 发行的操作依据。后续主线仅前向整合原包候选和经审核改动；保留独立 Next 已安装应用及其数据，禁止卸载、清除或自动跨包迁移。
+
+## Historical development policy / 当时的开发规范
 
 **Only on the independent `next` development line. Never merge Next into legacy
 `main`.** The public legacy edition remains `cn.levanll.inventory`; Next is
