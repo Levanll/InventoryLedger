@@ -2,6 +2,33 @@
 
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 格式，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [1.4.4] - 2026-12-30 / 原包正式版 · Original-package stable
+
+- 正式发布原包名 `cn.levanll.inventory`（versionCode 10），沿用原正式签名。完善实盘盘点与流水、只读补货和临期筛选、搜索、数量输入与商品流水查看。
+- 实际签名 v1.4.0、v1.4.2 覆盖升级验收：Android 14 云端两条独立路径均通过，同 UID、六表及架构/序列、库存及三条流水、受控条码记忆和偏好保留；升级后新增库存与重启通过。另独立通过已允许更新设置的离线覆盖升级、自动检查节流、一次手动检查仅改变检查时间戳和重启。均为代表性合成数据验收，未使用真实用户数据，不覆盖所有数据形态（如零库存／软删除）。
+- 本次手动下载安装正式签名 APK。新原包更新检查仅经同意执行，拒绝或未授权不发起检查，既有有效允许在满足通道条件时可自动检查（24 小时节流）或手动检查。发行仅一个 APK，无新版更新通道所需独立描述文件；真实线上 HTTP、未来下载与系统安装未验收。不提供备份、导入、恢复或跨包迁移；请保留原应用和已安装的独立 Next 数据，不要卸载或清除。
+- Original-package `cn.levanll.inventory` (versionCode 10), original official signer. Improved physical counts and audit history, read-only restock and expiry filtering, inventory search, quantity entry and item journal review.
+- Independent Android 14 cloud signed upgrades from v1.4.0 and v1.4.2 passed same-UID data and preference retention, including six tables/schema/sequences, stock, three history records and controlled barcode memory; subsequent stock increase and restart passed. A separate prior-allowed offline upgrade retained consent and auto-check throttle, one manual check changed only its timestamp, and restart passed. Representative synthetic fixtures, not all data shapes; no real user data.
+- Manually install the official signed APK. Checks require consent; absent or denied consent starts no update check, while prior allowed consent can enable automatic (24-hour throttle) or manual checks under channel conditions. One APK, no independent descriptor for the new channel; live HTTP, future download and system installation have not been accepted. No backup, import, restore or cross-package migration. Keep original and any separate Next app data; do not uninstall or clear it.
+
+[正式 Release / Stable release](https://github.com/Levanll/InventoryLedger/releases/tag/v1.4.4) · [双旧版验收 / Upgrade acceptance](https://github.com/Levanll/InventoryLedger/actions/runs/52736200127) · [已允许更新离线验收 / Allowed-consent offline acceptance](https://github.com/Levanll/InventoryLedger/actions/runs/52739661354)
+
+## [Next 1.4.3] - 历史记录，已下架 / Historical, withdrawn
+
+独立 Next 后曾公开发布，已下架；当前正式发行回到原包名，本节保留当时的候选记录，不提供 Next 下载或迁移。
+
+The separate Next build was later publicly released and has been withdrawn. Current stable releases use the original package; this section preserves the historical candidate record only.
+
+> 当时记录：独立 Next 包名 `cn.levanll.inventory.next`，versionCode 9；正式安装包尚须完成签名和发布验收。原包名稳定渠道及手动兼容升级版不变。
+
+### 改进 / Improved
+
+- **临期清单**：增加全部、已过期、紧急临期（剩余不超过 3 个整天）、临期（剩余 4–7 个整天）的数量和筛选；保留原始快照顺序、记录编号，区分清单本身为空与当前筛选无匹配。刷新或重新打开后恢复全部；只查看已录入日期，不判断商品实际安全状况，不改变库存。已完成隔离 Android 14 / API 34 三种合成场景的中英文验证。
+- **内部恢复基础**：新增受限的完整逻辑快照文档写入基础，尚未提供可供用户调用的备份导出或恢复入口。不能将其视为可用的备份、恢复或跨包迁移功能。
+
+- **Expiry review:** Adds counts and filters for All, Expired, Urgent (3 or fewer whole days left) and Expiring soon (4–7 whole days left). Preserves snapshot order and record identifiers, distinguishes an empty review from an empty filtered result, and resets to All on refresh or reopen. Uses recorded dates only, not an assessment of actual product safety; does not change stock. Three synthetic Android 14 / API 34 scenarios passed in Chinese and English.
+- **Internal recovery foundation:** Adds a bounded logical snapshot document-writing foundation without a user-accessible backup export or restore route. This is not usable backup, restore or cross-package migration.
+
 ## [1.4.0] - 2026-11-13
 
 新增应用内更新：发现新版本后可一键下载安装。
@@ -182,7 +209,7 @@
 
 ## 版本说明
 
-- **1.4.x** —— 当前版本线，应用内更新
+- **1.4.x** —— 原包稳定版；v1.4.4 恢复按同意执行的更新检查，本次手动下载安装，独立 Next 已下架
 - **1.3.x** —— 「已用完」分区 + 双语补全
 - **1.2.x** —— 两级折叠与滚动指示条
 - **1.1.x** —— 中英双语

@@ -1,5 +1,8 @@
 package cn.levanll.inventory.ui
 
+import cn.levanll.inventory.MainActivity
+import cn.levanll.inventory.domain.OriginalUpdateCheckPolicy
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -22,6 +25,7 @@ import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -44,15 +48,15 @@ import kotlinx.coroutines.launch
  * 不加这一层标题栏会画到状态栏下面且点击被系统拦截。
  */
 @Composable
-fun MainScreen(vm: MainViewModel) {
+fun MainScreen(vm: MainViewModel,updateActivity:MainActivity?=null) {
     var currentTab by remember { mutableIntStateOf(0) }
+    var tabEpoch by remember { mutableStateOf(Any()) }
     var showInbound by remember { mutableStateOf(false) }
 
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val toast by vm.toast.collectAsState()
-    val settings by vm.settings.collectAsState()
-    val download by vm.download.collectAsState()
+    val update by vm.originalUpdater.state.collectAsState()
 
     LaunchedEffect(toast) {
         toast?.let {
@@ -70,7 +74,21 @@ fun MainScreen(vm: MainViewModel) {
         snackbarHost = { if (!showInbound) SnackbarHost(snackbar) },
         bottomBar = {
             if (!showInbound) {
-                BottomTabBar(currentTab) { currentTab = it }
+                BottomTabBar(currentTab) {
+                    if (currentTab != it) {
+                        val oldTab = currentTab
+                        if(oldTab==1&&it!=1)updateActivity?.clearUpdateSettingsParent()
+                        val oldDetail = vm.statsState.value.detail
+                        val nextEpoch = Any()
+                        tabEpoch = nextEpoch
+                        currentTab = it
+                        // Invalidate the old Stats route before any reentrant cleanup.
+                        if (oldTab == 1 && it != 1 && tabEpoch === nextEpoch &&
+                            currentTab == it && vm.statsState.value.detail === oldDetail) {
+                            vm.preemptStatsDetailForTabExit()
+                        }
+                    }
+                }
             }
         },
         containerColor = MaterialTheme.colorScheme.background
@@ -84,15 +102,22 @@ fun MainScreen(vm: MainViewModel) {
             when (currentTab) {
                 0 -> InventoryScreen(
                     vm = vm,
-                    onOpenInbound = { openInbound(it) }
+                    onOpenInbound = { openInbound(it) },
+                    isInboundShowing = { showInbound },
+                    isInventoryShowing = { currentTab == 0 }
                 )
                 else -> {
                     // 每次切到统计页都重载本月数据。
-                    // key 用 currentTab：切回来时 effect 会重新执行一次。
-                    LaunchedEffect(currentTab) {
+                    // Exact tab epoch also handles a rapid away-and-back transition.
+                    LaunchedEffect(currentTab, tabEpoch) {
                         if (currentTab == 1) vm.refreshStats()
                     }
-                    StatsScreen(vm = vm)
+                    val renderedTabEpoch = tabEpoch
+                    key(renderedTabEpoch) {
+                        StatsScreen(vm = vm, updateActivity=updateActivity, isStatsShowing = {
+                            currentTab == 1 && !showInbound && tabEpoch === renderedTabEpoch
+                        })
+                    }
                 }
             }
         }
@@ -158,64 +183,25 @@ fun MainScreen(vm: MainViewModel) {
         }
     }
 
-    // ==========================================================
-    // 更新相关弹窗
-    //
-    // 挂在 MainScreen 而不是某个 Tab：更新提示与当前在看哪个页面无关，
-    // 而且它可能在任意页面里被触发（设置面板里的手动检查）。
-    // ==========================================================
-
-    // 优先级最高：首次启动还没表态过。
-    // 必须同时满足"已从磁盘加载完"与"确实没表态"，否则冷启动第一帧会先闪
-    // 一下询问框再被真实值覆盖——用户明明同意/拒绝过，却每次都看到它，
-    // 还可能在那几百毫秒里误点。
-    if (settings.consentLoaded && settings.updateCheckEnabled == null) {
-        UpdateConsentDialog(
-            onAllow = { vm.setUpdateCheckEnabled(true) },
-            onDeny = { vm.setUpdateCheckEnabled(false) }
-        )
+    // Automatic checking still follows the legacy opt-in/throttle. Its
+    // notice is nonmodal, so inventory/expiry/delete/count decisions keep
+    // ownership; all explicit updater actions live in the Settings route.
+    val missingConsent=update.channelReady&&update.validConsent&&update.consent==OriginalUpdateCheckPolicy.Consent.MISSING
+    LaunchedEffect(missingConsent){
+        if(missingConsent)snackbar.showSnackbar(I18n.s(
+            "可在统计 → 设置选择是否自动检查更新。","Choose automatic update checks in Stats → Settings."),
+            duration=androidx.compose.material3.SnackbarDuration.Short)
     }
-
-    // 下载中 / 校验中的状态优先于「发现新版本」
-    when (val d = download) {
-        is DownloadUiState.Running -> UpdateDownloadDialog(
-            percent = d.percent,
-            done = d.done,
-            total = d.total,
-            onCancel = { vm.cancelUpdateDownload() }
-        )
-
-        DownloadUiState.Verifying -> UpdateVerifyingDialog()
-
-        is DownloadUiState.Failed -> UpdateFailedDialog(
-            message = d.message,
-            onRetry = {
-                vm.dismissDownloadError()
-                vm.startUpdateDownload()
-            },
-            onDismiss = { vm.dismissDownloadError() }
-        )
-
-        DownloadUiState.NeedInstallPermission -> UpdateNeedPermissionDialog(
-            onOpenSettings = {
-                vm.retryInstallAfterPermission()
-            },
-            onDismiss = { vm.dismissDownloadError() }
-        )
-
-        DownloadUiState.Idle -> {
-            // 没有下载任务时才显示「发现新版本」
-            val nv = settings.newVersion
-            if (nv != null && settings.updateCheckEnabled == true) {
-                NewVersionDialog(
-                    info = nv,
-                    currentVersion = settings.currentVersion,
-                    onUpdate = { vm.startUpdateDownload() },
-                    onLater = { vm.dismissUpdate() }
-                )
-            }
+    val candidate=update.candidate
+    LaunchedEffect(candidate){
+        if(candidate!=null){
+            val version=candidate.completion.candidate.descriptor.version
+            snackbar.showSnackbar(I18n.s("发现已验证的更新信息 v$version，请到统计 → 设置查看。",
+                "Verified update metadata for v$version. See Stats → Settings."),
+                duration=androidx.compose.material3.SnackbarDuration.Short)
         }
     }
+
 }
 
 @Composable

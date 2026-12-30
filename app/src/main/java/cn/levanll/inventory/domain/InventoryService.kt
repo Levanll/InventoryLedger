@@ -425,6 +425,12 @@ class InventoryService(private val db: AppDatabase) {
                     en = "This record was already reverted or does not exist"
                 )
 
+            if (rec.type == RecType.ADJUST && rec.reason == PhysicalCountAudit.REASON) throw AppException(
+                ErrCode.INVALID_ARG,
+                "实盘调整不能使用普通出入库撤销，请重新盘点。",
+                en = "A physical count correction cannot use normal movement undo. Count the item again."
+            )
+
             val cur = itemDao.getById(rec.itemId)
                 ?: throw AppException(
                     ErrCode.ITEM_NOT_FOUND,
@@ -468,14 +474,25 @@ class InventoryService(private val db: AppDatabase) {
      * 库存列表。
      * @param categoryId 选中分类；会展开成整棵子树（含三级）
      */
-    suspend fun search(kw: String, categoryId: Long?, offset: Int = 0): List<ItemWithCategory> {
+    suspend fun search(kw: String, categoryId: Long?, offset: Int = 0): List<ItemWithCategory> =
+        searchWithLimit(kw, categoryId, Constants.PAGE_SIZE, offset)
+
+    /** Read one fresh bounded prefix; never append an OFFSET page to old rows. */
+    internal suspend fun searchWindow(kw: String, categoryId: Long?, limit: Int): InventorySearchWindow<ItemWithCategory> {
+        require(InventoryWindowLimits.valid(limit))
+        return boundedInventoryWindow(searchWithLimit(kw, categoryId, limit + 1, 0), limit)
+    }
+
+    private suspend fun searchWithLimit(kw: String, categoryId: Long?, limit: Int, offset: Int): List<ItemWithCategory> {
         val escapedKeyword = escapeStockSearchLiteral(kw)
+        // Match the stored item barcode verbatim, not escaped LIKE text or a memo lookup.
+        val barcodeKeyword = kw.takeUnless { it.isBlank() }
         val now = System.currentTimeMillis()
         return if (categoryId == null) {
-            itemDao.search(escapedKeyword, 0, listOf(-1L), now, Constants.PAGE_SIZE, offset)
+            itemDao.search(escapedKeyword, barcodeKeyword, 0, listOf(-1L), now, limit, offset)
         } else {
             val ids = catDao.listDescendantIds(categoryId)
-            itemDao.search(escapedKeyword, 1, ids.ifEmpty { listOf(-1L) }, now, Constants.PAGE_SIZE, offset)
+            itemDao.search(escapedKeyword, barcodeKeyword, 1, ids.ifEmpty { listOf(-1L) }, now, limit, offset)
         }
     }
 
@@ -487,12 +504,14 @@ class InventoryService(private val db: AppDatabase) {
      */
     suspend fun listUsedUp(kw: String, categoryId: Long?): List<ItemWithCategory> {
         val escapedKeyword = escapeStockSearchLiteral(kw)
+        // Match the stored item barcode verbatim, not escaped LIKE text or a memo lookup.
+        val barcodeKeyword = kw.takeUnless { it.isBlank() }
         val now = System.currentTimeMillis()
         return if (categoryId == null) {
-            itemDao.listUsedUp(escapedKeyword, 0, listOf(-1L), now)
+            itemDao.listUsedUp(escapedKeyword, barcodeKeyword, 0, listOf(-1L), now)
         } else {
             val ids = catDao.listDescendantIds(categoryId)
-            itemDao.listUsedUp(escapedKeyword, 1, ids.ifEmpty { listOf(-1L) }, now)
+            itemDao.listUsedUp(escapedKeyword, barcodeKeyword, 1, ids.ifEmpty { listOf(-1L) }, now)
         }
     }
 

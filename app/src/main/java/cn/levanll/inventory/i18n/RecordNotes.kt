@@ -21,7 +21,8 @@ object RecordNotes {
         "列表快速加量" to "Quick add",
         "列表快速减量" to "Quick remove",
         "复用已归零条目" to "Reused zeroed item",
-        "从已用完恢复" to "Restored from used-up"
+        "从已用完恢复" to "Restored from used-up",
+        "实盘调整" to "Physical count correction"
     )
 
     /** 英文键 → 中文（写入新记录用英文，显示回中文时用这张表） */

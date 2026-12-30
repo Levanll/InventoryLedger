@@ -25,7 +25,7 @@ class RestoreUsedUpRoomTest {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         check(args.getString("disposableEmulator") == "true" &&
             Build.VERSION.SDK_INT == 34 && Build.FINGERPRINT.contains("sdk_gphone") &&
-            context.packageName == "cn.levanll.inventory" &&
+            context.packageName == "cn.levanll.inventory.next" &&
             (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
             "Run only on a fresh disposable API 34 Google Android emulator with a debug APK"
         }

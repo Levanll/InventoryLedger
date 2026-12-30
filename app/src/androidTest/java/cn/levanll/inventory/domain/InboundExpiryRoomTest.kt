@@ -1,6 +1,7 @@
 package cn.levanll.inventory.domain
 
 import android.os.Build
+import android.content.pm.ApplicationInfo
 import androidx.room.Room
 import androidx.test.platform.app.InstrumentationRegistry
 import cn.levanll.inventory.data.db.AppDatabase
@@ -19,11 +20,13 @@ class InboundExpiryRoomTest {
     // gradle :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.disposableEmulator=true
     private fun withTestRoom(test: suspend (AppDatabase, InventoryService) -> Unit) {
         val args = InstrumentationRegistry.getArguments()
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
         check(args.getString("disposableEmulator") == "true" &&
-            Build.VERSION.SDK_INT == 34 && Build.FINGERPRINT.contains("sdk_gphone")) {
+            Build.VERSION.SDK_INT == 34 && Build.FINGERPRINT.contains("sdk_gphone") &&
+            context.packageName == "cn.levanll.inventory.next" &&
+            (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
             "Run only on a fresh disposable API 34 Google Android emulator"
         }
-        val context = InstrumentationRegistry.getInstrumentation().targetContext
         val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
         try {
             runBlocking { test(db, InventoryService(db)) }

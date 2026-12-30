@@ -15,8 +15,25 @@ class UpdatePackageIdentityTest {
             assertFalse(isExpectedNewerUpdate(name, installed, UpdatePackageIdentity(name, code)))
         }
         assertFalse(isExpectedNewerUpdate(name, installed, UpdatePackageIdentity("other.app", 7L)))
+        assertFalse(isExpectedNewerUpdate(name, installed, UpdatePackageIdentity("cn.levanll.inventory.next", 999L)))
+        assertFalse(isExpectedNewerUpdate(name, UpdatePackageIdentity("cn.levanll.inventory.next", 6L),
+            UpdatePackageIdentity(name, 7L)))
         assertFalse(isExpectedNewerUpdate(name, UpdatePackageIdentity("other.app", 6L),
             UpdatePackageIdentity(name, 7L)))
+    }
+
+    @Test
+    fun originalCandidateRequiresOriginalPackageAndStrictlyNewerCode() {
+        val candidate = UpdatePackageIdentity(name, 10L)
+        for (old in listOf(6L, 8L)) {
+            val current = UpdatePackageIdentity(name, old)
+            assertTrue(isExpectedNewerUpdate(name, current, candidate))
+            assertFalse(isExpectedNewerUpdate(name, current,
+                UpdatePackageIdentity("cn.levanll.inventory.next", 10L)))
+        }
+        assertFalse(isExpectedNewerUpdate(name, UpdatePackageIdentity("cn.levanll.inventory.next", 9L), candidate))
+        assertFalse(isExpectedNewerUpdate(name, candidate, candidate))
+        assertFalse(isExpectedNewerUpdate(name, candidate, UpdatePackageIdentity(name, 8L)))
     }
 
     @Test

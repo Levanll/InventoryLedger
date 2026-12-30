@@ -35,7 +35,7 @@ class BarcodeRenameGuardRoomTest {
         val inst = InstrumentationRegistry.getInstrumentation()
         check(InstrumentationRegistry.getArguments().getString("disposableEmulator") == "true" &&
             Build.FINGERPRINT.contains("sdk_gphone") && Build.VERSION.SDK_INT == 34 &&
-            inst.targetContext.packageName == "cn.levanll.inventory" &&
+            inst.targetContext.packageName == "cn.levanll.inventory.next" &&
             (inst.targetContext.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0)
         val db = Room.inMemoryDatabaseBuilder(inst.targetContext, AppDatabase::class.java).build()
         try {

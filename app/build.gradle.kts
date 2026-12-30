@@ -1,50 +1,27 @@
-import java.util.Properties
-
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("com.google.devtools.ksp")
 }
 
-/**
- * 签名配置从 keystore/keystore.properties 读取，不写死在脚本里。
- * 该文件已在 .gitignore 中排除，不会随代码分发。
- */
-val keystorePropsFile = rootProject.file("keystore/keystore.properties")
-val keystoreProps = Properties().apply {
-    if (keystorePropsFile.exists()) {
-        keystorePropsFile.inputStream().use { load(it) }
-    }
-}
+// Original-package release candidates are deliberately unsigned. The local owner-controlled
+// signing step is separate from Gradle and must verify the exact final APK.
+// Never read keystore configuration or place signing credentials in AGP outputs.
 
 android {
     namespace = "cn.levanll.inventory"
     compileSdk = 34
 
     defaultConfig {
+        // Original package, for normal same-signer in-place updates.
         applicationId = "cn.levanll.inventory"
         minSdk = 24
         targetSdk = 34
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        versionCode = 6
-        versionName = "1.4.0"
+        versionCode = 10
+        versionName = "1.4.4"
 
         vectorDrawables { useSupportLibrary = true }
-    }
-
-    signingConfigs {
-        create("release") {
-            if (keystorePropsFile.exists()) {
-                storeFile = rootProject.file(keystoreProps.getProperty("storeFile"))
-                storePassword = keystoreProps.getProperty("storePassword")
-                keyAlias = keystoreProps.getProperty("keyAlias")
-                keyPassword = keystoreProps.getProperty("keyPassword")
-            }
-            // 使用 v2 + v3 签名，兼容 Android 7.0 与 11+
-            enableV1Signing = true
-            enableV2Signing = true
-            enableV3Signing = true
-        }
     }
 
     buildTypes {
@@ -56,7 +33,7 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            signingConfig = signingConfigs.getByName("release")
+            signingConfig = null
             isDebuggable = false
         }
         debug {
@@ -77,12 +54,26 @@ android {
     packaging {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
+            // Preserve upstream dependency notices instead of dropping them.
+            merges += setOf("/META-INF/LICENSE", "/META-INF/LICENSE.txt",
+                "/META-INF/NOTICE", "/META-INF/NOTICE.txt", "/META-INF/DEPENDENCIES")
         }
     }
 }
 
 dependencies {
     testImplementation("junit:junit:4.13.2")
+    // Strict original HTTPS wire uses only the pinned Core5 HTTP/1 codec.
+    // No HttpClient5 (JDK-only socket initializer), optional codecs or H2.
+    implementation("org.apache.httpcomponents.core5:httpcore5:5.4.4") {
+        version { strictly("5.4.4") }
+    }
+    implementation("org.slf4j:slf4j-api:1.7.36") {
+        version { strictly("1.7.36") }
+    }
+    runtimeOnly("org.slf4j:slf4j-nop:1.7.36") {
+        version { strictly("1.7.36") }
+    }
     androidTestImplementation(platform("androidx.compose:compose-bom:2024.06.00"))
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")
     androidTestImplementation("androidx.test:runner:1.6.2")

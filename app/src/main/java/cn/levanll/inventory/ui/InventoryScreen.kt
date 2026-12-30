@@ -5,6 +5,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.PaddingValues
@@ -33,12 +34,17 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -47,13 +53,24 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import cn.levanll.inventory.i18n.I18n
@@ -70,8 +87,50 @@ import cn.levanll.inventory.data.dao.CategoryStat
 import cn.levanll.inventory.data.dao.ItemWithCategory
 import cn.levanll.inventory.domain.Constants
 import cn.levanll.inventory.domain.ExpiryStatus
+import kotlinx.coroutines.flow.collect
 
 private const val USED_UP_ADD_QUANTITY = 1.0
+
+@Composable
+private fun InventoryWindowStatus(
+    presentation: InventoryWindowPresentation,
+    count: Int,
+    enabled: Boolean,
+    onMore: () -> Unit
+) {
+    val message = when (presentation) {
+        InventoryWindowPresentation.HIDDEN -> return
+        InventoryWindowPresentation.MORE -> I18n.s(
+            "已加载 ${count} 项有库存商品。读取时还有更多匹配项。",
+            "${count} in-stock entries loaded. More matches found in that read."
+        )
+        InventoryWindowPresentation.CAP -> I18n.s(
+            "已加载 ${count} 项有库存商品（显示上限）。读取时还有更多匹配项。请缩小搜索范围或分类筛选。",
+            "${count} in-stock entries loaded (limit). More matches found in that read. Refine search or category."
+        )
+    }
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Text(
+            message,
+            modifier = Modifier.fillMaxWidth(),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.bodyMedium
+        )
+        if (presentation == InventoryWindowPresentation.MORE) {
+            TextButton(
+                onClick = onMore,
+                enabled = enabled,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+            ) {
+                Text(
+                    I18n.s("显示更多", "Show more"),
+                    modifier = Modifier.fillMaxWidth(),
+                    textAlign = TextAlign.Center
+                )
+            }
+        }
+    }
+}
 
 /**
  * 库存总览
@@ -84,9 +143,17 @@ private const val USED_UP_ADD_QUANTITY = 1.0
 @Composable
 fun InventoryScreen(
     vm: MainViewModel,
-    onOpenInbound: (Long?) -> Unit
+    onOpenInbound: (Long?) -> Unit,
+    isInboundShowing: () -> Boolean = { false },
+    isInventoryShowing: () -> Boolean = { true }
 ) {
     val state by vm.inventory.collectAsState()
+    val windowEntry = remember(vm) { InventoryWindowEntryLifetime() }
+    val inventoryVisibility = rememberUpdatedState(isInventoryShowing)
+    DisposableEffect(windowEntry) {
+        windowEntry.attach()
+        onDispose { windowEntry.dispose() }
+    }
     // Both surfaces describe the same moment for this inventory snapshot.
     val expiryAsOfMillis = remember(state.items, state.expiredOnLaunch) {
         System.currentTimeMillis()
@@ -95,9 +162,206 @@ fun InventoryScreen(
     var dismissExpiring by remember { mutableStateOf(false) }
     var pendingDelete by remember { mutableStateOf<ItemWithCategory?>(null) }
     var pendingUsedUpDelete by remember { mutableStateOf<ItemWithCategory?>(null) }
+    val countDialog by vm.physicalCountDialog.collectAsState()
+    val restockScope = rememberCoroutineScope()
+    val inboundVisibility = rememberUpdatedState(isInboundShowing)
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val picker = remember(vm, restockScope, lifecycle) {
+        HierarchyPickerController(restockScope, { vm.inventory.value }, vm::readCategoryHierarchy,
+            vm::applyHierarchySelection, clearSelection = { displayed ->
+                if (vm.inventory.value !== displayed || displayed.hierarchySelection == null) false
+                else { vm.setCategory(null); true }
+            })
+    }
+    val pickerState by picker.state.collectAsState()
+    var pickerEpoch by remember(picker) { mutableStateOf<Any?>(null) }
+    DisposableEffect(picker, lifecycle) {
+        picker.attach()
+        fun syncPickerLifecycle() {
+            if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) pickerEpoch = picker.resume()
+            else { picker.pause(); pickerEpoch = null }
+        }
+        val observer = LifecycleEventObserver { _, _ -> syncPickerLifecycle() }
+        syncPickerLifecycle()
+        lifecycle.addObserver(observer)
+        onDispose {
+            lifecycle.removeObserver(observer)
+            picker.dispose()
+        }
+    }
+    val restock = remember(vm, restockScope, picker) {
+        RestockDialogController(restockScope, vm::readRestockNeeds, vm::readExpiryReview) {
+            vm.inventory.value.allowsRestockAfterExpiry && picker.isClosed() &&
+                !inboundVisibility.value() && inventoryModalPriority(
+                vm.physicalCountDialog.value != CountDialogState.Closed,
+                pendingDelete != null, pendingUsedUpDelete != null,
+                vm.inventory.value.expiredOnLaunch.isNotEmpty()
+            ) == InventoryModalPriority.NONE
+        }
+    }
+    val restockState by restock.state.collectAsState()
+    val inboundShowing = isInboundShowing()
+    val inventoryShowing = isInventoryShowing()
+    var journalResumed by remember(lifecycle) {
+        mutableStateOf(lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
+    }
+    val journal = remember(vm, restockScope, restock, lifecycle, picker) {
+        ItemJournalUiController(restockScope, vm::readItemJournal, { vm.inventory.value }) {
+            lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
+                inventoryVisibility.value() && !inboundVisibility.value() &&
+                vm.inventory.value.allowsRestockAfterExpiry && restock.isClosed() && picker.isClosed() &&
+                inventoryModalPriority(
+                    vm.physicalCountDialog.value != CountDialogState.Closed,
+                    pendingDelete != null, pendingUsedUpDelete != null,
+                    vm.inventory.value.expiredOnLaunch.isNotEmpty()
+                ) == InventoryModalPriority.NONE
+        }
+    }
+    val journalState by journal.state.collectAsState()
+    var journalEpoch by remember(journal) { mutableStateOf<Any?>(null) }
+    DisposableEffect(journal, lifecycle) {
+        journal.attach()
+        fun syncJournalLifecycle() {
+            val resumed = lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+            if (resumed) {
+                journalEpoch = journal.resume()
+                journalResumed = true
+            } else {
+                journal.pause()
+                journalEpoch = null
+                journalResumed = false
+            }
+        }
+        val observer = LifecycleEventObserver { _, _ -> syncJournalLifecycle() }
+        syncJournalLifecycle()
+        lifecycle.addObserver(observer)
+        onDispose {
+            lifecycle.removeObserver(observer)
+            journal.dispose()
+        }
+    }
+    // Fresh owner checks, including updates that arrive independently of clicks.
+    LaunchedEffect(vm, journal) { vm.inventory.collect { journal.preemptIfIneligible() } }
+    LaunchedEffect(vm, journal) { vm.physicalCountDialog.collect { journal.preemptIfIneligible() } }
+    LaunchedEffect(restock, journal) { restock.state.collect { journal.preemptIfIneligible() } }
+    LaunchedEffect(vm, picker) { vm.inventory.collect { picker.preemptIfIneligible() } }
+    LaunchedEffect(vm, picker) { vm.physicalCountDialog.collect { picker.preemptIfIneligible() } }
+    LaunchedEffect(restock, picker) { restock.state.collect { picker.preemptIfIneligible() } }
+    LaunchedEffect(journal, picker) { journal.state.collect { picker.preemptIfIneligible() } }
+    DisposableEffect(restock) { onDispose { restock.dispose() } }
+    LaunchedEffect(restock, inboundShowing) {
+        if (isInboundShowing()) restock.preempt()
+    }
+    // Observe the actual VM state, not just the last composed value.
+    LaunchedEffect(vm, restock) {
+        vm.inventory.collect {
+            if (!vm.inventory.value.allowsRestockAfterExpiry && !restock.isClosed()) restock.preempt()
+        }
+    }
+    LaunchedEffect(vm, restock) {
+        vm.physicalCountDialog.collect { if (vm.physicalCountDialog.value != CountDialogState.Closed) restock.preempt() }
+    }
+    val priority = inventoryModalPriority(
+        countDialog != CountDialogState.Closed, pendingDelete != null,
+        pendingUsedUpDelete != null, state.expiredOnLaunch.isNotEmpty()
+    )
+    LaunchedEffect(journal, priority, inboundShowing, inventoryShowing, journalResumed, journalEpoch) {
+        journal.preemptIfIneligible()
+    }
+    LaunchedEffect(picker, priority, inboundShowing, inventoryShowing, pickerEpoch) {
+        picker.preemptIfIneligible()
+    }
+    val renderedEntry = HierarchyScreenEntry(state, pickerEpoch)
+    fun livePriority(): InventoryModalPriority = inventoryModalPriority(
+        vm.physicalCountDialog.value != CountDialogState.Closed,
+        pendingDelete != null, pendingUsedUpDelete != null, vm.inventory.value.expiredOnLaunch.isNotEmpty()
+    )
+    fun canContinuePicker(): Boolean =
+        lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
+            inventoryVisibility.value() && !inboundVisibility.value() &&
+            vm.inventory.value.allowsRestockAfterExpiry && livePriority() == InventoryModalPriority.NONE &&
+            restock.isClosed() && journal.isClosed()
+    fun hierarchyLive(): HierarchyScreenLive = HierarchyScreenLive(
+        vm.inventory.value, picker.currentEpoch(), inventoryVisibility.value(), inboundVisibility.value(),
+        lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED),
+        livePriority() == InventoryModalPriority.NONE && restock.isClosed() && journal.isClosed()
+    )
+    val pickerEntryEnabled = state.allowsRestockAfterExpiry && !inboundShowing && inventoryShowing &&
+        pickerEpoch != null && priority == InventoryModalPriority.NONE &&
+        restockState === RestockDialogState.Closed && journalState === ItemJournalUiState.Closed &&
+        pickerState === HierarchyPickerState.Closed
+    val reviewEntryEnabled = state.allowsRestockAfterExpiry && !inboundShowing &&
+        priority == InventoryModalPriority.NONE && restockState === RestockDialogState.Closed &&
+        journalState === ItemJournalUiState.Closed && pickerState === HierarchyPickerState.Closed
+    val countEntryEnabled = priority == InventoryModalPriority.NONE &&
+        restockState === RestockDialogState.Closed && state.ownsVisibleRows && !inboundShowing &&
+        journalState === ItemJournalUiState.Closed && pickerState === HierarchyPickerState.Closed
+    val journalEntryEnabled = reviewEntryEnabled && state.ownsVisibleRows &&
+        !state.loading && !state.filterLoadFailed && inventoryShowing && journalResumed && journalEpoch != null
+    // Direct callbacks are not already-authorized asynchronous stock outcomes.
+    // Re-read every modal/overlay gate at the callback, not a composed boolean.
+    fun canStartInventoryAction(): Boolean =
+        picker.isClosed() && journal.isClosed() && restock.isClosed() && !isInboundShowing() && inventoryModalPriority(
+            vm.physicalCountDialog.value != CountDialogState.Closed,
+            pendingDelete != null, pendingUsedUpDelete != null,
+            vm.inventory.value.expiredOnLaunch.isNotEmpty()
+        ) == InventoryModalPriority.NONE
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        Column(modifier = Modifier.fillMaxSize()) {
+    // Direct callback admission is distinct from pure render/priority checks.
+    fun admitAction(action: HierarchyScreenAction, requireOldGate: Boolean = false): Boolean =
+        picker.isClosed() && (!requireOldGate || canStartInventoryAction()) &&
+            hierarchyScreenAllows(renderedEntry, hierarchyLive(), action) && picker.admitCompetingAction()
+    fun admitRow(entry: HierarchyScreenEntry, row: ItemJournalEntry?): Boolean =
+        canStartInventoryAction() && hierarchyScreenAllowsRow(entry, row, hierarchyLive()) &&
+            picker.admitCompetingAction()
+    fun admitGroup(entry: HierarchyScreenEntry, group: HierarchyScreenGroup?): Boolean =
+        picker.isClosed() && hierarchyScreenAllowsGroup(entry, group, hierarchyLive()) &&
+            picker.admitCompetingAction()
+    // Existing current modal decisions can preempt a picker; stale callbacks
+    // cannot act beneath a new picker. When closed retain their prior behavior.
+    fun pickerAllowsExistingModal(isCurrent: () -> Boolean): Boolean {
+        if (!hierarchyScreenAllowsExistingModal(renderedEntry, hierarchyLive(), isCurrent())) return false
+        if (!picker.isClosed()) {
+            if (!isCurrent()) return false
+            picker.preempt()
+            if (!picker.isClosed() || !isCurrent() ||
+                !hierarchyScreenAllowsExistingModal(renderedEntry, hierarchyLive(), true)) return false
+        }
+        return if (isCurrent()) picker.admitCompetingAction() else picker.isClosed()
+    }
+    fun currentDeleteDecision(expected: InventoryModalPriority, target: ItemWithCategory): Boolean =
+        livePriority() == expected && when (expected) {
+            InventoryModalPriority.ZERO_DELETE -> pendingDelete === target
+            InventoryModalPriority.USED_DELETE -> pendingUsedUpDelete === target
+            else -> false
+        }
+    fun currentCountDecision(owner: Long): Boolean {
+        val current = vm.physicalCountDialog.value
+        return current != CountDialogState.Closed && current.owner == owner &&
+            livePriority() == InventoryModalPriority.COUNT
+    }
+
+    // A retained old confirmation callback cannot act under the new journal.
+    // A genuine higher-priority current decision may first preempt it; keep
+    // all pre-existing decision behavior when the journal is already closed.
+    fun journalAllowsExistingDecision(expected: InventoryModalPriority, target: ItemWithCategory): Boolean {
+        fun currentDecision() = currentDeleteDecision(expected, target)
+        if (!pickerAllowsExistingModal(::currentDecision)) return false
+        if (journal.isClosed()) return true
+        if (!currentDecision()) return false
+        journal.preemptIfIneligible()
+        return picker.isClosed() && journal.isClosed() && currentDecision() &&
+            hierarchyScreenAllowsExistingModal(renderedEntry, hierarchyLive(), true)
+    }
+
+    fun openInboundIfClosed(id: Long?) {
+        if (admitAction(HierarchyScreenAction.GLOBAL, requireOldGate = true)) onOpenInbound(id)
+    }
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        // Keep the scrolling/header area separate from the fixed Add action.
+        // The Scaffold already reserves the bottom navigation bar.
+        Column(modifier = Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
             // 标题栏
             Row(
                 modifier = Modifier
@@ -131,7 +395,7 @@ fun InventoryScreen(
                     fontWeight = FontWeight.Medium,
                     color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier
-                        .clickable { I18n.toggle() }
+                        .clickable { if (admitAction(HierarchyScreenAction.GLOBAL)) I18n.toggle() }
                         .padding(start = 10.dp, top = 6.dp, bottom = 6.dp, end = 2.dp)
                 )
             }
@@ -139,21 +403,26 @@ fun InventoryScreen(
             // 搜索
             OutlinedTextField(
                 value = state.keyword,
-                onValueChange = { vm.setKeyword(it) },
+                onValueChange = { if (admitAction(HierarchyScreenAction.SEARCH)) vm.setKeyword(it) },
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp)
-                    .height(52.dp),
-                placeholder = { Text(I18n.s("搜索名称或规格", "Search name or spec"), fontSize = 14.sp) },
+                    .heightIn(min = 52.dp),
+                placeholder = {
+                    Text(
+                        I18n.s("名称/规格/完整条码", "Name/spec/full barcode"),
+                        modifier = Modifier.fillMaxWidth(),
+                        fontSize = 14.sp
+                    )
+                },
                 leadingIcon = { Icon(Icons.Default.Search, null, modifier = Modifier.size(18.dp)) },
                 trailingIcon = {
                     if (state.keyword.isNotEmpty()) {
-                        Icon(
-                            Icons.Default.Close, I18n.s("清空", "Clear"),
-                            modifier = Modifier
-                                .size(18.dp)
-                                .clickable { vm.setKeyword("") }
-                        )
+                        IconButton(onClick = {
+                            if (admitAction(HierarchyScreenAction.DISCRETE)) vm.setKeyword("")
+                        }, modifier = Modifier.size(48.dp)) {
+                            Icon(Icons.Default.Close, I18n.s("清空", "Clear"), modifier = Modifier.size(18.dp))
+                        }
                     }
                 },
                 singleLine = true,
@@ -167,9 +436,14 @@ fun InventoryScreen(
             )
 
             Spacer(Modifier.height(8.dp))
+            HierarchyPickerEntryButton(renderedEntry.displayed.hierarchySelection, pickerEntryEnabled) {
+                renderedEntry.epoch?.let { epoch ->
+                    picker.open(HierarchyPickerEntry(renderedEntry.displayed, epoch), ::canContinuePicker)
+                }
+            }
 
             // 一级分类 chips
-            if (state.cats.size >= 2 || state.selectedCat != null) {
+            if (hierarchyShowsRootChips(state)) {
                 LazyRow(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -178,9 +452,13 @@ fun InventoryScreen(
                     contentPadding = PaddingValues(horizontal = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    item { Chip(I18n.s("全部", "All"), state.selectedCat == null) { vm.setCategory(null) } }
-                    items(state.cats, key = { it.id }) { c: CategoryStat ->
-                        Chip(CategoryNames.of(c.name), state.selectedCat == c.id) { vm.setCategory(c.id) }
+                    item { Chip(I18n.s("全部", "All"), hierarchyAllSelected(renderedEntry.displayed)) {
+                        if (admitAction(HierarchyScreenAction.DISCRETE)) vm.setCategory(null)
+                    } }
+                    items(renderedEntry.displayed.cats, key = { it.id }) { c: CategoryStat ->
+                        Chip(CategoryNames.of(c.name), hierarchyRootSelected(renderedEntry.displayed, c.id)) {
+                            if (admitAction(HierarchyScreenAction.DISCRETE)) vm.setCategory(c.id)
+                        }
                     }
                 }
             }
@@ -193,7 +471,7 @@ fun InventoryScreen(
                         "${state.expiringCount} expiring or expired"
                     ),
                     tint = MaterialTheme.colorScheme.error,
-                    onDismiss = { dismissExpiring = true }
+                    onDismiss = { if (admitAction(HierarchyScreenAction.GLOBAL)) dismissExpiring = true }
                 )
             } else if (state.lowCount > 0 && !dismissLow) {
                 HintBar(
@@ -202,7 +480,7 @@ fun InventoryScreen(
                         "${state.lowCount} low on stock"
                     ),
                     tint = Color(0xFFE8940A),
-                    onDismiss = { dismissLow = true }
+                    onDismiss = { if (admitAction(HierarchyScreenAction.GLOBAL)) dismissLow = true }
                 )
             }
 
@@ -227,20 +505,35 @@ fun InventoryScreen(
                                 .padding(start = 8.dp)
                                 .widthIn(max = 180.dp)
                                 .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(10.dp))
-                                .clickable { onOpenInbound(r.id) }
+                                .clickable { openInboundIfClosed(r.id) }
                                 .padding(horizontal = 8.dp, vertical = 4.dp)
                         )
                     }
                 }
             }
 
-            val emptyPresentation = inventoryEmptyPresentation(
-                hasInStock = state.items.isNotEmpty(),
-                hasUsedUp = state.usedUp.isNotEmpty(),
-                keyword = state.keyword,
-                selectedCategory = state.selectedCat
-            )
+            val emptyPresentation = hierarchyEmptyPresentation(state)
             when {
+                state.filterLoadFailed && state.hierarchySelection != null -> {
+                    Column(Modifier.fillMaxSize().padding(16.dp).verticalScroll(rememberScrollState()),
+                        horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(hierarchyInventoryFailureMessage(state.hierarchyFailure),
+                            Modifier.fillMaxWidth().testTag("hierarchy-picker.inventory-error"),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+                        if (hierarchyFailureCanRetry(state)) TextButton(
+                            onClick = { if (admitAction(HierarchyScreenAction.DISCRETE)) vm.refreshInventory() },
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("hierarchy-picker.inventory-retry")
+                        ) {
+                            Text(I18n.s("重试", "Retry"), Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
+                        }
+                        TextButton(
+                            onClick = { if (admitAction(HierarchyScreenAction.DISCRETE)) vm.setCategory(null) },
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("hierarchy-picker.inventory-clear")
+                        ) {
+                            Text(I18n.s("清除分类筛选", "Clear category filter"), Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
+                        }
+                    }
+                }
                 state.filterLoadFailed -> {
                     Box(Modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.Center) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -249,7 +542,7 @@ fun InventoryScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 textAlign = androidx.compose.ui.text.style.TextAlign.Center
                             )
-                            TextButton(onClick = vm::refreshInventory) {
+                            TextButton(onClick = { if (admitAction(HierarchyScreenAction.DISCRETE)) vm.refreshInventory() }) {
                                 Text(I18n.s("重试", "Retry"))
                             }
                         }
@@ -269,14 +562,22 @@ fun InventoryScreen(
                     }
                 }
                 emptyPresentation == InventoryEmptyPresentation.FIRST_ITEM ->
-                    EmptyState(I18n.s("还没有商品", "No items yet"), I18n.s("立即入库", "Add now")) { onOpenInbound(null) }
+                    EmptyState(I18n.s("还没有商品", "No items yet"), I18n.s("立即入库", "Add now")) { openInboundIfClosed(null) }
                 else -> {
                     val listState = rememberLazyListState()
+                    // Capture the exact rendered snapshot, not the delegated live state
+                    // inside the asynchronous LazyColumn item content or its callback.
+                    val displayed = renderedEntry.displayed
+                    val displayedJournalEpoch = journalEpoch
+                    val windowPresentation = inventoryWindowPresentation(displayed)
+                    val windowEntryEnabled = priority == InventoryModalPriority.NONE &&
+                        restockState === RestockDialogState.Closed && !inboundShowing && isInventoryShowing() &&
+                        journalState === ItemJournalUiState.Closed && pickerState === HierarchyPickerState.Closed
 
                     // items 已按分类树排好序（一级→二级→三级），
                     // groupBy 保持插入顺序，嵌套两层即得到正确的两级分组。
-                    val groups = remember(state.items) {
-                        state.items.groupBy { it.catL1 ?: "" }
+                    val groups = remember(displayed.items) {
+                        displayed.items.groupBy { it.catL1 ?: "" }
                             .mapValues { (_, rows) -> rows.groupBy { it.catL2 ?: "" } }
                     }
 
@@ -287,15 +588,34 @@ fun InventoryScreen(
                                 .fillMaxSize()
                                 .padding(start = 16.dp, end = 16.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
-                            // 底部留白 = FAB 底边距 88 + FAB 高度 56 + 呼吸 8 = 152。
-                            // 原来是 96，只够让最后一项露出，但会被 FAB 压住右侧按钮
-                            // （「已用完」行的「删除」就点不到）。
-                            contentPadding = PaddingValues(top = 8.dp, bottom = 152.dp)
+                            // The dedicated Add footer is outside the list viewport.
+                            // Only ordinary spacing is needed inside the list.
+                            contentPadding = PaddingValues(top = 8.dp, bottom = 8.dp)
                         ) {
+                            if (windowPresentation != InventoryWindowPresentation.HIDDEN) {
+                                item(key = "inventory_window_status") {
+                                    InventoryWindowStatus(
+                                        presentation = windowPresentation,
+                                        count = displayed.items.size,
+                                        enabled = windowEntryEnabled,
+                                        onMore = {
+                                            windowEntry.requestMore(
+                                                displayed, vm.inventory.value,
+                                                inventoryVisibility.value(), canStartInventoryAction() &&
+                                                    hierarchyScreenAllows(renderedEntry, hierarchyLive(), HierarchyScreenAction.DISCRETE),
+                                                { exact -> if (picker.admitCompetingAction()) vm.showMoreInventory(exact) }
+                                            )
+                                        }
+                                    )
+                                }
+                            }
+
                             groups.forEach { (rootName, subGroups) ->
                                 val allRows = subGroups.values.flatten()
                                 val rootId = allRows.firstOrNull()?.catL1Id
-                                val rootCollapsed = rootId != null && rootId in state.collapsedRoots
+                                val rootCollapsed = rootId != null && rootId in displayed.collapsedRoots
+                                val rootGroup = if (displayed.hierarchySelection != null)
+                                    hierarchyScreenGroup(renderedEntry, allRows, rootId) else null
 
                                 if (rootName.isNotEmpty()) {
                                     item(key = "h1_$rootName") {
@@ -304,7 +624,7 @@ fun InventoryScreen(
                                             count = allRows.size,
                                             collapsed = rootCollapsed,
                                             level = 1,
-                                            onToggle = { rootId?.let { vm.toggleGroup(it) } }
+                                            onToggle = { rootId?.let { if (admitGroup(renderedEntry, rootGroup)) vm.toggleGroup(it) } }
                                         )
                                     }
                                 }
@@ -313,7 +633,9 @@ fun InventoryScreen(
                                     subGroups.forEach { (subName, rows) ->
                                         val subId = rows.firstOrNull()?.catL2Id
                                         val subCollapsed =
-                                            subId != null && subId in state.collapsedRoots
+                                            subId != null && subId in displayed.collapsedRoots
+                                        val subGroup = if (displayed.hierarchySelection != null && subId != null)
+                                            hierarchyScreenGroup(renderedEntry, rows, rootId, subId) else null
 
                                         if (subName.isNotEmpty()) {
                                             item(key = subgroupHeaderKey(rootName, subName)) {
@@ -322,32 +644,52 @@ fun InventoryScreen(
                                                     count = rows.size,
                                                     collapsed = subCollapsed,
                                                     level = 2,
-                                                    onToggle = { subId?.let { vm.toggleGroup(it) } }
+                                                    onToggle = { subId?.let { if (admitGroup(renderedEntry, subGroup)) vm.toggleGroup(it) } }
                                                 )
                                             }
                                         }
 
                                         if (!subCollapsed) {
                                             items(rows, key = { it.id }) { item ->
+                                                val scopeRow = if (displayed.hierarchySelection != null)
+                                                    hierarchyScreenRow(renderedEntry, item, JournalRowSource.ACTIVE) else null
                                                 // 商品行跟着二级分类缩进。
                                                 // 不缩进会让商品卡片与一级标题左对齐，
                                                 // 看起来像是「属于整个数码配件」而不是「属于线材」，
                                                 // 层级关系就断了。
-                                                Box(
-                                                    modifier = Modifier.padding(start = 14.dp)
+                                                Column(
+                                                    modifier = Modifier.fillMaxWidth().padding(start = 14.dp)
                                                 ) {
                                                     ItemRowWithStepper(
                                                         item = item,
                                                         expiryAsOfMillis = expiryAsOfMillis,
-                                                        onOpen = { onOpenInbound(item.id) },
+                                                        onOpen = { if (admitRow(renderedEntry, scopeRow)) onOpenInbound(item.id) },
                                                         onMinus = { amount ->
-                                                            vm.adjustQty(item.id, -amount) { zero -> pendingDelete = zero }
+                                                            if (admitRow(renderedEntry, scopeRow)) {
+                                                                vm.adjustQty(item.id, -amount) { zero ->
+                                                                    // This async result belongs to an already
+                                                                    // committed authorized stock action.
+                                                                    // Establish priority before cancelling Restock.
+                                                                    pendingDelete = zero
+                                                                    picker.preempt()
+                                                                    restock.preempt()
+                                                                    journal.preemptIfIneligible()
+                                                                }
+                                                            }
                                                         },
                                                         onPlus = {
                                                             val step = Constants.stepOfUnit(item.unit)
-                                                            vm.adjustQty(item.id, step)
-                                                        }
+                                                            if (admitRow(renderedEntry, scopeRow)) vm.adjustQty(item.id, step)
+                                                        },
+                                                        countEnabled = countEntryEnabled && item.quantity.isFinite() && item.quantity >= 0.0,
+                                                        onCount = { if (admitRow(renderedEntry, scopeRow)) vm.openPhysicalCount(scopeRow?.row ?: item) }
                                                     )
+                                                    val journalEntry = journalEntryForRenderedRow(displayed, item, JournalRowSource.ACTIVE, displayedJournalEpoch)
+                                                    ItemJournalEntryButton(item, journalEntryEnabled && journalEntry != null) {
+                                                        journalEntry?.let {
+                                                            if (admitRow(renderedEntry, scopeRow)) journal.open(it)
+                                                        }
+                                                    }
                                                 }
                                             }
                                         }
@@ -359,24 +701,60 @@ fun InventoryScreen(
                             //
                             // 放在主列表之后，默认折叠。这样「保留记录」有了可见的落点，
                             // 又不把历史条目混进「现在有什么」的主视图。
-                            if (state.usedUp.isNotEmpty()) {
+                            if (displayed.usedUp.isNotEmpty()) {
+                                inventoryRetainedOnlyFilterCount(displayed)?.let { count ->
+                                    item(key = "usedup_filter_hint") {
+                                        Text(
+                                            I18n.s("本次读取没有匹配的在库商品。已用完记录匹配数：$count。",
+                                                "This read found no in-stock matches. Retained used-up matches: $count."),
+                                            modifier = Modifier.fillMaxWidth().testTag("inventory.used-up-only-hint"),
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant, onTextLayout = {}
+                                        )
+                                    }
+                                    if (!displayed.usedUpExpanded) {
+                                        item(key = "usedup_filter_hint_expand") {
+                                            Text(
+                                                I18n.s("展开下方已用完分区查看。", "Expand Used up below to view."),
+                                                modifier = Modifier.fillMaxWidth().testTag("inventory.used-up-only-expand-hint"),
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant, onTextLayout = {}
+                                            )
+                                        }
+                                    }
+                                }
                                 item(key = "usedup_header") {
                                     UsedUpHeader(
-                                        count = state.usedUp.size,
-                                        expanded = state.usedUpExpanded,
-                                        onToggle = { vm.toggleUsedUp() }
+                                        count = displayed.usedUp.size,
+                                        expanded = displayed.usedUpExpanded,
+                                        onToggle = {
+                                            if (picker.isClosed() && hierarchyScreenAllowsUsedUpHeader(renderedEntry, hierarchyLive()) &&
+                                                picker.admitCompetingAction()) vm.toggleUsedUp()
+                                        }
                                     )
                                 }
-                                if (state.usedUpExpanded) {
-                                    items(state.usedUp, key = { "used_${it.id}" }) { item ->
-                                        Box(modifier = Modifier.padding(start = 14.dp)) {
+                                if (displayed.usedUpExpanded) {
+                                    items(displayed.usedUp, key = { "used_${it.id}" }) { item ->
+                                        val scopeRow = if (displayed.hierarchySelection != null)
+                                            hierarchyScreenRow(renderedEntry, item, JournalRowSource.USED_UP) else null
+                                        Column(modifier = Modifier.fillMaxWidth().padding(start = 14.dp)) {
                                             UsedUpRow(
                                                 item = item,
                                                 onRestore = {
-                                                    vm.restoreUsedUp(item.id, item.name, USED_UP_ADD_QUANTITY)
+                                                    if (admitRow(renderedEntry, scopeRow)) vm.restoreUsedUp(item.id, item.name, USED_UP_ADD_QUANTITY)
                                                 },
-                                                onDelete = { pendingUsedUpDelete = item }
+                                                onDelete = {
+                                                    if (admitRow(renderedEntry, scopeRow)) pendingUsedUpDelete = scopeRow?.row ?: item
+                                                },
+                                                countEnabled = countEntryEnabled && item.quantity == 0.0,
+                                                onCount = { if (admitRow(renderedEntry, scopeRow)) vm.openPhysicalCount(scopeRow?.row ?: item) }
                                             )
+                                            val journalEntry = journalEntryForRenderedRow(displayed, item, JournalRowSource.USED_UP, displayedJournalEpoch)
+                                            ItemJournalEntryButton(item, journalEntryEnabled && journalEntry != null) {
+                                                journalEntry?.let {
+                                                    if (admitRow(renderedEntry, scopeRow)) journal.open(it)
+                                                }
+                                            }
                                         }
                                     }
                                 }
@@ -387,8 +765,8 @@ fun InventoryScreen(
                         //
                         // 上沿对齐「最近」栏下方，下沿对齐「库存 / 统计」TabBar 上沿，
                         // 且上下留同样的 10dp —— 不等距会让滑块看起来偏下、像是没到底。
-                        // 注意不能用列表的 contentPadding（152dp）：那个留白属于内容区，
-                        // 是让最后一项能滚到 TabBar 上方，与滑块代表的「可视区进度」无关。
+                        // The indicator follows the actual list viewport, which ends
+                        // above the separate Add footer; content spacing is not viewport size.
                         ScrollIndicator(
                             listState = listState,
                             modifier = Modifier
@@ -400,143 +778,314 @@ fun InventoryScreen(
             }
         }
 
-        // FAB
-        Box(
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(end = 16.dp, bottom = 88.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(56.dp)
-                    .background(MaterialTheme.colorScheme.primary, CircleShape)
-                    .clickable { onOpenInbound(null) },
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(Icons.Default.Add, I18n.s("入库", "Add Stock"), tint = Color.White, modifier = Modifier.size(28.dp))
-            }
+        InventoryReviewFooter(
+            launchExpiryDecision = state.launchExpiryDecision,
+            reviewEntryEnabled = reviewEntryEnabled,
+            onRestock = { if (journal.isClosed() && admitAction(HierarchyScreenAction.GLOBAL)) restock.open() },
+            onExpiry = { if (journal.isClosed() && admitAction(HierarchyScreenAction.GLOBAL)) restock.openExpiry() },
+            onAdd = { openInboundIfClosed(null) }
+        )
+    }
+
+    // Render exactly one modal. If a higher-priority async decision arrives
+    // before the observer cancels Restock, hide Restock immediately and let
+    // cancellation/invalidation finish before rendering the existing decision.
+    if ((priority != InventoryModalPriority.NONE || inboundShowing) && restockState !== RestockDialogState.Closed) {
+        LaunchedEffect(restock, priority, inboundShowing) {
+            if (isInboundShowing() || inventoryModalPriority(
+                    vm.physicalCountDialog.value != CountDialogState.Closed,
+                    pendingDelete != null, pendingUsedUpDelete != null,
+                    vm.inventory.value.expiredOnLaunch.isNotEmpty()
+                ) != InventoryModalPriority.NONE) restock.preempt()
         }
-    }
-
-    // 归零删除确认
-    val target = pendingDelete
-    if (target != null) {
-        val name = inventoryItemLabel(target)
-        AlertDialog(
-            onDismissRequest = { pendingDelete = null },
-            title = { Text(I18n.s("删除「$name」？", "Delete $name?"), fontSize = 16.sp, fontWeight = FontWeight.Medium) },
-            text = {
-                Text(
-                    I18n.s(
-                        "数量已为 0。保留的商品归入「已用完」。\n是否删除该商品？\n\n",
-                        "Quantity is 0. If kept, this item goes to Used up.\nDelete this item?\n\n"
-                    ) +
-                        I18n.s("删除后仍可在「统计 → 月度明细」的历史记录中查到它。", "It still appears in Stats -> Monthly details."),
-                    fontSize = 13.sp
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    vm.deleteZeroItem(target.id, target.name)
-                    pendingDelete = null
-                }) { Text(I18n.s("删除", "Delete"), color = MaterialTheme.colorScheme.error) }
-            },
-            dismissButton = {
-                TextButton(onClick = {
-                    // 归零写入发生在 adjustQty 的 refreshInventory() 之后，
-                    // 那一刻 usedUp 还查不到这条。保留记录必须再刷一次，
-                    // 否则用户点了「保留」却看不到任何东西。
-                    vm.refreshInventory()
-                    pendingDelete = null
-                }) { Text(I18n.s("保留记录", "Keep record")) }
-            }
-        )
-    }
-
-    pendingUsedUpDelete?.let { target ->
-        val live = state.usedUp.firstOrNull { it.id == target.id }
-        val available = state.ownsVisibleRows && sameUsedUpDeleteTarget(target, live)
-        val name = inventoryItemLabel(target)
-        AlertDialog(
-            onDismissRequest = { pendingUsedUpDelete = null },
-            title = { Text(I18n.s("删除「$name」？", "Delete $name?")) },
-            text = {
-                Text(
-                    if (available) I18n.s(
-                        "要从「已用完」列表删除此商品吗？现有库存流水会保留。",
-                        "Delete this item from the Used up list? Existing stock records are kept."
-                    ) else I18n.s(
-                        "此商品已变更或不再可见。请关闭此对话框并重新查看列表。",
-                        "This item changed or is no longer visible. Close this dialog and check the list again."
+    } else when (priority) {
+        InventoryModalPriority.ZERO_DELETE -> pendingDelete?.let { target ->
+            val name = inventoryItemLabel(target)
+            AlertDialog(
+                onDismissRequest = {
+                    if (pickerAllowsExistingModal { currentDeleteDecision(InventoryModalPriority.ZERO_DELETE, target) }) pendingDelete = null
+                },
+                title = { Text(I18n.s("删除「$name」？", "Delete $name?"), fontSize = 16.sp, fontWeight = FontWeight.Medium) },
+                text = {
+                    Text(
+                        I18n.s(
+                            "数量已为 0。保留的商品归入「已用完」。\n是否删除该商品？\n\n",
+                            "Quantity is 0. If kept, this item goes to Used up.\nDelete this item?\n\n"
+                        ) +
+                            I18n.s("删除后仍可在「统计 → 月度明细」的历史记录中查到它。", "It still appears in Stats -> Monthly details."),
+                        fontSize = 13.sp
                     )
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    enabled = available,
-                    onClick = {
-                        val current = vm.inventory.value
-                        val latest = current.usedUp.firstOrNull { it.id == target.id }
-                        if (current.ownsVisibleRows && sameUsedUpDeleteTarget(target, latest)) {
-                            pendingUsedUpDelete = null
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        if (journalAllowsExistingDecision(InventoryModalPriority.ZERO_DELETE, target)) {
                             vm.deleteZeroItem(target.id, target.name)
+                            pendingDelete = null
                         }
-                    }
-                ) { Text(I18n.s("删除", "Delete")) }
-            },
-            dismissButton = {
-                TextButton(onClick = { pendingUsedUpDelete = null }) { Text(I18n.s("取消", "Cancel")) }
-            }
-        )
-    }
+                    }) { Text(I18n.s("删除", "Delete"), color = MaterialTheme.colorScheme.error) }
+                },
+                dismissButton = {
+                    TextButton(onClick = {
+                        if (journalAllowsExistingDecision(InventoryModalPriority.ZERO_DELETE, target)) {
+                            // 归零写入发生在 adjustQty 的 refreshInventory() 之后，
+                            // 那一刻 usedUp 还查不到这条。保留记录必须再刷一次，
+                            // 否则用户点了「保留」却看不到任何东西。
+                            vm.refreshInventory()
+                            pendingDelete = null
+                        }
+                    }) { Text(I18n.s("保留记录", "Keep record")) }
+                }
+            )
+        }
 
-    // 进入应用时的已过期提醒
-    val expired = state.expiredOnLaunch
-    if (expired.isNotEmpty()) {
-        AlertDialog(
-            onDismissRequest = { vm.dismissExpiredDialog() },
-            title = {
-                Text(I18n.s("有 ${expired.size} 件商品已过期", "${expired.size} items expired"), fontSize = 16.sp, fontWeight = FontWeight.Medium)
-            },
-            text = {
-                Column(
-                    modifier = Modifier
-                        .heightIn(max = 360.dp)
-                        .verticalScroll(rememberScrollState())
-                ) {
-                    expired.forEach { it ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    it.name,
-                                    fontSize = 14.sp,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                if (it.categoryPath().isNotEmpty()) {
-                                    Text(
-                                        CategoryNames.ofPath(it.categoryPath()),
-                                        fontSize = 11.sp,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
+        InventoryModalPriority.USED_DELETE -> pendingUsedUpDelete?.let { target ->
+            val live = state.usedUp.firstOrNull { it.id == target.id }
+            val available = state.ownsVisibleRows && sameUsedUpDeleteTarget(target, live)
+            val name = inventoryItemLabel(target)
+            AlertDialog(
+                onDismissRequest = {
+                    if (pickerAllowsExistingModal { currentDeleteDecision(InventoryModalPriority.USED_DELETE, target) }) pendingUsedUpDelete = null
+                },
+                title = { Text(I18n.s("删除「$name」？", "Delete $name?")) },
+                text = {
+                    Text(
+                        if (available) I18n.s(
+                            "要从「已用完」列表删除此商品吗？现有库存流水会保留。",
+                            "Delete this item from the Used up list? Existing stock records are kept."
+                        ) else I18n.s(
+                            "此商品已变更或不再可见。请关闭此对话框并重新查看列表。",
+                            "This item changed or is no longer visible. Close this dialog and check the list again."
+                        )
+                    )
+                },
+                confirmButton = {
+                    TextButton(
+                        enabled = available,
+                        onClick = {
+                            if (journalAllowsExistingDecision(InventoryModalPriority.USED_DELETE, target)) {
+                                val current = vm.inventory.value
+                                val latest = current.usedUp.firstOrNull { it.id == target.id }
+                                if (current.ownsVisibleRows && sameUsedUpDeleteTarget(target, latest)) {
+                                    pendingUsedUpDelete = null
+                                    vm.deleteZeroItem(target.id, target.name)
                                 }
                             }
-                            Text(
-                                expiryPresentation(it.expiryAt, expiryAsOfMillis).label(),
-                                fontSize = 12.sp,
-                                color = MaterialTheme.colorScheme.error,
-                                fontWeight = FontWeight.Medium
-                            )
+                        }
+                    ) { Text(I18n.s("删除", "Delete")) }
+                },
+                dismissButton = {
+                    TextButton(onClick = {
+                        if (pickerAllowsExistingModal { currentDeleteDecision(InventoryModalPriority.USED_DELETE, target) }) pendingUsedUpDelete = null
+                    }) { Text(I18n.s("取消", "Cancel")) }
+                }
+            )
+        }
+
+        InventoryModalPriority.EXPIRED -> {
+            val expired = state.expiredOnLaunch
+            fun currentExpiredDecision() = livePriority() == InventoryModalPriority.EXPIRED &&
+                vm.inventory.value.expiredOnLaunch === expired
+            AlertDialog(
+                onDismissRequest = { if (pickerAllowsExistingModal(::currentExpiredDecision)) vm.dismissExpiredDialog() },
+                title = {
+                    Text(I18n.s("有 ${expired.size} 件商品已过期", "${expired.size} items expired"), fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                },
+                text = {
+                    Column(
+                        modifier = Modifier
+                            .heightIn(max = 360.dp)
+                            .verticalScroll(rememberScrollState())
+                    ) {
+                        expired.forEach { it ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        it.name,
+                                        fontSize = 14.sp,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    if (it.categoryPath().isNotEmpty()) {
+                                        Text(
+                                            CategoryNames.ofPath(it.categoryPath()),
+                                            fontSize = 11.sp,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                                Text(
+                                    expiryPresentation(it.expiryAt, expiryAsOfMillis).label(),
+                                    fontSize = 12.sp,
+                                    color = MaterialTheme.colorScheme.error,
+                                    fontWeight = FontWeight.Medium
+                                )
+                            }
                         }
                     }
+                },
+                confirmButton = {
+                    TextButton(onClick = { if (pickerAllowsExistingModal(::currentExpiredDecision)) vm.dismissExpiredDialog() }) {
+                        Text(I18n.s("知道了", "Got it"))
+                    }
                 }
-            },
-            confirmButton = {
-                TextButton(onClick = { vm.dismissExpiredDialog() }) { Text(I18n.s("知道了", "Got it")) }
-            }
+            )
+        }
+        InventoryModalPriority.COUNT -> PhysicalCountDialog(
+            state = countDialog,
+            onEdit = { owner, text -> if (pickerAllowsExistingModal { currentCountDecision(owner) }) vm.editPhysicalCount(owner, text) },
+            onConfirm = { expected -> if (pickerAllowsExistingModal { currentCountDecision(expected.owner) }) vm.confirmPhysicalCount(expected) },
+            onRecheck = { expected -> if (pickerAllowsExistingModal { currentCountDecision(expected.owner) }) vm.recheckPhysicalCount(expected) },
+            onRefresh = { expected -> if (pickerAllowsExistingModal { currentCountDecision(expected.owner) }) vm.refreshPhysicalCount(expected) },
+            onClose = { owner -> if (pickerAllowsExistingModal { currentCountDecision(owner) }) vm.closePhysicalCount(owner) }
         )
+        InventoryModalPriority.NONE -> when (restockState) {
+            RestockDialogState.Closed -> {
+                val owned = journalState as? ItemJournalUiState.Owned
+                if (owned != null && journal.isRenderable(owned)) {
+                    ItemJournalDialog(owned,
+                        onReread = { expected ->
+                            if (pickerAllowsExistingModal { journal.state.value === expected }) journal.reread(expected)
+                        },
+                        onClose = { request ->
+                            if (pickerAllowsExistingModal {
+                                (journal.state.value as? ItemJournalUiState.Owned)?.request === request
+                            }) journal.close(request)
+                        })
+                } else if (journal.isClosed()) {
+                    val picking = pickerState as? HierarchyPickerState.Owned
+                    if (picking != null && picker.isRenderable(picking)) {
+                        HierarchyPickerDialog(picking, isCurrent = picker::isRenderable,
+                            onChoose = { picker.choose(it) }, onRetry = { picker.retry(it) },
+                            onClear = { picker.clear(it) }, onClose = picker::close)
+                    }
+                }
+            }
+            is RestockDialogState.Loading, is RestockDialogState.Terminal -> RestockDialog(
+                state = restockState,
+                onRefresh = { expected -> if (pickerAllowsExistingModal { restock.state.value === expected }) restock.refresh(expected) },
+                onClose = { owner -> if (pickerAllowsExistingModal {
+                    (restock.state.value as? RestockDialogState.Owned)?.owner === owner
+                }) restock.close(owner) }
+            )
+            is RestockDialogState.ExpiryLoading, is RestockDialogState.ExpiryTerminal -> ExpiryReviewDialog(
+                state = restockState,
+                onRefresh = { expected -> if (pickerAllowsExistingModal { restock.state.value === expected }) restock.refresh(expected) },
+                onClose = { owner -> if (pickerAllowsExistingModal {
+                    (restock.state.value as? RestockDialogState.Owned)?.owner === owner
+                }) restock.close(owner) }
+            )
+        }
+    }
+}
+
+/** Same production footer; pure inputs keep controlled-state geometry tests separate from startup IO. */
+@Composable
+internal fun InventoryReviewFooter(
+    launchExpiryDecision: LaunchExpiryDecision,
+    reviewEntryEnabled: Boolean,
+    onRestock: () -> Unit,
+    onExpiry: () -> Unit,
+    onAdd: () -> Unit
+) {
+    val restockExpiryReason = when (launchExpiryDecision) {
+        LaunchExpiryDecision.PENDING -> I18n.s("补货清单：正在检查过期商品，暂不可用。", "Restock needs: checking expired items; temporarily unavailable.")
+        LaunchExpiryDecision.UNAVAILABLE -> I18n.s("补货清单：过期检查未完成，本次不可用。", "Restock needs: the expiry check did not complete; unavailable this session.")
+        LaunchExpiryDecision.RESOLVED -> null
+    }
+    val restockLabel = when (launchExpiryDecision) {
+        LaunchExpiryDecision.PENDING -> I18n.s("过期检查中", "Expiry check…")
+        LaunchExpiryDecision.UNAVAILABLE -> I18n.s("过期检查失败", "Expiry failed")
+        LaunchExpiryDecision.RESOLVED -> I18n.s("补货清单", "Restock")
+    }
+    val expiryReviewReason = when (launchExpiryDecision) {
+        LaunchExpiryDecision.PENDING -> I18n.s("临期清单：正在检查过期商品，暂不可用。", "Expiry review: checking expired items; temporarily unavailable.")
+        LaunchExpiryDecision.UNAVAILABLE -> I18n.s("临期清单：过期检查未完成，本次不可用。", "Expiry review: the startup expiry check did not complete; unavailable this session.")
+        LaunchExpiryDecision.RESOLVED -> null
+    }
+    // Separate footer: at least 64dp, but allow the full-size localized label
+    // to wrap/grow instead of clipping at larger system font scales.
+    // The weighted list above yields space; Add remains 56dp at end16.
+    Row(
+        modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        BoxWithConstraints(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+            val expiryLabel = I18n.s("临期", "Expiry")
+            val restockEntry: @Composable (Modifier, Dp) -> Unit = { modifier, padding ->
+                TextButton(
+                    modifier = modifier.heightIn(min = 48.dp).testTag("restock.open")
+                        .semantics { restockExpiryReason?.let { stateDescription = it } },
+                    enabled = reviewEntryEnabled,
+                    onClick = onRestock,
+                    contentPadding = PaddingValues(horizontal = padding, vertical = 4.dp)
+                ) {
+                    Text(restockLabel, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
+                }
+            }
+            val expiryEntry: @Composable (Modifier, Dp) -> Unit = { modifier, padding ->
+                TextButton(
+                    modifier = modifier.heightIn(min = 48.dp).testTag("expiry.review.open")
+                        .semantics { expiryReviewReason?.let { stateDescription = it } },
+                    enabled = reviewEntryEnabled,
+                    onClick = onExpiry,
+                    contentPadding = PaddingValues(horizontal = padding, vertical = 4.dp)
+                ) {
+                    Text(expiryLabel, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
+                }
+            }
+            // At resolved state, use the actual label text metrics rather than
+            // a font-scale cutoff that stacks both targets even when they fit.
+            // Restock and Expiry keep full-size labelLarge text, no maxLines,
+            // ellipsis, or shrink in the actual controls. Narrow/unknown fits
+            // and startup decision labels retain the full-width stacked fallback.
+            val density = LocalDensity.current
+            val measurer = rememberTextMeasurer()
+            val labelStyle = MaterialTheme.typography.labelLarge
+            val sharedPadding = 4.dp
+            val gap = 4.dp
+            val rowWidths = if (maxWidth >= 220.dp && constraints.hasBoundedWidth &&
+                launchExpiryDecision == LaunchExpiryDecision.RESOLVED) {
+                val r = measurer.measure(AnnotatedString(restockLabel), style = labelStyle,
+                    softWrap = false, maxLines = 1)
+                val e = measurer.measure(AnnotatedString(expiryLabel), style = labelStyle,
+                    softWrap = false, maxLines = 1)
+                if (r.hasVisualOverflow || e.hasVisualOverflow || r.lineCount != 1 || e.lineCount != 1) null
+                else with(density) {
+                    planInventoryReviewFooterRow(
+                        availablePx = constraints.maxWidth,
+                        restockTextPx = r.size.width,
+                        expiryTextPx = e.size.width,
+                        minButtonPx = 64.dp.roundToPx(),
+                        totalPaddingPx = 2 * sharedPadding.roundToPx(),
+                        gapPx = gap.roundToPx(),
+                        slackPx = 2.dp.roundToPx()
+                    )
+                }
+            } else null
+            if (rowWidths != null) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                    restockEntry(Modifier.width(with(density) { rowWidths.restockPx.toDp() }), sharedPadding)
+                    expiryEntry(Modifier.width(with(density) { rowWidths.expiryPx.toDp() }), sharedPadding)
+                }
+            } else {
+                Column(Modifier.fillMaxWidth()) {
+                    restockEntry(Modifier.fillMaxWidth(), 8.dp)
+                    expiryEntry(Modifier.fillMaxWidth(), 8.dp)
+                }
+            }
+        }
+        Spacer(Modifier.width(8.dp))
+        Box(
+            modifier = Modifier
+                .size(56.dp)
+                .background(MaterialTheme.colorScheme.primary, CircleShape)
+                .clickable { onAdd() },
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(Icons.Default.Add, I18n.s("入库", "Add Stock"), tint = Color.White, modifier = Modifier.size(28.dp))
+        }
     }
 }
 
@@ -582,7 +1131,9 @@ private fun ItemRowWithStepper(
     expiryAsOfMillis: Long,
     onOpen: () -> Unit,
     onMinus: (Double) -> Unit,
-    onPlus: () -> Unit
+    onPlus: () -> Unit,
+    countEnabled: Boolean,
+    onCount: () -> Unit
 ) {
     val isLow = item.lowThreshold > 0 && item.quantity <= item.lowThreshold
     val removal = planQuickStockRemoval(item.quantity, Constants.stepOfUnit(item.unit))
@@ -648,15 +1199,15 @@ private fun ItemRowWithStepper(
             compactAmount = partialAmount != null
         )
 
-        Text(
-            fmtQty(item.quantity),
-            fontSize = 17.sp,
-            fontWeight = FontWeight.Medium,
-            color = if (isLow) MaterialTheme.colorScheme.error
-            else MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.width(46.dp),
-            textAlign = androidx.compose.ui.text.style.TextAlign.Center
+        Spacer(Modifier.width(4.dp))
+        CountQuantityButton(
+            item = item,
+            display = fmtQty(item.quantity),
+            enabled = countEnabled,
+            onClick = onCount,
+            tint = if (isLow) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
         )
+        Spacer(Modifier.width(4.dp))
 
         StepCircle(
             "＋",
@@ -670,6 +1221,50 @@ private fun ItemRowWithStepper(
             fontSize = 11.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(start = 3.dp).width(24.dp)
+        )
+    }
+}
+
+/** Explicit count area, separate from relative minus/plus and existing restore/delete.
+ * At least 48dp actual target; visible label plus full accessible item/quantity. */
+@Composable
+private fun CountQuantityButton(
+    item: ItemWithCategory,
+    display: String,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    tint: Color,
+    fullWidth: Boolean = false
+) {
+    val target = inventoryItemLabel(item)
+    val recorded = "${fmtQty(item.quantity)} ${UnitNames.of(item.unit)}"
+    val accessible = if (enabled) I18n.s(
+        "实盘盘点：$target，账面数量 $recorded",
+        "Count physical stock: $target, recorded $recorded"
+    ) else I18n.s("实盘盘点暂不可用：$target", "Physical count unavailable: $target")
+    Column(
+        modifier = (if (fullWidth) Modifier.fillMaxWidth().widthIn(min = 48.dp)
+            else Modifier.widthIn(min = 48.dp, max = 86.dp))
+            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(6.dp))
+            .testTag("physical-count.entry.${item.id}")
+            .semantics { contentDescription = accessible }
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .padding(horizontal = 2.dp, vertical = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Text(
+            display, fontSize = 17.sp, fontWeight = FontWeight.Medium,
+            color = tint,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            modifier = Modifier.clearAndSetSemantics {}
+        )
+        Text(
+            I18n.s("盘点", "Count"), fontSize = 11.sp,
+            color = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            modifier = Modifier.clearAndSetSemantics {}
         )
     }
 }
@@ -954,11 +1549,12 @@ private fun UsedUpHeader(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(44.dp)
+            .heightIn(min = 48.dp)
             .clip(RoundedCornerShape(10.dp))
             .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f))
-            .clickable { onToggle() }
-            .padding(start = 12.dp, end = 12.dp),
+            .clickable(role = Role.Button) { onToggle() }
+            .testTag("used-up.header")
+            .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         val rotation by animateFloatAsState(
@@ -979,18 +1575,25 @@ private fun UsedUpHeader(
                 .rotate(rotation)
         )
         Spacer(Modifier.width(6.dp))
-        Text(
-            I18n.s("已用完 · $count 种", "Used up · $count"),
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Medium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.weight(1f)
-        )
-        Text(
-            I18n.s("仅保留记录", "Records only"),
-            fontSize = 11.sp,
-            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
-        )
+        // One wrapping column keeps both labels readable at narrow widths and
+        // large fonts; the entire header remains the existing single action.
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                I18n.s("已用完 · $count 种", "Used up · $count"),
+                modifier = Modifier.fillMaxWidth(),
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                onTextLayout = {}
+            )
+            Text(
+                I18n.s("仅保留记录", "Records only"),
+                modifier = Modifier.fillMaxWidth(),
+                fontSize = 11.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                onTextLayout = {}
+            )
+        }
     }
 }
 
@@ -998,87 +1601,161 @@ private fun UsedUpHeader(
  * 「已用完」商品行。
  *
  * 与在库商品行的差别：
- *   - 数量固定显示 0，没有加减按钮（没有库存可加）
- *   - 用「恢复 / 删除」替代加减，这是这两个动作在这里唯一有意义的形式
+ *   - 数量显示 0，没有普通加减按钮；有效的零库存可显式实盘
+ *   - 「恢复 / 删除」仍保留原有行为，实盘不是普通入库，也不触发删除
  *   - 名称与底色都压暗，视觉上退到次级，不与在库商品抢注意力
  */
 @Composable
 private fun UsedUpRow(
     item: ItemWithCategory,
     onRestore: () -> Unit,
-    onDelete: () -> Unit
+    onDelete: () -> Unit,
+    countEnabled: Boolean,
+    onCount: () -> Unit
 ) {
     val spec = item.spec.trim()
     val target = if (spec.isEmpty()) item.name else "${item.name} ($spec)"
     val addAmount = "${fmtQty(USED_UP_ADD_QUANTITY)} ${UnitNames.of(item.unit)}"
-    Row(
+    // Width is the actual inner card constraint, after the original
+    // horizontal padding exactly once (not the screen-width estimate).
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 72.dp)
+            .testTag("used-up.card.${item.id}")
             .clip(RoundedCornerShape(12.dp))
             .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.55f))
             .padding(start = 14.dp, end = 10.dp),
-        verticalAlignment = Alignment.CenterVertically
+        contentAlignment = Alignment.CenterStart
     ) {
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            Text(
-                item.name,
-                fontSize = 15.sp,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            if (spec.isNotEmpty()) {
-                Text(
-                    spec,
-                    fontSize = 12.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+        val layout = usedUpResponsiveLayout(maxWidth.value, LocalDensity.current.fontScale)
+        if (layout == UsedUpResponsiveLayout.NORMAL) {
+            Row(
+                modifier = Modifier.fillMaxWidth().heightIn(min = 72.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                UsedUpItemIdentity(item, spec, compact = false, modifier = Modifier.weight(1f))
+                CountQuantityButton(
+                    item = item, display = "0", enabled = countEnabled,
+                    onClick = onCount, tint = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                Spacer(Modifier.width(4.dp))
+                UsedUpRestoreButton(addAmount, target, onRestore, compact = false)
+                UsedUpDeleteButton(target, onDelete, compact = false)
             }
+        } else {
+            // Keep the item identity in its own full-width line so name,
+            // specification and category cannot be squeezed by the actions.
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                UsedUpItemIdentity(item, spec, compact = true, modifier = Modifier.fillMaxWidth())
+                if (layout == UsedUpResponsiveLayout.STACKED) {
+                    CountQuantityButton(
+                        item = item, display = "0", enabled = countEnabled,
+                        onClick = onCount, tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fullWidth = true
+                    )
+                    UsedUpRestoreButton(addAmount, target, onRestore, compact = true)
+                    UsedUpDeleteButton(target, onDelete, compact = true)
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        CountQuantityButton(
+                            item = item, display = "0", enabled = countEnabled,
+                            onClick = onCount, tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            UsedUpRestoreButton(addAmount, target, onRestore, compact = true)
+                            UsedUpDeleteButton(target, onDelete, compact = true)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun UsedUpItemIdentity(
+    item: ItemWithCategory,
+    spec: String,
+    compact: Boolean,
+    modifier: Modifier
+) {
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(
+            item.name,
+            fontSize = 15.sp,
+            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),
+            maxLines = if (compact) Int.MAX_VALUE else 1,
+            overflow = if (compact) TextOverflow.Clip else TextOverflow.Ellipsis
+        )
+        if (spec.isNotEmpty()) {
+            Text(
+                spec,
+                fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = if (compact) Int.MAX_VALUE else 1,
+                overflow = if (compact) TextOverflow.Clip else TextOverflow.Ellipsis
+            )
+        }
+        if (compact) {
+            // The normal weighted single-line category layout remains intact.
+            // For compact cards a single localized path can wrap naturally.
+            if (item.catL1 != null) {
+                val path = listOfNotNull(item.catL1, item.catL2, item.catL3)
+                    .joinToString(" · ") { CategoryNames.of(it) }
+                Text(path, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        } else {
             CategoryPathLine(item)
         }
+    }
+}
 
+@Composable
+private fun UsedUpRestoreButton(addAmount: String, target: String, onRestore: () -> Unit, compact: Boolean) {
+    TextButton(
+        onClick = onRestore,
+        contentPadding = PaddingValues(horizontal = 8.dp, vertical = if (compact) 6.dp else 0.dp),
+        modifier = (if (compact) Modifier.fillMaxWidth().heightIn(min = 48.dp)
+            else Modifier.height(32.dp)).semantics {
+            contentDescription = I18n.s("入库 $addAmount：$target", "Add $addAmount: $target")
+        }
+    ) {
         Text(
-            "0",
-            fontSize = 15.sp,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.width(32.dp),
-            textAlign = androidx.compose.ui.text.style.TextAlign.Center
+            I18n.s("入库 $addAmount", "Add $addAmount"),
+            modifier = if (compact) Modifier else Modifier.widthIn(max = 112.dp),
+            maxLines = if (compact) Int.MAX_VALUE else 1,
+            overflow = if (compact) TextOverflow.Clip else TextOverflow.Ellipsis,
+            fontSize = 12.sp,
+            color = MaterialTheme.colorScheme.primary
         )
+    }
+}
 
-        TextButton(
-            onClick = onRestore,
-            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-            modifier = Modifier.height(32.dp).semantics {
-                contentDescription = I18n.s("入库 $addAmount：$target", "Add $addAmount: $target")
-            }
-        ) {
-            Text(
-                I18n.s("入库 $addAmount", "Add $addAmount"),
-                modifier = Modifier.widthIn(max = 112.dp),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                fontSize = 12.sp,
-                color = MaterialTheme.colorScheme.primary
-            )
+@Composable
+private fun UsedUpDeleteButton(target: String, onDelete: () -> Unit, compact: Boolean) {
+    TextButton(
+        onClick = onDelete,
+        contentPadding = PaddingValues(horizontal = 8.dp, vertical = if (compact) 6.dp else 0.dp),
+        modifier = (if (compact) Modifier.fillMaxWidth().heightIn(min = 48.dp)
+            else Modifier.height(32.dp)).semantics {
+            contentDescription = I18n.s("删除已用完商品：$target", "Delete used-up item: $target")
         }
-        TextButton(
-            onClick = onDelete,
-            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-            modifier = Modifier.height(32.dp).semantics {
-                contentDescription = I18n.s("删除已用完商品：$target", "Delete used-up item: $target")
-            }
-        ) {
-            Text(
-                I18n.s("删除", "Delete"),
-                fontSize = 12.sp,
-                color = MaterialTheme.colorScheme.error
-            )
-        }
+    ) {
+        Text(
+            I18n.s("删除", "Delete"),
+            fontSize = 12.sp,
+            color = MaterialTheme.colorScheme.error
+        )
     }
 }

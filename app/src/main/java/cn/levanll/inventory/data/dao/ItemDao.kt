@@ -162,7 +162,8 @@ interface ItemDao {
         WHERE i.deleted_at IS NULL AND i.quantity > 0
           AND (:escapedKeyword = ''
                OR i.name LIKE ('%' || :escapedKeyword || '%') ESCAPE '!'
-               OR i.spec LIKE ('%' || :escapedKeyword || '%') ESCAPE '!')
+               OR i.spec LIKE ('%' || :escapedKeyword || '%') ESCAPE '!'
+               OR i.barcode COLLATE BINARY = :barcodeKeyword)
           AND (:filterCat = 0 OR i.category_id IN (:categoryIds))
         ORDER BY
           IFNULL(CASE WHEN c1.id IS NOT NULL THEN c1.sort WHEN c2.id IS NOT NULL THEN c2.sort ELSE c3.sort END, 9999) ASC,
@@ -174,12 +175,14 @@ interface ItemDao {
           (CASE WHEN i.expiry_enabled = 1 AND i.production_date IS NOT NULL
                      AND i.shelf_life_days IS NOT NULL
                 THEN i.production_date + i.shelf_life_days * 86400000 ELSE 0 END) ASC,
-          i.updated_at DESC
+          i.updated_at DESC,
+          i.id ASC
         LIMIT :limit OFFSET :offset
         """
     )
     suspend fun search(
         escapedKeyword: String,
+        barcodeKeyword: String?,
         filterCat: Int,
         categoryIds: List<Long>,
         now: Long,
@@ -226,6 +229,10 @@ interface ItemDao {
 
     @Query("UPDATE item SET quantity = :qty, updated_at = :now WHERE id = :id")
     suspend fun setQuantity(id: Long, qty: Double, now: Long)
+
+    /** Internal count service: only a still-active row matching its verified quantity/version. */
+    @Query("UPDATE item SET quantity = :qty, updated_at = :now WHERE id = :id AND deleted_at IS NULL AND quantity = :expectedQty AND updated_at = :expectedUpdatedAt")
+    suspend fun setPhysicalCountQuantity(id: Long, expectedQty: Double, expectedUpdatedAt: Long, qty: Double, now: Long): Int
 
     @Query("UPDATE item SET deleted_at = :now, updated_at = :now WHERE id = :id")
     suspend fun softDelete(id: Long, now: Long)
@@ -333,7 +340,8 @@ interface ItemDao {
         WHERE i.deleted_at IS NULL AND i.quantity <= 0
           AND (:escapedKeyword = ''
                OR i.name LIKE ('%' || :escapedKeyword || '%') ESCAPE '!'
-               OR i.spec LIKE ('%' || :escapedKeyword || '%') ESCAPE '!')
+               OR i.spec LIKE ('%' || :escapedKeyword || '%') ESCAPE '!'
+               OR i.barcode COLLATE BINARY = :barcodeKeyword)
           AND (:filterCat = 0 OR i.category_id IN (:categoryIds))
         ORDER BY
           IFNULL(c1.sort, 9999) ASC,
@@ -345,6 +353,7 @@ interface ItemDao {
     )
     suspend fun listUsedUp(
         escapedKeyword: String,
+        barcodeKeyword: String?,
         filterCat: Int,
         categoryIds: List<Long>,
         now: Long

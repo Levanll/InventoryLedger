@@ -32,23 +32,23 @@
 
 <section class="hero">
   <div class="wrap">
-    <div class="hero-badge">v1.4.0 · Android 7.0+ · 2.6 MB</div>
+    <div class="hero-badge">v1.4.4 · Android 7.0+ · 3.04 MB</div>
     <h1>知道自己有什么，<br>也知道<em>什么该先用掉</em></h1>
     <p class="lead">
       扫码或手输入库，在主列表直接加减数量，保质期商品自动按临期程度排序。
       三级分类让「T恤」和「精华」各有归属，进应用先提醒已过期的清单。
     </p>
     <div class="hero-actions">
-      <a class="btn btn-primary" href="https://github.com/Levanll/InventoryLedger/releases/latest">
+      <a class="btn btn-primary" href="https://github.com/Levanll/InventoryLedger/releases/download/v1.4.4/InventoryLedger-1.4.4.apk">
         下载 APK
-        <span class="btn-sub">InventoryLedger-1.4.0.apk</span>
+        <span class="btn-sub">InventoryLedger-1.4.4.apk</span>
       </a>
       <a class="btn btn-ghost" href="https://github.com/Levanll/InventoryLedger">
         查看源码
         <span class="btn-sub">MIT License</span>
       </a>
     </div>
-    <p class="hero-sub">全本地运行 · 无账号 · 无云同步 · 断网可用</p>
+    <p class="hero-sub">原包名正式版 · 无账号 · 无云同步 · 日常库存管理可离线</p>
     <img class="hero-img" src="images/hero-banner-zh.png" alt="Inventory Ledger 概览">
   </div>
 </section>
@@ -82,7 +82,7 @@
         <h3><span class="card-ico">3</span> 离线优先，数据在本机</h3>
         <p>
           Room 本地数据库，没有账号、没有云同步、没有埋点。
-          联网只用于「扫码查商品信息」，失败或断网时除这一项外所有功能照常。
+          条码查询和经同意的更新检查可联网；日常库存管理可离线使用。
         </p>
       </div>
       <div class="card">
@@ -114,7 +114,7 @@
 <section id="screens" class="section">
   <div class="wrap">
     <h2>界面</h2>
-    <p class="section-sub">浅色模式实拍，已裁去系统状态栏。</p>
+    <p class="section-sub">历史 v1.4.0 界面示例，浅色模式，已裁去系统状态栏。</p>
     <div class="marquee">
       <div class="marquee-track">
         <figure class="shot">
@@ -211,7 +211,7 @@
           <tr><th>系统</th><td>Android 7.0 (API 24) 及以上</td></tr>
           <tr><th>存储</th><td>约 10 MB</td></tr>
           <tr><th>权限</th><td>相机（仅扫码）、网络（条码查询与更新检查）、安装应用（仅更新时）</td></tr>
-          <tr><th>联网</th><td>可选。断网后除条码查询外全部可用</td></tr>
+          <tr><th>联网</th><td>可选。日常库存管理可离线，外部条码查询及更新需要联网</td></tr>
         </table>
       </div>
     </div>
@@ -222,34 +222,36 @@
   <div class="wrap">
     <h2>下载与安装</h2>
     <p class="section-sub">
-      从 GitHub Releases 下载 APK，在手机上允许「未知来源」后安装。
-      这是侧载 APK 的正常流程，不是应用有问题。
+      从 GitHub 手动下载安装原包名正式签名 APK，核对发布页 SHA-256。系统如需授权，请按安装流程操作。
+      升级时请直接覆盖安装，<strong>不要卸载原应用或清除数据</strong>。
     </p>
     <div class="grid-2">
       <div>
         <table class="spec-table">
-          <tr><th>版本</th><td>1.4.0 (versionCode 6)</td></tr>
-          <tr><th>大小</th><td>2.61 MB</td></tr>
+          <tr><th>版本</th><td>1.4.4 (versionCode 10)</td></tr>
+          <tr><th>大小</th><td>3,041,675 B (3.04 MB)</td></tr>
           <tr><th>最低系统</th><td>Android 7.0 (API 24)</td></tr>
-          <tr><th>签名</th><td>RSA 2048，v1 + v2 + v3</td></tr>
+          <tr><th>包名</th><td><code>cn.levanll.inventory</code></td></tr>
+          <tr><th>签名</th><td>原正式签名（已核验 v2/v3）</td></tr>
         </table>
         <p style="margin-top:22px">
-          <a class="btn btn-primary" href="https://github.com/Levanll/InventoryLedger/releases/latest">
+          <a class="btn btn-primary" href="https://github.com/Levanll/InventoryLedger/releases/tag/v1.4.4">
             前往 Releases 下载
           </a>
         </p>
       </div>
       <div>
         <pre><code># 用 adb 安装
-adb install -r InventoryLedger-1.4.0.apk
+adb install -r InventoryLedger-1.4.4.apk
 
-# 从旧版升级
-# 签名相同，直接覆盖安装，数据保留</code></pre>
+# 原包同签名覆盖升级
+# 不要卸载或清除数据</code></pre>
         <p style="color:var(--text-faint);font-size:0.88rem">
-          覆盖升级已验证：v1.0.0 → v1.2.0、v1.2.0 → v1.3.0、v1.3.0 → v1.3.1、v1.3.1 → v1.4.0 四次覆盖安装，库存与流水完整保留。
+          Android 14 云端真实签名 v1.4.0、v1.4.2 覆盖升级通过；同 UID、库存和流水、六表及偏好保留，升级后操作及重启通过。另完成已允许更新的离线验收。均为代表性合成数据测试，不覆盖所有数据形态。<a href="https://github.com/Levanll/InventoryLedger/actions/runs/52736200127">升级验收</a> · <a href="https://github.com/Levanll/InventoryLedger/actions/runs/52739661354">离线验收</a>。
         </p>
       </div>
     </div>
+    <p class="section-sub">本次发行仅一个 APK，没有新版更新通道所需独立描述文件，请手动安装。更新检查仅经同意执行；既有允许在满足通道条件时可自动（24 小时节流）或手动检查，拒绝或未授权不开始检查。真实线上 HTTP、未来下载与系统安装未验收。独立 Next 用户请保留其应用与数据，本版不自动迁移。</p>
   </div>
 </section>
 
@@ -261,7 +263,7 @@ adb install -r InventoryLedger-1.4.0.apk
       <li><b>条码覆盖有限</b>：公开库对国产商品覆盖约 60-70%，查不到时手填即可，填过一次后本地自学习库会记住。</li>
       <li><b>单仓库</b>：设计目标是个人 / 家庭 / 小店，多个存放地点需自行拆分条目。</li>
       <li><b>无系统通知</b>：过期提醒只在打开应用时出现，不推送到通知栏。</li>
-      <li><b>无云同步、无导出</b>：换机需重新录入。</li>
+      <li><b>无云同步、无备份／导入／恢复</b>：不提供可用于换机或跨包迁移的备份/导入/恢复功能；不要依赖系统转移恢复库存。</li>
     </ul>
   </div>
 </section>

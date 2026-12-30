@@ -12,6 +12,9 @@ import cn.levanll.inventory.data.db.SeedData
 import cn.levanll.inventory.domain.AppException
 import cn.levanll.inventory.domain.BarcodeLookupService
 import cn.levanll.inventory.domain.CategoryService
+import cn.levanll.inventory.domain.CategoryHierarchyObservation
+import cn.levanll.inventory.domain.CategoryHierarchyReader
+import cn.levanll.inventory.domain.HierarchyStockObservation
 import cn.levanll.inventory.domain.ClassifyService
 import cn.levanll.inventory.domain.Constants
 import cn.levanll.inventory.domain.DetailRow
@@ -19,20 +22,39 @@ import cn.levanll.inventory.domain.ErrCode
 import cn.levanll.inventory.domain.InboundInput
 import cn.levanll.inventory.domain.InboundResult
 import cn.levanll.inventory.domain.InventoryService
+import cn.levanll.inventory.domain.InventorySearchWindow
+import cn.levanll.inventory.domain.InventoryWindowLimits
+import cn.levanll.inventory.domain.ItemJournalObservation
+import cn.levanll.inventory.domain.ItemJournalReader
+import cn.levanll.inventory.domain.RemovedItemObservation
+import cn.levanll.inventory.domain.RemovedItemReader
 import cn.levanll.inventory.domain.MonthItemRow
 import cn.levanll.inventory.domain.MonthOverview
+import cn.levanll.inventory.domain.PhysicalCountService
+import cn.levanll.inventory.domain.RestockObservation
+import cn.levanll.inventory.domain.RestockReader
+import cn.levanll.inventory.domain.ExpiryReviewObservation
+import cn.levanll.inventory.domain.ExpiryReviewReader
+import cn.levanll.inventory.domain.recovery.RecoveryLocalObservation
+import cn.levanll.inventory.domain.recovery.RecoveryLocalReview
 import cn.levanll.inventory.domain.StatsService
-import cn.levanll.inventory.domain.UpdateChecker
-import cn.levanll.inventory.domain.UpdateDownloader
+import cn.levanll.inventory.domain.AndroidOriginalUpdateRuntime
+import cn.levanll.inventory.domain.OriginalUpdateCheckPolicy
+import cn.levanll.inventory.domain.OriginalUpdateOwner
 import cn.levanll.inventory.domain.UpdateInfo
 import cn.levanll.inventory.domain.YearMonth
 import cn.levanll.inventory.domain.startOfDay
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 
 internal sealed interface InboundSaveCompletion {
@@ -45,7 +67,17 @@ internal sealed interface InboundSaveCompletion {
     data class DetachedFailure(val message: String) : InboundSaveCompletion
 }
 
-data class InventoryFilterScope(val keyword: String, val categoryId: Long?)
+enum class LaunchExpiryDecision { PENDING, RESOLVED, UNAVAILABLE }
+
+data class InventoryFilterScope(
+    val keyword: String,
+    val categoryId: Long?,
+    val windowLimit: Int = InventoryWindowLimits.INITIAL,
+    val hierarchySelection: HierarchyFilterSelection? = null
+) {
+    internal val valid: Boolean get() = InventoryWindowLimits.valid(windowLimit) &&
+        (hierarchySelection == null || categoryId == null)
+}
 
 /** 库存页 UI 状态 */
 data class InventoryUiState(
@@ -58,6 +90,8 @@ data class InventoryUiState(
     val inStockKinds: Int = 0,
     val keyword: String = "",
     val selectedCat: Long? = null,
+    val requestedWindowLimit: Int = InventoryWindowLimits.INITIAL,
+    val hasMoreInStockMatches: Boolean = false,
     val loading: Boolean = true,
     /** 启动时的已过期清单，非空则弹窗 */
     val expiredOnLaunch: List<ItemWithCategory> = emptyList(),
@@ -80,9 +114,17 @@ data class InventoryUiState(
     /** 「已用完」分区是否展开，默认折叠，不打扰主列表 */
     val usedUpExpanded: Boolean = false,
     val visibleRowsScope: InventoryFilterScope? = null,
-    val filterLoadFailed: Boolean = false
+    val filterLoadFailed: Boolean = false,
+    // An empty list is not a successful expiry decision until the first read returns.
+    val launchExpiryDecision: LaunchExpiryDecision = LaunchExpiryDecision.PENDING,
+    val hierarchySelection: HierarchyFilterSelection? = null,
+    val hierarchyFailure: HierarchyFilterFailure? = null
 ) {
-    val ownsVisibleRows: Boolean get() = visibleRowsScope == InventoryFilterScope(keyword, selectedCat)
+    internal val filterScope: InventoryFilterScope get() = InventoryFilterScope(keyword, selectedCat, requestedWindowLimit, hierarchySelection)
+    val ownsVisibleRows: Boolean get() = filterScope.valid && visibleRowsScope == filterScope &&
+        (hierarchySelection == null || hierarchyFailure == null)
+    internal val allowsRestockAfterExpiry: Boolean get() =
+        launchExpiryDecision == LaunchExpiryDecision.RESOLVED && expiredDialogShown && expiredOnLaunch.isEmpty()
 }
 
 /** 条码改名冲突：让用户决定这个条码从此关联谁 */
@@ -139,12 +181,12 @@ data class StatsUiState(
     val rows: List<MonthItemRow> = emptyList(),
     val loading: Boolean = true,
     val outboundRecordMoMPercent: Double? = null,
-    val detailItemId: Long? = null,
-    val detailItemName: String = "",
-    val detailRows: List<DetailRow> = emptyList(),
-    val showAllDetails: Boolean = false,
+    val detail: StatsDetailPhase = StatsDetailPhase.Closed(),
     val overviewLoadFailed: Boolean = false
-)
+) {
+    // Retain the existing read-only detail row accessor used by count regression tests.
+    val detailRows: List<DetailRow> get() = (detail as? StatsDetailPhase.Ready)?.rows.orEmpty()
+}
 
 /** 分类管理页状态（三级分类增删改） */
 data class CategoryManageState(
@@ -169,6 +211,7 @@ data class SettingsUiState(
      * 用 [consentLoaded] 区分：只有"已加载 且 仍为 null"才该弹。
      */
     val updateCheckEnabled: Boolean? = null,
+    val updateChannelAvailable: Boolean = false,
     /** 同意状态是否已从磁盘读出。false 表示还在加载，此时不应弹任何询问框 */
     val consentLoaded: Boolean = false,
     val checking: Boolean = false,
@@ -196,10 +239,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val inv = InventoryService(db)
     private val cls = ClassifyService(db)
     private val stats = StatsService(db)
+    private val physicalCountService = PhysicalCountService(db)
+    private val countController = PhysicalCountUiController(
+        scope = viewModelScope,
+        preview = { id -> withContext(Dispatchers.IO) { physicalCountService.preview(id) } },
+        apply = { expected, cents -> withContext(Dispatchers.IO) { physicalCountService.confirm(expected, cents) } },
+        refreshReadOnly = { ownsPhase -> refreshAfterPhysicalCount(ownsPhase) }
+    )
+    internal val physicalCountDialog = countController.state
     private val barcodeLookup = BarcodeLookupService(db)
     private val catSvc = CategoryService(db)
-    private val updateChecker = UpdateChecker(app)
-    private val updateDownloader = UpdateDownloader(app)
+    internal val originalUpdater = OriginalUpdaterUiController(viewModelScope,AndroidOriginalUpdateRuntime.bindProduction(app))
 
     private val _inventory = MutableStateFlow(InventoryUiState())
     private val inventoryRefresh = InventoryRefreshGate()
@@ -210,6 +260,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private val _stats = MutableStateFlow(StatsUiState())
     val statsState: StateFlow<StatsUiState> = _stats.asStateFlow()
+    private val statsDetailController = StatsDetailController(
+        scope = viewModelScope,
+        current = { _stats.value },
+        publish = { phase -> _stats.value = _stats.value.copy(detail = phase) },
+        read = { request ->
+            withContext(Dispatchers.IO) {
+                when (val target = request.target) {
+                    StatsDetailTarget.WholeMonth -> stats.detailOfMonth(request.month)
+                    is StatsDetailTarget.Item -> stats.detailOfItem(target.id, request.month)
+                }
+            }
+        }
+    )
 
     private val _catManage = MutableStateFlow(CategoryManageState())
     val catManage: StateFlow<CategoryManageState> = _catManage.asStateFlow()
@@ -220,30 +283,38 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _download = MutableStateFlow<DownloadUiState>(DownloadUiState.Idle)
     val download: StateFlow<DownloadUiState> = _download.asStateFlow()
 
-    /** 正在下载时的协程，取消用 */
-    private var downloadJob: Job? = null
-
     private val _toast = MutableStateFlow<String?>(null)
     val toast: StateFlow<String?> = _toast.asStateFlow()
 
     fun showToast(msg: String) { _toast.value = msg }
     fun clearToast() { _toast.value = null }
 
+    private val launchExpiryClaim = LaunchExpiryClaim()
+
     init {
         viewModelScope.launch {
-            // 种子：全新安装补全三级分类；从旧版升级补齐缺失的三级
-            // 顺带清理升级后残留的安装包（续期 24h，见 UpdateDownloader.cleanupStale）
-            withContext(Dispatchers.IO) {
-                SeedData.ensureSeeded(db)
-                updateDownloader.cleanupStale()
-            }
             initUpdateState()
+            originalUpdater.start()
+            originalUpdater.state.collect { update ->
+                // Compatibility display only. The real controls use the exact
+                // typed originalUpdater snapshot and no legacy helper.
+                _settings.value=_settings.value.copy(
+                    updateCheckEnabled=if(update.observed?.trusted!=true)false else when(update.consent){
+                        OriginalUpdateCheckPolicy.Consent.ALLOWED->true
+                        OriginalUpdateCheckPolicy.Consent.DENIED->false
+                        else->null
+                    },
+                    updateChannelAvailable=update.channelReady,
+                    consentLoaded=update.loaded,
+                    checking=update.state is OriginalUpdateOwner.State.Checking
+                )
+            }
+        }
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { SeedData.ensureSeeded(db) }
             refreshInventory()
             refreshStats()
-            // 进入应用即检查已过期商品，非空则弹窗提醒
             checkExpiredOnLaunch()
-            // 更新检查放在最后，异步执行，不阻塞首屏
-            autoCheckForUpdate()
         }
     }
 
@@ -251,14 +322,32 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * 启动时检查已过期商品。
      * 只在应用首次进入时弹一次，避免每次回前台都打扰。
      */
-    fun checkExpiredOnLaunch() {
-        if (_inventory.value.expiredDialogShown) return
+    private fun checkExpiredOnLaunch() {
+        val owner = launchExpiryClaim.claim() ?: return
         viewModelScope.launch {
-            val expired = withContext(Dispatchers.IO) { inv.listExpired() }
-            _inventory.value = _inventory.value.copy(
-                expiredOnLaunch = expired,
-                expiredDialogShown = true
-            )
+            try {
+                val expired = withContext(Dispatchers.IO) { inv.listExpired() }
+                currentCoroutineContext().ensureActive()
+                val live = currentCoroutineContext().isActive && viewModelScope.isActive
+                launchExpiryClaim.resolved(owner, live, _inventory.value, expired)?.let {
+                    _inventory.value = it
+                }
+            } catch (e: CancellationException) {
+                // A cancelled owner must not publish. A local CE from an otherwise
+                // active operation remains unavailable, never an empty success.
+                val live = currentCoroutineContext().isActive && viewModelScope.isActive
+                launchExpiryClaim.unavailable(owner, live, _inventory.value)?.let {
+                    _inventory.value = it
+                }
+                throw e
+            } catch (e: Exception) {
+                val live = currentCoroutineContext().isActive && viewModelScope.isActive
+                launchExpiryClaim.unavailable(owner, live, _inventory.value)?.let {
+                    _inventory.value = it
+                }
+                // Preserve existing startup error propagation; do not retry.
+                throw e
+            }
         }
     }
 
@@ -270,17 +359,73 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     // 库存页
     // ==========================================================
 
+    /** The caller owns this one read's lifecycle. No inventory refresh or write. */
+    internal suspend fun readRestockNeeds(): RestockObservation = withContext(Dispatchers.IO) {
+        RestockReader(db).observe()
+    }
+
+    /** One explicit read of the global expiry review; no stock/alert refresh. */
+    internal suspend fun readExpiryReview(): ExpiryReviewObservation = withContext(Dispatchers.IO) {
+        ExpiryReviewReader(db).observe()
+    }
+
+    /** The selected screen owns this one exact item read; no stock or stats mutation. */
+    internal suspend fun readItemJournal(itemId: Long): ItemJournalObservation = withContext(Dispatchers.IO) {
+        ItemJournalReader(db).observe(itemId)
+    }
+
+    /** Explicit caller-owned global retained removed-item read. No history or restore. */
+    internal suspend fun readRemovedItems(): RemovedItemObservation = withContext(Dispatchers.IO) {
+        RemovedItemReader(db).observe()
+    }
+
+    /** Explicit caller-owned read of the existing local recovery contract, never a file or restore. */
+    internal suspend fun readLocalRecoveryReview(): RecoveryLocalObservation {
+        val version = settings.value.currentVersion
+        if (version.isBlank()) return RecoveryLocalObservation.Unavailable
+        return RecoveryLocalReview(db).observe(version)
+    }
+
+    /** Read-only category graph for a future explicitly owned picker. */
+    internal suspend fun readCategoryHierarchy(): CategoryHierarchyObservation = withContext(Dispatchers.IO) {
+        CategoryHierarchyReader(db).observe()
+    }
+
     fun refreshInventory() {
+        val request = beginInventoryRefresh() ?: return
+        viewModelScope.launch { refreshInventoryRead(request) }
+    }
+
+    private fun admitInventory(
+        expected: InventoryUiState, intended: InventoryUiState
+    ): InventoryRefreshGate.Request? = admitInventoryRead(
+        inventoryRefresh, expected, intended, { _inventory.value }, { _inventory.value = it }
+    )
+
+    private fun beginInventoryRefresh(): InventoryRefreshGate.Request? {
         val filter = _inventory.value
-        val request = inventoryRefresh.begin(filter.keyword, filter.selectedCat)
-        if (!filter.ownsVisibleRows && (!filter.loading || filter.filterLoadFailed)) {
-            _inventory.value = filter.copy(loading = true, filterLoadFailed = false)
-        }
-        viewModelScope.launch {
-            try {
+        return admitInventory(filter, intendedInventoryRefresh(filter))
+    }
+
+    private fun startIntendedInventory(expected: InventoryUiState, intended: InventoryUiState): Boolean {
+        val request = admitInventory(expected, intended) ?: return false
+        viewModelScope.launch { refreshInventoryRead(request) }
+        return true
+    }
+
+    private fun publishInventory(
+        request: InventoryRefreshGate.Request, update: (InventoryUiState) -> InventoryUiState
+    ): Boolean = publishInventoryRead(
+        inventoryRefresh, request, { _inventory.value }, { _inventory.value = it }, update
+    )
+
+    private suspend fun refreshInventoryRead(request: InventoryRefreshGate.Request, countRead: Boolean = false): Boolean {
+        if (request.hierarchySelection != null) return refreshHierarchyInventoryRead(request)
+        var published = false
+        try {
                 val r = withContext(Dispatchers.IO) {
                     Quad(
-                        inv.search(request.keyword, request.categoryId, 0),
+                        inv.searchWindow(request.keyword, request.categoryId, request.windowLimit),
                         db.categoryDao().listRootStats(),
                         inv.listRecentUsed(),
                         inv.countLowStock(),
@@ -290,11 +435,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         inv.listUsedUp(request.keyword, request.categoryId)
                     )
                 }
-                inventoryRefresh.publishIfCurrent(request) {
-                    // 关键：在赋值的那一刻重新读取最新状态，而不是用协程启动前的快照。
-                    // 否则会覆盖掉并发写入的 expiredOnLaunch 等字段。
-                    _inventory.value = _inventory.value.copy(
-                        items = r.items,
+                published = publishInventory(request) { current ->
+                    // Merge into the latest state, never overwrite unrelated expiry/modal fields.
+                    current.copy(
+                        items = r.window.rows,
+                        hasMoreInStockMatches = r.window.hasMore,
                         cats = r.cats,
                         recent = r.recent,
                         lowCount = r.low,
@@ -302,28 +447,121 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         inStockKinds = r.kinds,
                         expiringCount = r.expiring,
                         usedUp = r.usedUp,
-                        visibleRowsScope = InventoryFilterScope(request.keyword, request.categoryId),
+                        visibleRowsScope = request.scope,
                         loading = false,
                         filterLoadFailed = false
                     )
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
+                if (countRead && viewModelScope.isActive) inventoryRefresh.publishIfCurrent(request) {
+                    _inventory.value = _inventory.value.copy(loading = false, filterLoadFailed = true)
+                }
                 throw e
             } catch (e: Exception) {
                 inventoryRefresh.publishIfCurrent(request) {
                     val current = _inventory.value
-                    if (current.ownsVisibleRows) {
+                    if (countRead) {
+                        _inventory.value = current.copy(loading = false, filterLoadFailed = true)
+                    } else if (current.ownsVisibleRows) {
                         _toast.value = I18n.s("读取失败：${e.message}", "Load failed: ${e.message}")
                     } else {
                         _inventory.value = current.copy(loading = false, filterLoadFailed = true)
                     }
                 }
             }
+        return published
+    }
+
+    private data class GlobalInventory(
+        val cats: List<CategoryStat>, val recent: List<ItemWithCategory>,
+        val low: Int, val total: Double, val kinds: Int, val expiring: Int
+    )
+
+    private suspend fun readGlobalInventory(): GlobalInventory = GlobalInventory(
+        db.categoryDao().listRootStats(), inv.listRecentUsed(), inv.countLowStock(),
+        inv.totalQuantity(), inv.countInStock(), inv.countExpiringSoon()
+    )
+
+    private fun InventoryUiState.withGlobals(global: GlobalInventory): InventoryUiState = copy(
+        cats = global.cats, recent = global.recent, lowCount = global.low,
+        totalQty = global.total, inStockKinds = global.kinds, expiringCount = global.expiring
+    )
+
+    private sealed interface HierarchyRefresh {
+        data class Rows(val rows: HierarchyStockObservation.Ready, val global: GlobalInventory) : HierarchyRefresh
+        data class GlobalsOnly(val global: GlobalInventory) : HierarchyRefresh
+        data class Failure(val reason: HierarchyFilterFailure) : HierarchyRefresh
+    }
+
+    private fun hierarchyFailure(result: HierarchyStockObservation): HierarchyFilterFailure = when (result) {
+        HierarchyStockObservation.InvalidRequest -> HierarchyFilterFailure.INVALID_REQUEST
+        HierarchyStockObservation.SelectionUnavailable -> HierarchyFilterFailure.SELECTION_UNAVAILABLE
+        HierarchyStockObservation.TooManyCategories -> HierarchyFilterFailure.TOO_MANY_CATEGORIES
+        HierarchyStockObservation.TooMuchCategoryText -> HierarchyFilterFailure.TOO_MUCH_CATEGORY_TEXT
+        HierarchyStockObservation.Unsupported -> HierarchyFilterFailure.UNSUPPORTED
+        HierarchyStockObservation.ReadFailed -> HierarchyFilterFailure.READ_FAILED
+        is HierarchyStockObservation.Ready -> HierarchyFilterFailure.UNSUPPORTED
+    }
+
+    private fun publishHierarchyFailure(request: InventoryRefreshGate.Request, reason: HierarchyFilterFailure) {
+        publishInventory(request) { current -> hierarchyFailureState(current, request, reason) }
+    }
+
+    private suspend fun refreshHierarchyInventoryRead(request: InventoryRefreshGate.Request): Boolean {
+        val selection = request.hierarchySelection ?: return false
+        if (!ownsInventoryRead(inventoryRefresh, request, _inventory.value)) return false
+        return try {
+            val read = withContext(Dispatchers.IO) {
+                if (!request.hierarchyRowsAllowed) {
+                    // A passive stock/count/expiry refresh may update the independent
+                    // global summary, but must never re-adopt an explicitly refused path.
+                    HierarchyRefresh.GlobalsOnly(readGlobalInventory())
+                } else {
+                    val selected = CategoryHierarchyReader(db).observeSelectedStock(
+                        selection.scope, request.keyword, request.windowLimit
+                    )
+                    currentCoroutineContext().ensureActive()
+                    if (selected is HierarchyStockObservation.Ready) {
+                        if (selected.scope != selection.scope) HierarchyRefresh.Failure(HierarchyFilterFailure.UNSUPPORTED)
+                        else HierarchyRefresh.Rows(selected, readGlobalInventory())
+                    } else HierarchyRefresh.Failure(hierarchyFailure(selected))
+                }
+            }
+            currentCoroutineContext().ensureActive()
+            when (read) {
+                is HierarchyRefresh.Rows -> publishInventory(request) { current ->
+                    current.withGlobals(read.global).copy(
+                        items = read.rows.active.rows, usedUp = read.rows.usedUp,
+                        hasMoreInStockMatches = read.rows.active.hasMore,
+                        visibleRowsScope = request.scope, loading = false, filterLoadFailed = false,
+                        hierarchyFailure = null
+                    )
+                }
+                is HierarchyRefresh.GlobalsOnly -> {
+                    publishInventory(request) { current ->
+                        // Row failure remains the original typed refusal, not a new
+                        // selection decision; the argument is unused for global-only requests.
+                        hierarchyFailureState(current.withGlobals(read.global), request,
+                            HierarchyFilterFailure.READ_FAILED)
+                    }
+                    false // A count refresh must retain its warning: rows were not refreshed.
+                }
+                is HierarchyRefresh.Failure -> {
+                    publishHierarchyFailure(request, read.reason)
+                    false
+                }
+            }
+        } catch (e: CancellationException) {
+            if (viewModelScope.isActive) publishHierarchyFailure(request, HierarchyFilterFailure.READ_FAILED)
+            throw e
+        } catch (_: Exception) {
+            publishHierarchyFailure(request, HierarchyFilterFailure.READ_FAILED)
+            false
         }
     }
 
     private data class Quad(
-        val items: List<ItemWithCategory>,
+        val window: InventorySearchWindow<ItemWithCategory>,
         val cats: List<CategoryStat>,
         val recent: List<ItemWithCategory>,
         val low: Int,
@@ -355,20 +593,29 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setKeyword(kw: String) {
         val current = _inventory.value
-        if (kw == current.keyword) return
-        _inventory.value = current.copy(
-            keyword = kw, visibleRowsScope = null, loading = true, filterLoadFailed = false
-        )
-        refreshInventory()
+        val intended = changedInventoryKeyword(current, kw) ?: return
+        startIntendedInventory(current, intended)
     }
 
     fun setCategory(id: Long?) {
         val current = _inventory.value
-        if (id == current.selectedCat) return
-        _inventory.value = current.copy(
-            selectedCat = id, visibleRowsScope = null, loading = true, filterLoadFailed = false
-        )
-        refreshInventory()
+        val intended = changedInventoryFilter(current, current.keyword, id) ?: return
+        startIntendedInventory(current, intended)
+    }
+
+    /** No UI entry in this tranche; only a future owned picker may supply selection. */
+    internal fun applyHierarchySelection(displayed: InventoryUiState, selection: HierarchyFilterSelection): Boolean {
+        val current = _inventory.value
+        if (displayed !== current) return false
+        val intended = changedHierarchyFilter(current, selection) ?: return true
+        return startIntendedInventory(current, intended)
+    }
+
+    /** Only the currently rendered, successful window can request one expansion. */
+    internal fun showMoreInventory(displayed: InventoryUiState) {
+        val current = _inventory.value
+        val intended = expandedInventoryWindow(displayed, current) ?: return
+        startIntendedInventory(current, intended)
     }
 
     /** 折叠 / 展开某个一级分类 */
@@ -394,6 +641,24 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun dismissExpiringBar() {
         _inventory.value = _inventory.value.copy(expiringCount = 0)
     }
+
+    /** The clicked row must belong to the current visible filter. The
+     * controller then reads an independent fresh transaction preview. */
+    internal fun openPhysicalCount(row: ItemWithCategory) {
+        val current = _inventory.value
+        if (!current.ownsVisibleRows || current.expiredOnLaunch.isNotEmpty()) return
+        val clicked = CountEntry.from(row)
+        val live = (current.items.asSequence() + current.usedUp.asSequence())
+            .filter { it.id == row.id }.take(2).toList()
+        if (live.size != 1 || CountEntry.from(live.single()) != clicked) return
+        countController.open(clicked)
+    }
+
+    internal fun editPhysicalCount(owner: Long, text: String) = countController.edit(owner, text)
+    internal fun confirmPhysicalCount(expected: CountDialogState.Ready) = countController.confirm(expected)
+    internal fun recheckPhysicalCount(expected: CountDialogState.Refused) = countController.recheck(expected)
+    internal fun refreshPhysicalCount(expected: CountDialogState) = countController.refresh(expected)
+    internal fun closePhysicalCount(owner: Long) = countController.close(owner)
 
     fun adjustQty(itemId: Long, delta: Double, onZero: (ItemWithCategory) -> Unit = {}) {
         val item = _inventory.value.items.firstOrNull { it.id == itemId } ?: return
@@ -1131,7 +1396,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     // ==========================================================
 
     private var statsOverviewGeneration = 0L
-    private var statsDetailGeneration = 0L
 
     private fun ownsStatsOverviewScope(generation: Long, requested: StatsUiState, current: StatsUiState): Boolean =
         generation == statsOverviewGeneration && requested.month == current.month && requested.tab == current.tab
@@ -1160,14 +1424,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun loadMonth(ym: YearMonth, tab: StatsTab, months: List<YearMonth>? = null) {
-        statsDetailGeneration++
         val generation = ++statsOverviewGeneration
+        // Invalidate the old detail and publish the new selected scope atomically.
+        statsDetailController.reset { closed ->
+            _stats.value = _stats.value.copy(
+                month = ym, tab = tab, loading = true, overviewLoadFailed = false, detail = closed
+            )
+        }
         viewModelScope.launch {
             if (generation != statsOverviewGeneration) return@launch
-            _stats.value = _stats.value.copy(
-                month = ym, tab = tab, loading = true, overviewLoadFailed = false,
-                detailItemId = null, detailItemName = "", detailRows = emptyList(), showAllDetails = false
-            )
             try {
                 val avail = months ?: withContext(Dispatchers.IO) { stats.availableMonths() }
                     .let { (listOf(YearMonth.now()) + it).distinct().sortedDescending() }
@@ -1186,10 +1451,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     rows = rows,
                     outboundRecordMoMPercent = mom,
                     loading = false,
-                    overviewLoadFailed = false,
-                    detailItemId = null,
-                    detailRows = emptyList(),
-                    showAllDetails = false
+                    overviewLoadFailed = false
                 )
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
@@ -1227,52 +1489,72 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         loadMonth(s.month.next(), s.tab, s.availableMonths)
     }
 
-    fun openItemDetail(itemId: Long, itemName: String) {
+    internal fun attachStatsDetail(token: Any, resumed: () -> Boolean) =
+        statsDetailController.attach(token, resumed)
+
+    internal fun detachStatsDetail(token: Any) = statsDetailController.detach(token)
+
+    internal fun preemptStatsDetail(token: Any) = statsDetailController.preempt(token)
+
+    internal fun preemptStatsDetailForTabExit() = statsDetailController.reset()
+
+    internal fun openItemDetail(token: Any, displayed: StatsUiState, itemId: Long) =
+        statsDetailController.open(token, displayed, itemId)
+
+    internal fun openMonthDetails(token: Any, displayed: StatsUiState) =
+        statsDetailController.open(token, displayed, null)
+
+    internal fun retryStatsDetail(token: Any, displayed: StatsDetailPhase.Unavailable) =
+        statsDetailController.retry(token, displayed)
+
+    internal fun closeDetail(token: Any, request: StatsDetailRequest) =
+        statsDetailController.close(token, request)
+
+    // Count-only awaited reads. A committed correction remains committed if any
+    // cache refresh fails or is superseded. No count confirmation is called here.
+    private suspend fun refreshAfterPhysicalCount(ownsPhase: () -> Boolean): CountRefreshStatus {
+        // Capture intended Stats selection AND both generations before inventory
+        // suspends. Do not claim/clear that UI while reading, and never adopt a
+        // newer selection or detail request after the dialog detaches.
         val s = _stats.value
-        if (s.loading || s.overviewLoadFailed) return
-        val generation = ++statsDetailGeneration
-        viewModelScope.launch {
-            val rows = withContext(Dispatchers.IO) { stats.detailOfItem(itemId, s.month) }
+        val generation = statsOverviewGeneration
+        val detailGeneration = statsDetailController.generation
+        fun ownsStatsRefresh(): Boolean {
             val current = _stats.value
-            if (!canOpenStatsDetail(generation, s, current)) return@launch
-            _stats.value = current.copy(
-                detailItemId = itemId,
-                detailItemName = itemName,
-                detailRows = rows,
-                showAllDetails = false
-            )
+            return ownsPhase() && ownsStatsOverviewScope(generation, s, current) &&
+                statsDetailController.generation == detailGeneration && s.detail === current.detail
         }
-    }
-
-    fun openMonthDetails() {
-        val s = _stats.value
-        if (s.loading || s.overviewLoadFailed) return
-        val generation = ++statsDetailGeneration
-        viewModelScope.launch {
-            val rows = withContext(Dispatchers.IO) { stats.detailOfMonth(s.month) }
-            val current = _stats.value
-            if (!canOpenStatsDetail(generation, s, current)) return@launch
-            _stats.value = current.copy(
-                detailItemId = null,
-                detailItemName = I18n.s(
-                    "${s.month.label()}全部流水",
-                    "All records in ${s.month.label()}"
-                ),
-                detailRows = rows,
-                showAllDetails = true
-            )
-        }
-    }
-
-    private fun canOpenStatsDetail(generation: Long, requested: StatsUiState, current: StatsUiState): Boolean =
-        generation == statsDetailGeneration && !current.loading && !current.overviewLoadFailed &&
-            requested.month == current.month && requested.tab == current.tab
-
-    fun closeDetail() {
-        statsDetailGeneration++
-        _stats.value = _stats.value.copy(
-            detailItemId = null, detailItemName = "", detailRows = emptyList(), showAllDetails = false
+        return refreshCountOwnedReads(
+            isCurrent = ::ownsStatsRefresh,
+            readInventory = { beginInventoryRefresh()?.let { refreshInventoryRead(it, countRead = true) } ?: false },
+            readStats = {
+                withContext(Dispatchers.IO) {
+                    val months = (listOf(YearMonth.now()) + stats.availableMonths()).distinct().sortedDescending()
+                    val overview = stats.overview(s.month)
+                    val rows = if (s.tab == StatsTab.INVENTORY) stats.monthlyInventory(s.month)
+                        else stats.monthlyConsumption(s.month)
+                    Triple(overview, rows, Pair(stats.outboundRecordCountMoM(s.month), months))
+                }
+            },
+            publishStats = { result ->
+                // The helper checks owner + scope immediately before this
+                // synchronous main-thread publication. Only now invalidate
+                // still-in-flight reads from the captured generation.
+                statsOverviewGeneration++
+                statsDetailController.reset { closed ->
+                    _stats.value = _stats.value.copy(loading = false, overviewLoadFailed = false,
+                        overview = result.first, rows = result.second,
+                        outboundRecordMoMPercent = result.third.first, availableMonths = result.third.second,
+                        detail = closed)
+                }
+            },
+            onCurrentFailure = { showCountReadWarning() }
         )
+    }
+
+    private fun showCountReadWarning() {
+        _toast.value = I18n.s("盘点后的库存或统计刷新未完成，请重新读取，不要直接重复提交。",
+            "Inventory or stats refresh after counting did not finish. Read again rather than resubmitting.")
     }
 
     private fun refreshStatsIfCurrentMonth() {
@@ -1291,12 +1573,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             if (!ownsStatsOverviewScope(generation, s, current) || current.loading || current.overviewLoadFailed) {
                 return@launch
             }
-            _stats.value = current.copy(
-                overview = ov,
-                rows = rows,
-                outboundRecordMoMPercent = mom,
-                availableMonths = (listOf(YearMonth.now()) + months).distinct().sortedDescending()
-            )
+            // This newer current-month overview invalidates the old history snapshot.
+            // Publish both changes atomically, without ordering or adding any overview read.
+            statsDetailController.reset { closed ->
+                _stats.value = current.copy(
+                    overview = ov,
+                    rows = rows,
+                    outboundRecordMoMPercent = mom,
+                    availableMonths = (listOf(YearMonth.now()) + months).distinct().sortedDescending(),
+                    detail = closed
+                )
+            }
         }
     }
 
@@ -1418,10 +1705,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             null
         }
         _settings.value = _settings.value.copy(
-            updateCheckEnabled = updateChecker.consentState(),
-            // 读完磁盘才允许 UI 决定是否弹询问框。放在同一 copy 里，
-            // 保证"值"与"已加载"这两个字段不会出现一个更新一个没更新的中间态。
-            consentLoaded = true,
             currentVersion = info?.versionName ?: "",
             currentCode = info?.let {
                 if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
@@ -1434,131 +1717,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         )
     }
 
-    /** 首次启动询问用户是否允许检查更新 */
-    fun setUpdateCheckEnabled(enabled: Boolean) {
-        updateChecker.setEnabled(enabled)
-        _settings.value = _settings.value.copy(
-            updateCheckEnabled = enabled,
-            consentLoaded = true,
-        )
-        if (enabled) autoCheckForUpdate()
+    // Old unconfigured-channel call shape remains inert for existing
+    // compatibility tests. Production UI uses originalUpdater exact handles.
+    @Suppress("UNUSED_PARAMETER")
+    fun setUpdateCheckEnabled(enabled:Boolean)=Unit
+    fun checkForUpdateManually(){
+        if(!originalUpdater.state.value.channelReady)_settings.value=_settings.value.copy(
+            checking=false,newVersion=null,lastCheckMessage=I18n.s("当前版本仅支持手动更新。","This version requires manual updates."))
     }
-
-    /**
-     * 启动时自动检查。只在用户已允许且未被 24 小时闸拦下时才会真正发请求。
-     * 有新版就写进状态，由 UI 弹窗；查不到什么都不做。
-     */
-    private fun autoCheckForUpdate() {
-        if (updateChecker.consentState() != true) return
-        viewModelScope.launch {
-            val info = updateChecker.check(force = false)
-            if (info != null) {
-                _settings.value = _settings.value.copy(newVersion = info)
-            }
-        }
-    }
-
-    /** 设置面板里点版本行：强制检查，跳过 24 小时闸，并给明确反馈 */
-    fun checkForUpdateManually() {
-        if (_settings.value.checking) return
-        _settings.value = _settings.value.copy(checking = true, lastCheckMessage = null)
-        viewModelScope.launch {
-            val info = updateChecker.check(force = true)
-            _settings.value = _settings.value.copy(
-                checking = false,
-                newVersion = info,
-                lastCheckMessage = if (info == null) {
-                    I18n.s("未确认有可用更新", "No update was confirmed.")
-                } else {
-                    null
-                }
-            )
-        }
-    }
-
-    /** 「以后再说」：只关掉本次弹窗，下次启动仍会提醒 */
-    fun dismissUpdate() {
-        _settings.value = _settings.value.copy(newVersion = null)
-    }
-
-    fun clearCheckMessage() {
-        _settings.value = _settings.value.copy(lastCheckMessage = null)
-    }
-
-    // ---- 下载与安装 ----
-
-    fun startUpdateDownload() {
-        val info = _settings.value.newVersion ?: return
-        if (_download.value is DownloadUiState.Running) return
-
-        // 授权没开就先去开，开了再回来点一次
-        if (!updateDownloader.canInstall()) {
-            _download.value = DownloadUiState.NeedInstallPermission
-            updateDownloader.openInstallPermissionSettings()
-            return
-        }
-
-        downloadJob = viewModelScope.launch {
-            _download.value = DownloadUiState.Running(0, 0, info.sizeBytes)
-            try {
-                val apk = updateDownloader.download(
-                    url = info.downloadUrl,
-                    expectedSize = info.sizeBytes
-                ) { pct, done, total ->
-                    _download.value = DownloadUiState.Running(pct, done, total)
-                }
-
-                _download.value = DownloadUiState.Verifying
-                if (!updateDownloader.verifyUpdate(apk)) {
-                    updateDownloader.discard()
-                    apk.delete()
-                    _download.value = DownloadUiState.Failed(
-                        I18n.s("安装包校验失败，请重试", "Package verification failed, please retry")
-                    )
-                    return@launch
-                }
-
-                // 唤起系统安装器。文件不在这里删 —— 安装是异步的，
-                // 立即删除会和系统读取抢跑，导致「解析包时出现问题」。
-                // 由下次启动的 cleanupStale() 清理。
-                updateDownloader.install(apk)
-                _download.value = DownloadUiState.Idle
-                _settings.value = _settings.value.copy(newVersion = null)
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                updateDownloader.discard()
-                _download.value = DownloadUiState.Idle
-                throw e
-            } catch (e: Exception) {
-                updateDownloader.discard()
-                _download.value = DownloadUiState.Failed(
-                    e.message ?: I18n.s("下载失败", "Download failed")
-                )
-            }
-        }
-    }
-
-    fun cancelUpdateDownload() {
-        downloadJob?.cancel()
-        downloadJob = null
-        updateDownloader.discard()
-        _download.value = DownloadUiState.Idle
-    }
-
-    fun dismissDownloadError() {
-        _download.value = DownloadUiState.Idle
-    }
-
-    /** 用户从「安装未知应用」设置页回来后，重新走下载流程 */
-    fun retryInstallAfterPermission() {
-        // 先清掉「需要授权」状态，否则再进 startUpdateDownload 时
-        // canInstall() 仍为 false，会立刻又被设回这个状态，形成死循环
-        _download.value = DownloadUiState.Idle
-        if (updateDownloader.canInstall()) {
-            startUpdateDownload()
-        } else {
-            // 用户还没真正授权（可能只是切回来），再跳一次设置页
-            updateDownloader.openInstallPermissionSettings()
-            _download.value = DownloadUiState.NeedInstallPermission
-        }
-    }
+    fun dismissUpdate()=Unit
+    fun clearCheckMessage(){_settings.value=_settings.value.copy(lastCheckMessage=null)}
+    fun startUpdateDownload()=Unit
+    fun cancelUpdateDownload()=Unit
+    fun dismissDownloadError()=Unit
+    fun retryInstallAfterPermission()=Unit
 }

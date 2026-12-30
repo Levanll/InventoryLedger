@@ -1,0 +1,9 @@
+# Original updater Stage B1 (inactive): bounded REST metadata
+
+Pure Kotlin/JVM decoder. Does not make a request or bind transport to UI. The eventual caller must enforce the fixed latest endpoint, normal TLS, no automatic redirect/auth/cookies, exact response status, bounded pre-buffer bytes, and consent/owner gates before invoking this decoder. Stage A still independently validates typed assets and descriptor. Stage C signed archive and installed signer verification, explicit installer and actual original signed upgrade remain mandatory.
+
+The decoder accepts a complete strict UTF-8 JSON document up to 256 KiB. No BOM, comments, duplicate decoded object keys (including ignored fields), malformed escapes, unpaired surrogates, trailing content, or type coercion. Limits: depth 24 (root at 1), 8192 values including unknown fields, 65,536 UTF-16 code units per string, 256 per decoded key, 128 lexical characters per number. No raw logging. Unknown fields are parsed under the same bounds; this is a bounded syntax/typed admission layer, not a heap or execution-time guarantee. Any violation returns unavailable, not a partial release.
+
+Required root tag_name string, draft and prerelease booleans, assets array exactly two objects; each must have id positive canonical decimal integer within Long, name/state/digest/browser_download_url strings and size positive canonical decimal integer within Long. Null/missing digest fails. This decoder does not assert version/name/URL/hash/signer validity, source provenance or release safety; Stage A independently applies those gates. Returned asset list is detached/unmodifiable. No fallback.
+
+Synthetic JVM tests only; no live server, endpoint probe, download or installer. Subsequent Stage B2 consent/throttle/owner state and real transport must remain separately reviewed; no updater enabled until end-to-end gates.
