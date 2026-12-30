@@ -1,0 +1,123 @@
+name: InventoryLedger old public installed anchor diagnostic once
+on:
+  push:
+    branches:
+      - qa/inventory-original-old-installed-anchor-diagnostic-20261231-v2
+permissions: {}
+jobs:
+  diagnostic:
+    if: github.repository == 'Levanll/InventoryLedger' && github.event.created == true && github.event.deleted == false && github.event.forced == false && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions: {}
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+      GIT_TERMINAL_PROMPT: '0'
+      GIT_CONFIG_GLOBAL: /dev/null
+      GIT_CONFIG_SYSTEM: /dev/null
+    steps:
+      - name: Exact public source and native synthetic preflight
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_ACTIONS" = true
+          test "$GITHUB_REPOSITORY" = Levanll/InventoryLedger
+          test "$GITHUB_EVENT_NAME" = push
+          test "$GITHUB_REF" = refs/heads/qa/inventory-original-old-installed-anchor-diagnostic-20261231-v2
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$RUNNER_OS" = Linux
+          test "$RUNNER_ARCH" = X64
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(id -u)" != 0
+          [[ "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ ]]
+          test -z "${QA_READ_TOKEN+x}${GH_TOKEN+x}${GITHUB_TOKEN+x}"
+          base=8153929efd2e41968a1b9a2e0b8bdda5ca3915b6
+          test -z "$(ls -A)"
+          git init --quiet
+          git remote add origin https://github.com/Levanll/InventoryLedger.git
+          git -c credential.helper= fetch --quiet --no-tags --depth=2 origin "$GITHUB_SHA"
+          git checkout --quiet --detach "$GITHUB_SHA"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git show -s --format=%P HEAD)" = "$base"
+          test "$(git rev-parse "$base^{tree}")" = dd1cc5862eee23e0d958a53e805a0ad526c71eca
+          test -z "$(git status --porcelain)"
+          test "$(git ls-tree -r "$base" | wc -l)" = 285
+          test "$(git ls-tree -r HEAD | wc -l)" = 288
+          test "$(git diff --name-status --no-renames "$base" HEAD)" = "$(printf 'A\t.github/qa/original-old-installed-anchor-hosted.sh\nA\t.github/qa/original-old-installed-anchor.py\nA\t.github/workflows/qa-original-old-installed-anchor-once.yml')"
+          test "$(git hash-object .github/qa/original-old-installed-anchor.py)" = 1f667af39db49f0da8ad92b186edacbdc5fbf1e4
+          test "$(git hash-object .github/qa/original-old-installed-anchor-hosted.sh)" = 590b4a2a7a5f2846aab647962ae944fe2177a687
+          test "$(git ls-tree HEAD -- .github/qa/original-old-installed-anchor.py | cut -d' ' -f1)" = 100644
+          test "$(git ls-tree HEAD -- .github/qa/original-old-installed-anchor-hosted.sh | cut -d' ' -f1)" = 100644
+          bash -n .github/qa/original-old-installed-anchor-hosted.sh
+          python3 -B .github/qa/original-old-installed-anchor.py self-test
+          test -z "$(git status --porcelain)"
+          test -n "${JAVA_HOME_17_X64:-}" && test -x "$JAVA_HOME_17_X64/bin/java" || exit 2
+          "$JAVA_HOME_17_X64/bin/java" -version 2>&1 | grep -Eq 'version "17\.' || exit 2
+          echo QA_INVENTORY_OLD_ANCHOR_EXACT_SOURCE=PASS
+      - name: Fixed anonymous old public APK only
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          tmp_parent="$(realpath -e -- "$RUNNER_TEMP")" || exit 2
+          test "$tmp_parent" = "$RUNNER_TEMP" || exit 2
+          parent_pin="$(stat -c '%d:%i:%u:%a' -- "$tmp_parent")" || exit 2
+          root="$(mktemp -d "$tmp_parent/inventory-original-upgrade-10-XXXXXXXX")" || exit 2
+          test ! -L "$root" && test -d "$root" || exit 2
+          test "$(realpath -e -- "$root")" = "$root" || exit 2
+          root_uid="$(id -u)" || exit 2
+          root_pin="$(stat -c '%d:%i:%u:%a' -- "$root")" || exit 2
+          [[ "$root_pin" =~ ^[0-9]+:[1-9][0-9]*:${root_uid}:700$ ]] || exit 2
+          root_now() {
+            local observed canonical parent current_parent
+            test ! -L "$root" && test -d "$root" || return 1
+            canonical="$(realpath -e -- "$root")" || return 1
+            parent="$(realpath -e -- "$RUNNER_TEMP")" || return 1
+            test "$canonical" = "$root" && test "$parent" = "$tmp_parent" || return 1
+            current_parent="$(stat -c '%d:%i:%u:%a' -- "$tmp_parent")" || return 1
+            test "$current_parent" = "$parent_pin" || return 1
+            test "$(dirname "$root")" = "$tmp_parent" || return 1
+            observed="$(stat -c '%d:%i:%u:%a' -- "$root")" || return 1
+            test "$observed" = "$root_pin" && test ! -L "$root" || return 1
+          }
+          fetched=false
+          fetch_started=false
+          fetch_terminal=""
+          cleanup() {
+            status=$?
+            if test "$fetched" = false; then
+              if test "$status" = 3; then echo QA_INVENTORY_OLD_ANCHOR_FETCH_CLEANUP=HOLD; exit 3; fi
+              if test "$fetch_started" = true; then
+                case "$fetch_terminal:$status" in
+                  0:0|0:2|2:2) ;;
+                  *) echo QA_INVENTORY_OLD_ANCHOR_FETCH_CLEANUP=HOLD; exit 3 ;;
+                esac
+              fi
+              root_now && rm -f -- "$root/old.apk" || exit 2
+              root_now && rmdir -- "$root" || exit 2
+              test ! -e "$root" && test ! -L "$root" || exit 2
+              echo QA_INVENTORY_OLD_ANCHOR_FETCH_CLEANUP=PASS
+            fi
+          }
+          trap cleanup EXIT
+          root_now || exit 2
+          fetch_started=true
+          if QA_ROOT_PIN="$root_pin" QA_ROOT_PARENT_PIN="$parent_pin" python3 -B .github/qa/original-old-installed-anchor.py fetch "$root"; then
+            fetch_terminal=0
+          else
+            fetch_terminal=$?
+            exit "$fetch_terminal"
+          fi
+          root_now || exit 2
+          printf 'ORIGINAL_FEATURE_ROOT=%s\nORIGINAL_FEATURE_ROOT_PIN=%s\nORIGINAL_FEATURE_PARENT_PIN=%s\n' "$root" "$root_pin" "$parent_pin" >> "$GITHUB_ENV"
+          fetched=true
+      - name: One owned ordinary-shell old install and anchor observation only
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -z "${QA_READ_TOKEN+x}${GH_TOKEN+x}${GITHUB_TOKEN+x}" || exit 2
+          test -n "${JAVA_HOME_17_X64:-}" && test -x "$JAVA_HOME_17_X64/bin/java" || exit 2
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          java -version 2>&1 | grep -Eq 'version "17\.' || exit 2
+          bash .github/qa/original-old-installed-anchor-hosted.sh "$ORIGINAL_FEATURE_ROOT"
