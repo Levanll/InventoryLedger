@@ -122,6 +122,9 @@ internal class OriginalUpdateOwner(
         var pendingPresentation:PendingPresentation?=null
         var reported:OriginalInstallerCallbackGate.Terminal?=null
         var workerFinishedNormally=false
+        // Native-only install admission, held across logical detachment and
+        // pending user action until exact physical Job terminal evidence.
+        var recoveryInstallLane: RecoverySaveInstallGate.InstallToken?=null
         var job:Job?=null
     }
     private var download: DownloadActive? = null
@@ -559,6 +562,16 @@ internal class OriginalUpdateOwner(
             a.job=job
             job.invokeOnCompletion { cause ->
                 synchronized(lock) {
+                    // Native actor's existing finally discharges known
+                    // pre-commit cleanup or sets quarantine/unresolved risk.
+                    // Even a logically detached selection still owns its exact
+                    // old physical token. Unknown/unresolved stays held.
+                    a.recoveryInstallLane?.let { lane ->
+                        if (a.job===job && !physicalQuarantined && !unresolvedInstall) {
+                            if (processRecoverySaveInstallGate.releaseInstallAfterKnownDrain(lane))
+                                a.recoveryInstallLane=null
+                        }
+                    }
                     if (physical === job) physical = null
                     if (download === a){
                         val terminal=a.reported
@@ -597,6 +610,10 @@ internal class OriginalUpdateOwner(
         // cancels this exact LAZY Job before it can perform a gated operation.
         job.start()
     }
+
+    /** Synthetic owners preserve their existing pure behavior; native admission must own the shared token. */
+    private fun ownsRecoveryInstallLane(a: DownloadActive): Boolean =
+        !requiresNativeMarker || processRecoverySaveInstallGate.ownsInstall(a.recoveryInstallLane)
 
     private fun downloadCurrentLocked(a: DownloadActive, task: CoroutineContext): Map<String, Any?>? {
         if (!task.isActive || !liveScopeLocked() || blocked || transition != null ||
@@ -727,13 +744,13 @@ internal class OriginalUpdateOwner(
         awaitPrepareGate = {
             a.prepareSignal.await()
             synchronized(lock) {
-                state is State.PreparingInstall && downloadCurrentLocked(a,task)!=null &&
-                    state is State.PreparingInstall
+                state is State.PreparingInstall && ownsRecoveryInstallLane(a) &&
+                    downloadCurrentLocked(a,task)!=null && ownsRecoveryInstallLane(a) && state is State.PreparingInstall
             }
         },
         nativeMarkerGate = { realGrant,lease,issuer -> synchronized(lock) {
-            if(!requiresNativeMarker||a.issuedGrant!==realGrant||a.markerLease!=null||a.nativeStager!=null||
-                state !is State.PreparingInstall||downloadCurrentLocked(a,task)==null||state !is State.PreparingInstall||
+            if(!requiresNativeMarker||!ownsRecoveryInstallLane(a)||a.issuedGrant!==realGrant||a.markerLease!=null||a.nativeStager!=null||
+                state !is State.PreparingInstall||downloadCurrentLocked(a,task)==null||!ownsRecoveryInstallLane(a)||state !is State.PreparingInstall||
                 a.issuedGrant!==realGrant||a.markerLease!=null||a.nativeStager!=null||
                 lease.currentRecord(a.markerAuthority)?.phase!=OriginalInstallFence.Phase.CREATING||
                 !lease.bindStager(a.markerAuthority,issuer))
@@ -743,11 +760,11 @@ internal class OriginalUpdateOwner(
             true
         } },
         stagedGate = { expected -> synchronized(lock) {
-            if(state !is State.PreparingInstall||a.prepared!=null||
+            if(state !is State.PreparingInstall||!ownsRecoveryInstallLane(a)||a.prepared!=null||
                 expected.staged.source!==a.source||expected.staged.checked!=a.checked||expected.staged.created!==expected.marker||
                 (requiresNativeMarker&&a.markerLease?.ownsCreated(a.markerAuthority,expected.marker)!=true)||
                 OriginalInstallFence.from(expected.staged.checked)!=expected.marker.record.target||
-                downloadCurrentLocked(a,task)==null||state !is State.PreparingInstall||a.prepared!=null)
+                downloadCurrentLocked(a,task)==null||!ownsRecoveryInstallLane(a)||state !is State.PreparingInstall||a.prepared!=null)
                 return@synchronized false
             a.prepared=expected
             state=State.InstallReady(a.choice)
@@ -756,26 +773,27 @@ internal class OriginalUpdateOwner(
         awaitConfirmGate = {
             a.confirmSignal.await()
             synchronized(lock) {
-                state is State.ConfirmingInstall && downloadCurrentLocked(a,task)!=null &&
+                state is State.ConfirmingInstall && ownsRecoveryInstallLane(a) &&
+                    downloadCurrentLocked(a,task)!=null && ownsRecoveryInstallLane(a) &&
                     state is State.ConfirmingInstall && a.prepared!=null
             }
         },
         reserveGate = { expected,reservation,fresh -> synchronized(lock) {
-            if(state !is State.ConfirmingInstall||a.prepared!==expected||a.permit!=null||
+            if(state !is State.ConfirmingInstall||!ownsRecoveryInstallLane(a)||a.prepared!==expected||a.permit!=null||
                 reservation.retired.created!==expected.marker||reservation.retired.source!==a.source||
                 (requiresNativeMarker&&a.markerLease?.ownsReservation(a.markerAuthority,reservation)!=true)||
                 reservation.record.target!=expected.marker.record.target||
                 reservation.record.session!=expected.marker.record.session||fresh!=a.checked)
                 return@synchronized null
             val raw=downloadCurrentLocked(a,task)?:return@synchronized null
-            if(state !is State.ConfirmingInstall||a.prepared!==expected||a.permit!=null)
+            if(state !is State.ConfirmingInstall||!ownsRecoveryInstallLane(a)||a.prepared!==expected||a.permit!=null)
                 return@synchronized null
             val source=a.source?:return@synchronized null
             val accepted=a.installReceipt?:return@synchronized null
             val permit=install.confirm(accepted,a.choice.receipt.completion,source.fileToken,
                 fresh.installed,fresh.archive,raw,explicitUserAction=true)
             if(permit==null||!task.isActive||!liveScopeLocked()||download!==a||selected!==a.choice||
-                blocked||transition!=null||state !is State.ConfirmingInstall){
+                blocked||transition!=null||!ownsRecoveryInstallLane(a)||state !is State.ConfirmingInstall){
                 if(download===a)invalidateLocked(State.Unavailable)
                 return@synchronized null
             }
@@ -799,12 +817,12 @@ internal class OriginalUpdateOwner(
         nativeCallbackFactory = { realGrant,expected,issuer,job,nonce,sdk -> synchronized(lock) {
             // Only private real owner grant with independently bound native
             // stager/marker and exact physical coroutine may mint the gate.
-            if(!requiresNativeMarker||a.issuedGrant!==realGrant||a.nativeStager!==issuer||a.markerLease==null||
+            if(!requiresNativeMarker||!ownsRecoveryInstallLane(a)||a.issuedGrant!==realGrant||a.nativeStager!==issuer||a.markerLease==null||
                 state !is State.CommitReserved||!unresolvedInstall||unresolvedPermit!==expected||a.permit!==expected||a.callbackMade||
                 physical!==job||a.job!==job||task[Job]!==job||!job.isActive||
                 nonce.length!=64||!nonce.matches(Regex("[0-9a-f]{64}"))||sdk !in 24..34||
                 downloadCurrentLocked(a,task)==null||state !is State.CommitReserved||a.permit!==expected||a.callbackMade||
-                a.issuedGrant!==realGrant||a.nativeStager!==issuer||physical!==job||!job.isActive)
+                !ownsRecoveryInstallLane(a)||a.issuedGrant!==realGrant||a.nativeStager!==issuer||physical!==job||!job.isActive)
                 return@synchronized null
             val id=expected.reservation.record.session?.id?:return@synchronized null
             OriginalInstallerCallbackGate(id,nonce,sdk).also{a.callbackMade=true;a.callbackGate=it}
@@ -813,13 +831,13 @@ internal class OriginalUpdateOwner(
             // Sender retrieval already happened under the registry's own lock.
             // Recheck exact current actor and actual Job after that boundary.
             val job=a.job?:return@synchronized null
-            if(!requiresNativeMarker||a.issuedGrant!==realGrant||a.nativeStager!==registration.issuer||
+            if(!requiresNativeMarker||!ownsRecoveryInstallLane(a)||a.issuedGrant!==realGrant||a.nativeStager!==registration.issuer||
                 registration.grant!==realGrant||a.markerLease==null||state !is State.CommitReserved||
                 !unresolvedInstall||unresolvedPermit!==expected||a.permit!==expected||
                 registration.permit!==expected||a.callbackGate!==registration.gate||
                 prepared.registration!==registration||registration.job!==job||physical!==job||task[Job]!==job||!job.isActive||
                 downloadCurrentLocked(a,task)==null)return@synchronized null
-            if(!requiresNativeMarker||a.issuedGrant!==realGrant||a.nativeStager!==registration.issuer||
+            if(!requiresNativeMarker||!ownsRecoveryInstallLane(a)||a.issuedGrant!==realGrant||a.nativeStager!==registration.issuer||
                 registration.grant!==realGrant||state !is State.CommitReserved||a.permit!==expected||
                 !unresolvedInstall||unresolvedPermit!==expected||a.callbackGate!==registration.gate||
                 physical!==job||task[Job]!==job||!job.isActive||!liveScopeLocked()||
@@ -865,7 +883,7 @@ internal class OriginalUpdateOwner(
     private fun pendingCurrentLocked(a:DownloadActive):Boolean {
         val job=a.job?:return false
         val permit=a.permit?:return false
-        fun exact()=requiresNativeMarker&&download===a&&selected===a.choice&&physical===job&&job.isActive&&
+        fun exact()=requiresNativeMarker&&ownsRecoveryInstallLane(a)&&download===a&&selected===a.choice&&physical===job&&job.isActive&&
             a.issuedGrant!=null&&a.nativeStager!=null&&a.callbackGate!=null&&a.markerLease!=null&&
             unresolvedInstall&&unresolvedPermit===permit&&(state as? State.CommitReserved)?.selection===a.choice
         return exact()&&downloadCurrentLocked(a,job)!=null&&exact()
@@ -971,6 +989,16 @@ internal class OriginalUpdateOwner(
             caller.ensureActive()
             if(!liveScopeLocked()||download!==a||selected!==expected||blocked||transition!=null||!phase())
                 return@synchronized null
+            // Native preparation admission is the only new cross-feature
+            // reservation; Check/Download and permission settings are unchanged.
+            // The atomic token is acquired under the same exact owner lock,
+            // before publishing PreparingInstall or signalling physical work.
+            if(requiresNativeMarker){
+                if(prepare){
+                    if(a.recoveryInstallLane!=null)return@synchronized null
+                    a.recoveryInstallLane=processRecoverySaveInstallGate.tryInstall()?:return@synchronized null
+                }else if(!ownsRecoveryInstallLane(a))return@synchronized null
+            }
             // Command linearization before notifying exact worker. After
             // publication a lost caller receipt does not create another command.
             if(prepare){state=State.PreparingInstall(expected);a.prepareSignal}
