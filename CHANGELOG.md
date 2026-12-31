@@ -2,6 +2,14 @@
 
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 格式，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [Unreleased — 1.4.6 candidate] / 未发布原包候选 · Not released
+
+- **临时盘点清单新增仅显示未查看**：统计 → 设置 → 分类盘点工作清单，在手动读取后可切换“仅显示未查看／显示全部”。勾选后隐藏当前范围内已查看商品；已查看数与总数仍按完整所选分类计算。切换分类和成功重新读取时保留本次筛选与仍完全匹配的有效标记；显示全部后可取消勾选。全部已查看与没有保留商品的提示不同。勾选与筛选仍仅在本次前台页面内存，离开、失去前台或读取失败后重置。不修改库存、数据库、设置、联网或保存盘点进度，不证明实物数量正确。
+- 候选仍使用原包名 `cn.levanll.inventory`、versionCode 12，要求原正式签名；数据库架构／迁移、备份策略、更新通道及安装权限未改。正式发行仍为 v1.4.5（单一 APK，无独立更新描述文件）。v1.4.6 未签名、覆盖升级验收或发布；不卸载、清除或自动迁移独立 Next。
+- **Show unchecked only in the temporary stocktake checklist**: Stats → Settings → Stocktake checklist. After a manual read, switch between Show unchecked only and Show all. Checked rows are hidden within the selected scope while the reviewed count and denominator still use the full selected category. The filter and exactly matching valid marks survive category switches and successful rereads; show all to uncheck. All reviewed is distinct from no retained items. Filter and marks are foreground-page memory only and reset on leaving, foreground loss or read failure. No stock, database, settings or network change, persisted checklist progress or physical-count verification.
+- Original package `cn.levanll.inventory`, candidate versionCode 12, original official signer required; schema, migrations, backup policy, update channel and installer permissions unchanged. Stable remains v1.4.5 with one APK and no independent update descriptor. v1.4.6 is not signed, upgrade-accepted or published; do not uninstall, clear or automatically migrate separate Next.
+- 验证 / Evidence: [independent formal checks](https://github.com/Levanll/InventoryLedger/actions/runs/52901088151), 457 JVM tests, zero skips/errors/failures, 12 named stocktake methods; [actual disposable Android 14 debug route](https://github.com/Levanll/InventoryLedger/actions/runs/52902043732), both locales in normal profile, full LazyColumn data-key membership, filter/marks/category/reread/foreground and re-entry reset, exact logical data/schema/sequences/preferences unchanged except deliberate language change. Synthetic fixtures only; not signed-candidate, narrow-profile, TalkBack, network or actual-user data acceptance. Standard CI and original-signed upgrade acceptance remain required for v1.4.6.
+
 ## [1.4.5] - 2026-12-31 / 原包正式版 · Original-package stable
 
 - **临时盘点清单**：从统计页的设置进入，手动读取记录库存（最多 500 条保留商品及 500 类别，含零库存，不含已删除商品）；按全部或具体分类查看，保留商品编号、名称、规格、单位与记录数量。仅在内存中标记已查看，重新读取仅保留完全相同的已观察行标记，离开／失去前台／读取失败后清除。不会修改库存、生成盘点流水、自动校正、保存盘点进度或证明实际货架数量；超过限制不显示部分清单。

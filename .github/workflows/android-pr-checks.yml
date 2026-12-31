@@ -107,8 +107,8 @@ jobs:
           test "$apk_listing" = "$apk"
           test -s "$apk"
           test "$("$analyzer" manifest application-id "$apk")" = cn.levanll.inventory
-          test "$("$analyzer" manifest version-code "$apk")" = 11
-          test "$("$analyzer" manifest version-name "$apk")" = 1.4.5
+          test "$("$analyzer" manifest version-code "$apk")" = 12
+          test "$("$analyzer" manifest version-name "$apk")" = 1.4.6
           test "$("$analyzer" manifest min-sdk "$apk")" = 24
           test "$("$analyzer" manifest target-sdk "$apk")" = 34
           test "$("$analyzer" manifest debuggable "$apk")" = false
