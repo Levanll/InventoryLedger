@@ -878,4 +878,80 @@ class OriginalUpdateOwnerTest {
             }finally{store.afterSnapshot=null;owner.dispose();scope.cancel()}
         }
     }
+
+    /** Native owner admission only, no Android marker/session or installed APK claim. */
+    @Test fun nativePrepareCannotCrossSaveDrainAndExactWorkerDrainRetiresToken() = runBlocking {
+        withTimeout(15_000) {
+            val shared=processRecoverySaveInstallGate
+            val save=requireNotNull(shared.trySave())
+            val store=FakeStore(mapOf(p.ENABLED to true))
+            val scope=CoroutineScope(coroutineContext+SupervisorJob())
+            val owner=OriginalUpdateOwner(scope,Dispatchers.Default,store,{100L},requiresNativeMarker=true) { ticket,gate,_ ->
+                admit(ticket,gate)
+            }
+            val downloaded=CompletableDeferred<Unit>()
+            val preparation=CompletableDeferred<Unit>()
+            val cleanup=CompletableDeferred<Unit>()
+            val drain=CompletableDeferred<Unit>()
+            var freshSave:RecoverySaveInstallGate.SaveToken?=null
+            try {
+                // Existing Check and Download can run during a physically held save.
+                assertTrue(owner.start(manual,installed))
+                val receipt=awaitVerified(owner)
+                awaitSelected(owner,receipt)
+                assertTrue(owner.beginDownload(receipt){ grant ->
+                    val sel=grant.selection
+                    assertTrue(grant.authorize(sel,OriginalBoundedTransport.Purpose.APK))
+                    val checked=checkedCandidate()
+                    val source=OriginalPrivateFileStage.Receipt(sel,Any(),checked.archive.bytes,checked.archive.sha256)
+                    assertTrue(grant.accept(source,checked))
+                    downloaded.complete(Unit)
+                    try {
+                        assertTrue(grant.awaitPrepare())
+                        preparation.complete(Unit)
+                        kotlinx.coroutines.awaitCancellation()
+                    } finally {
+                        cleanup.complete(Unit)
+                        kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable){drain.await()}
+                    }
+                })
+                downloaded.await()
+                val choice=(owner.state() as OriginalUpdateOwner.State.Downloaded).selection
+                assertFalse(owner.requestPrepareInstall(choice))
+                assertFalse(preparation.isCompleted)
+                assertTrue(owner.state() is OriginalUpdateOwner.State.Downloaded)
+                assertTrue(shared.releaseSaveAfterDrain(save))
+                // Native preparation now acquires the same token atomically.
+                assertTrue(owner.requestPrepareInstall(choice))
+                preparation.await()
+                assertNull(shared.trySave())
+                assertFalse(owner.requestPrepareInstall(choice))
+                assertFalse(owner.requestConfirmInstall(choice)) // no staged witness
+                val canceled=async { owner.cancelDownload(choice) }
+                cleanup.await()
+                assertFalse(canceled.isCompleted)
+                assertNull(shared.trySave()) // UI/owner detached but worker has not drained.
+                drain.complete(Unit)
+                assertTrue(canceled.await())
+                val fresh=withTimeout(5_000) {
+                    while (true) {
+                        shared.trySave()?.let { return@withTimeout it }
+                        delay(1)
+                    }
+                    @Suppress("UNREACHABLE_CODE") error("unreachable")
+                }
+                freshSave=fresh
+                assertFalse(shared.releaseSaveAfterDrain(save))
+                assertNull(shared.tryInstall())
+                assertTrue(shared.releaseSaveAfterDrain(fresh))
+                freshSave=null
+            } finally {
+                drain.complete(Unit)
+                owner.dispose()
+                scope.cancel()
+                shared.releaseSaveAfterDrain(save)
+                freshSave?.let { shared.releaseSaveAfterDrain(it) }
+            }
+        }
+    }
 }

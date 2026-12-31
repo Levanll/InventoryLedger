@@ -115,6 +115,14 @@ fun SettingsScreen(
             }
             return
         }
+        is RemovedSettingsPage.RecoverySave -> {
+            key(displayedPage) {
+                RecoverySaveScreen(vm = vm, activity = updateActivity, onClose = {
+                    if (pageCurrent()) routes.close(displayedPage)
+                }, isCurrent = ::pageCurrent)
+            }
+            return
+        }
         is RemovedSettingsPage.Removed -> {
             key(displayedPage) {
                 RemovedItemReviewScreen(vm = vm, route = displayedPage, isCurrent = ::pageCurrent,
@@ -233,6 +241,24 @@ fun SettingsScreen(
                 Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp)) {
                     TextButton(
                         onClick = { (displayedPage as? RemovedSettingsPage.Root)?.let {
+                            routes.openRecoverySave(it, ::rootCurrent)
+                        } },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("settings.recovery.save")
+                    ) {
+                        Text(I18n.s("保存恢复文档", "Save recovery document"), modifier = Modifier.fillMaxWidth())
+                    }
+                    Text(I18n.s("手动保存并即时核验逻辑文档。暂不能恢复。", "Manually save and immediately verify a logical document. Restore is unavailable."),
+                        fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.fillMaxWidth())
+                }
+            }
+
+            Spacer(Modifier.height(12.dp))
+
+            SectionCard {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp)) {
+                    TextButton(
+                        onClick = { (displayedPage as? RemovedSettingsPage.Root)?.let {
                             routes.openRemoved(it, ::rootCurrent)
                         } },
                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("settings.removed.review")
@@ -285,9 +311,9 @@ fun SettingsScreen(
             Text(
                 I18n.s(
                     "这是库存盘点（cn.levanll.inventory），使用原版的应用私有数据。同包名、同签名正常覆盖升级旨在保留原版数据，不会读取或自动迁移其他应用的数据。若已安装独立 Next，请保留它及其数据。" +
-                        "当前不支持备份、导出或恢复。请不要先卸载原应用或清除数据；更换手机时也不要假定数据会保留。",
+                        "可以手动保存并即时核验逻辑恢复文档，但当前不支持恢复。请不要先卸载原应用或清除数据；更换手机时也不要假定数据会保留。",
                     "This is InventoryLedger (cn.levanll.inventory), using the original application's private data. A normal update with the same package and signer is intended to retain original data; it does not read or automatically migrate data from another app. If you installed the separate Next edition, keep it and its data. " +
-                        "Backup, export and restore are not supported currently. Do not uninstall the original app or clear its data first; do not assume data will be retained when switching phones."
+                        "You can manually save and immediately verify a logical recovery document, but restore is not supported currently. Do not uninstall the original app or clear its data first; do not assume data will be retained when switching phones."
                 ),
                 fontSize = 12.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,

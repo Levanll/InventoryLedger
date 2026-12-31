@@ -19,11 +19,21 @@ import java.nio.charset.CodingErrorAction
  * Call outside any other Room transaction. No result until full encoding succeeds.
  */
 internal class RecoveryCapture(private val db: AppDatabase) {
-    suspend fun capture(appVersion: String, requestedAt: Long = System.currentTimeMillis()): ByteArray {
+    suspend fun capture(
+        appVersion: String,
+        requestedAt: Long = System.currentTimeMillis(),
+        beforeFirstRead: () -> Unit = {}
+    ): ByteArray {
         check(db.isOpen) { "recovery_db_not_open" }
         currentCoroutineContext().ensureActive()
         rejectNestedTransaction()
         val model = db.withTransaction {
+            // A caller-owned save rechecks its exact transient URI grant here,
+            // after any Room queue wait and before the first logical read.
+            // The existing local contract review uses the default no-op.
+            currentCoroutineContext().ensureActive()
+            beforeFirstRead()
+            currentCoroutineContext().ensureActive()
             // No suspend/dispatcher switch while using the direct SupportSQLiteDatabase.
             // Room owns this transaction and its connection/thread.
             val sql = db.openHelper.readableDatabase
