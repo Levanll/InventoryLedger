@@ -13,6 +13,7 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
+<a class="skip-link" href="#main">跳到主要内容</a>
 
 <header class="site-header">
   <div class="wrap">
@@ -20,7 +21,7 @@
       <span class="brand-mark">IL</span>
       <span>Inventory Ledger</span>
     </a>
-    <nav class="site-nav">
+    <nav class="site-nav" aria-label="主要导航">
       <a href="#features" class="hide-sm">功能</a>
       <a href="#screens" class="hide-sm">界面</a>
       <a href="#install">下载</a>
@@ -30,18 +31,19 @@
   </div>
 </header>
 
+<main id="main" tabindex="-1">
 <section class="hero">
   <div class="wrap">
-    <div class="hero-badge">v1.4.4 · Android 7.0+ · 3.04 MB</div>
+    <div class="hero-badge">v1.4.5 · Android 7.0+ · 3.07 MB</div>
     <h1>知道自己有什么，<br>也知道<em>什么该先用掉</em></h1>
     <p class="lead">
       扫码或手输入库，在主列表直接加减数量，保质期商品自动按临期程度排序。
       三级分类让「T恤」和「精华」各有归属，进应用先提醒已过期的清单。
     </p>
     <div class="hero-actions">
-      <a class="btn btn-primary" href="https://github.com/Levanll/InventoryLedger/releases/download/v1.4.4/InventoryLedger-1.4.4.apk">
+      <a class="btn btn-primary" href="https://github.com/Levanll/InventoryLedger/releases/download/v1.4.5/InventoryLedger-1.4.5.apk">
         下载 APK
-        <span class="btn-sub">InventoryLedger-1.4.4.apk</span>
+        <span class="btn-sub">InventoryLedger-1.4.5.apk</span>
       </a>
       <a class="btn btn-ghost" href="https://github.com/Levanll/InventoryLedger">
         查看源码
@@ -49,7 +51,8 @@
       </a>
     </div>
     <p class="hero-sub">原包名正式版 · 无账号 · 无云同步 · 日常库存管理可离线</p>
-    <img class="hero-img" src="images/hero-banner-zh.png" alt="Inventory Ledger 概览">
+    <p class="upgrade-note"><strong>原包升级：直接覆盖安装，不要卸载或清除数据。</strong> <a href="#install">查看安装与校验信息</a></p>
+    <img class="hero-img" src="images/hero-banner-zh.png" alt="Inventory Ledger 概览" width="1280" height="420">
   </div>
 </section>
 
@@ -115,83 +118,47 @@
   <div class="wrap">
     <h2>界面</h2>
     <p class="section-sub">历史 v1.4.0 界面示例，浅色模式，已裁去系统状态栏。</p>
-    <div class="marquee">
-      <div class="marquee-track">
+    <div class="gallery" tabindex="0" role="region" aria-label="界面截图，可横向滚动">
+      <div class="gallery-track">
         <figure class="shot">
-          <img src="images/zh/list.png" alt="库存列表 · 按分类分组，组内临期优先" loading="lazy">
+          <img src="images/zh/list.png" alt="库存列表 · 按分类分组，组内临期优先" loading="lazy" width="1260" height="2590">
           <figcaption>库存列表 · 按分类分组，组内临期优先</figcaption>
         </figure>
         <figure class="shot">
-          <img src="images/zh/list-groups.png" alt="分类分组 · T恤 → 衬衫 → 乳制品" loading="lazy">
+          <img src="images/zh/list-groups.png" alt="分类分组 · T恤 → 衬衫 → 乳制品" loading="lazy" width="1256" height="2563">
           <figcaption>分类分组 · T恤 → 衬衫 → 乳制品</figcaption>
         </figure>
         <figure class="shot">
-          <img src="images/zh/expired.png" alt="打开即提醒已过期商品" loading="lazy">
+          <img src="images/zh/expired.png" alt="打开即提醒已过期商品" loading="lazy" width="1256" height="2563">
           <figcaption>打开即提醒已过期商品</figcaption>
         </figure>
         <figure class="shot">
-          <img src="images/zh/picker.png" alt="三级分类选择器 · 缩进表达层级" loading="lazy">
+          <img src="images/zh/picker.png" alt="三级分类选择器 · 缩进表达层级" loading="lazy" width="1256" height="2563">
           <figcaption>三级分类选择器 · 缩进表达层级</figcaption>
         </figure>
         <figure class="shot">
-          <img src="images/zh/expiry.png" alt="保质期 · 实时计算到期日" loading="lazy">
+          <img src="images/zh/expiry.png" alt="保质期 · 实时计算到期日" loading="lazy" width="1256" height="2563">
           <figcaption>保质期 · 实时计算到期日</figcaption>
         </figure>
         <figure class="shot">
-          <img src="images/zh/stats.png" alt="月度库存量与消耗" loading="lazy">
+          <img src="images/zh/stats.png" alt="月度库存量与消耗" loading="lazy" width="1256" height="2563">
           <figcaption>月度库存量与消耗</figcaption>
         </figure>
         <figure class="shot">
-          <img src="images/zh/inbound.png" alt="入库 · 扫码入口与基础字段" loading="lazy">
+          <img src="images/zh/inbound.png" alt="入库 · 扫码入口与基础字段" loading="lazy" width="1256" height="2563">
           <figcaption>入库 · 扫码入口与基础字段</figcaption>
         </figure>
         <figure class="shot">
-          <img src="images/zh/category.png" alt="分类管理 · 可增删改" loading="lazy">
+          <img src="images/zh/category.png" alt="分类管理 · 可增删改" loading="lazy" width="1256" height="2563">
           <figcaption>分类管理 · 可增删改</figcaption>
         </figure>
         <figure class="shot">
-          <img src="images/zh/usedup.png" alt="已用完分区 · 归零商品可恢复或删除" loading="lazy">
+          <img src="images/zh/usedup.png" alt="已用完分区 · 归零商品可恢复或删除" loading="lazy" width="1260" height="2590">
           <figcaption>已用完 · 归零后仍有去处</figcaption>
         </figure>
-        <figure class="shot" aria-hidden="true">
-          <img src="images/zh/list.png" alt="副本 库存列表 · 按分类分组，组内临期优先" loading="lazy">
-          <figcaption>库存列表 · 按分类分组，组内临期优先</figcaption>
-        </figure>
-        <figure class="shot" aria-hidden="true">
-          <img src="images/zh/list-groups.png" alt="副本 分类分组 · T恤 → 衬衫 → 乳制品" loading="lazy">
-          <figcaption>分类分组 · T恤 → 衬衫 → 乳制品</figcaption>
-        </figure>
-        <figure class="shot" aria-hidden="true">
-          <img src="images/zh/expired.png" alt="副本 打开即提醒已过期商品" loading="lazy">
-          <figcaption>打开即提醒已过期商品</figcaption>
-        </figure>
-        <figure class="shot" aria-hidden="true">
-          <img src="images/zh/picker.png" alt="副本 三级分类选择器 · 缩进表达层级" loading="lazy">
-          <figcaption>三级分类选择器 · 缩进表达层级</figcaption>
-        </figure>
-        <figure class="shot" aria-hidden="true">
-          <img src="images/zh/expiry.png" alt="副本 保质期 · 实时计算到期日" loading="lazy">
-          <figcaption>保质期 · 实时计算到期日</figcaption>
-        </figure>
-        <figure class="shot" aria-hidden="true">
-          <img src="images/zh/stats.png" alt="副本 月度库存量与消耗" loading="lazy">
-          <figcaption>月度库存量与消耗</figcaption>
-        </figure>
-        <figure class="shot" aria-hidden="true">
-          <img src="images/zh/inbound.png" alt="副本 入库 · 扫码入口与基础字段" loading="lazy">
-          <figcaption>入库 · 扫码入口与基础字段</figcaption>
-        </figure>
-        <figure class="shot" aria-hidden="true">
-          <img src="images/zh/category.png" alt="副本 分类管理 · 可增删改" loading="lazy">
-          <figcaption>分类管理 · 可增删改</figcaption>
-        </figure>
-        <figure class="shot" aria-hidden="true">
-          <img src="images/zh/usedup.png" alt="副本 已用完分区 · 归零商品可恢复或删除" loading="lazy">
-          <figcaption>已用完 · 归零后仍有去处</figcaption>
-        </figure>
-      </div>
+        </div>
     </div>
-    <p class="marquee-hint">悬停可暂停；下方截图会缓缓横向滚动</p>
+    <p class="gallery-hint">横向滑动查看全部 9 张截图；也可以聚焦画廊后使用方向键。截图为历史版本示例。</p>
   </div>
 </section>
 
@@ -228,21 +195,22 @@
     <div class="grid-2">
       <div>
         <table class="spec-table">
-          <tr><th>版本</th><td>1.4.4 (versionCode 10)</td></tr>
-          <tr><th>大小</th><td>3,041,675 B (3.04 MB)</td></tr>
+          <tr><th>版本</th><td>1.4.5 (versionCode 11)</td></tr>
+          <tr><th>大小</th><td>3,074,443 B (3.07 MB)</td></tr>
           <tr><th>最低系统</th><td>Android 7.0 (API 24)</td></tr>
           <tr><th>包名</th><td><code>cn.levanll.inventory</code></td></tr>
           <tr><th>签名</th><td>原正式签名（已核验 v2/v3）</td></tr>
         </table>
+        <p class="checksum"><strong>SHA-256</strong><code>179d7476319f0bf44c947a696c70065dbf60b58698725bae022821303709c38f</code></p>
         <p style="margin-top:22px">
-          <a class="btn btn-primary" href="https://github.com/Levanll/InventoryLedger/releases/tag/v1.4.4">
+          <a class="btn btn-primary" href="https://github.com/Levanll/InventoryLedger/releases/tag/v1.4.5">
             前往 Releases 下载
           </a>
         </p>
       </div>
       <div>
         <pre><code># 用 adb 安装
-adb install -r InventoryLedger-1.4.4.apk
+adb install -r InventoryLedger-1.4.5.apk
 
 # 原包同签名覆盖升级
 # 不要卸载或清除数据</code></pre>
@@ -268,6 +236,7 @@ adb install -r InventoryLedger-1.4.4.apk
   </div>
 </section>
 
+</main>
 <footer class="site-footer">
   <div class="wrap">
     <span>© 2026 Levanll · MIT License</span>
