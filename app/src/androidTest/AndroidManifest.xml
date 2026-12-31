@@ -1,0 +1,15 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <queries><package android:name="cn.levanll.inventory" /></queries>
+    <application>
+        <provider android:name="cn.levanll.inventory.qa.RecoveryQaDocumentsProvider"
+            android:authorities="cn.levanll.inventory.test.qa.recovery.docs"
+            android:exported="true" android:grantUriPermissions="true"
+            android:permission="android.permission.MANAGE_DOCUMENTS"
+            android:process=":recoveryqa">
+            <intent-filter><action android:name="android.content.action.DOCUMENTS_PROVIDER" /></intent-filter>
+        </provider>
+        <provider android:name="cn.levanll.inventory.qa.RecoveryQaControlProvider"
+            android:authorities="cn.levanll.inventory.test.qa.recovery.control"
+            android:exported="true" android:process=":recoveryqa" />
+    </application>
+</manifest>

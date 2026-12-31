@@ -1,0 +1,10 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <queries>
+        <provider android:authorities="cn.levanll.inventory.test.qa.recovery.docs;cn.levanll.inventory.test.qa.recovery.control" />
+        <package android:name="cn.levanll.inventory.test" />
+    </queries>
+    <application>
+        <activity android:name="cn.levanll.inventory.qa.RecoverySafPickerHarness"
+            android:exported="false" />
+    </application>
+</manifest>
