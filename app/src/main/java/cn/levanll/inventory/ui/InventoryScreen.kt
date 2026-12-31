@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -1121,9 +1120,8 @@ private fun HintBar(text: String, tint: Color, onDismiss: () -> Unit) {
 }
 
 /**
- * 商品行。
- * 布局：左侧信息区（可点进详情）/ 右侧固定宽度的步进区
- * 保质期徽标放在名称右侧，扫视时形成一列。
+ * Active stock row: preserve action admission at the caller, but use the exact
+ * inner width and scaled text metrics to keep identity and actions legible.
  */
 @Composable
 private fun ItemRowWithStepper(
@@ -1139,89 +1137,141 @@ private fun ItemRowWithStepper(
     val removal = planQuickStockRemoval(item.quantity, Constants.stepOfUnit(item.unit))
     val partialAmount = removal?.takeIf { it.isPartialStep }?.amount?.let(::fmtQty)
     val expiry = expiryPresentation(item.expiryAt, expiryAsOfMillis)
+    val minusLabel = partialAmount?.let { "−$it" } ?: "−"
+    val amountLabel = "${fmtQty(item.quantity)} ${UnitNames.of(item.unit)}"
+    val countLabel = I18n.s("盘点", "Count")
+    val lowLabel = I18n.s("偏低", "Low")
+    val categoryPath = listOfNotNull(item.catL1, item.catL2, item.catL3)
+        .joinToString(" · ") { CategoryNames.of(it) }
 
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(88.dp)
-            .clip(RoundedCornerShape(12.dp))
+    BoxWithConstraints(
+        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
             .background(MaterialTheme.colorScheme.surface)
-            .padding(start = 14.dp, end = 10.dp),
-        verticalAlignment = Alignment.CenterVertically
+            .padding(start = 14.dp, end = 10.dp, top = 8.dp, bottom = 8.dp)
     ) {
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .clickable { onOpen() },
-            verticalArrangement = Arrangement.spacedBy(5.dp)
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    item.name,
-                    fontSize = 16.sp,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false)
-                )
+        val density = LocalDensity.current
+        val measurer = rememberTextMeasurer()
+        val baseStyle = androidx.compose.material3.LocalTextStyle.current
+        fun width(text: String, size: Int, weight: FontWeight? = null): Int? {
+            if (text.isEmpty()) return 0
+            val result = measurer.measure(
+                AnnotatedString(text),
+                style = baseStyle.copy(fontSize = size.sp, fontWeight = weight ?: baseStyle.fontWeight),
+                softWrap = false,
+                maxLines = 1
+            )
+            return result.size.width.takeIf { !result.hasVisualOverflow && result.lineCount == 1 }
+        }
+        // Intrinsic measurements use current Density (including nonlinear
+        // font scaling). Unknown widths conservatively select stacked controls.
+        val identityWidths = listOf(
+            width(item.name, 16), width(item.spec, 12), width(categoryPath, 11),
+            width(if (isLow) lowLabel else "", 10),
+            width(expiry.label(), 10, FontWeight.Medium)?.let {
+                if (expiry.status == ExpiryStatus.NONE) it
+                else it + with(density) { 10.dp.roundToPx() }
+            }
+        )
+        val countWidths = listOf(width(amountLabel, 17, FontWeight.Medium), width(countLabel, 11))
+        val plan = with(density) {
+            planActiveStockRow(
+                availablePx = constraints.maxWidth.takeIf { constraints.hasBoundedWidth },
+                identityPx = identityWidths.takeIf { values -> values.all { it != null } }?.filterNotNull()?.maxOrNull(),
+                minusTextPx = width(minusLabel, if (partialAmount != null) 12 else 19),
+                countTextPx = countWidths.takeIf { values -> values.all { it != null } }?.filterNotNull()?.maxOrNull(),
+                plusTextPx = width("＋", 19),
+                minTargetPx = 48.dp.roundToPx(),
+                paddingPx = 8.dp.roundToPx(),
+                gapPx = 4.dp.roundToPx(),
+                slackPx = 2.dp.roundToPx()
+            )
+        }
+        val identity: @Composable (Modifier) -> Unit = { modifier ->
+            Column(
+                modifier = modifier.heightIn(min = 48.dp).clickable { onOpen() }
+                    .testTag("active-stock.identity.${item.id}"),
+                verticalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Text(item.name, fontSize = 16.sp, color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.testTag("active-stock.name.${item.id}"))
+                if (categoryPath.isNotEmpty()) {
+                    Text(categoryPath, fontSize = 11.sp, color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.testTag("active-stock.category.${item.id}"))
+                }
+                if (item.spec.isNotEmpty()) {
+                    Text(item.spec, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.testTag("active-stock.spec.${item.id}"))
+                }
                 if (expiry.status != ExpiryStatus.NONE) {
-                    Spacer(Modifier.width(8.dp))
-                    ExpiryBadge(expiry)
+                    ExpiryBadge(expiry, compact = true, modifier = Modifier.testTag("active-stock.expiry.${item.id}"))
+                }
+                if (isLow) Text(lowLabel, fontSize = 10.sp, color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.testTag("active-stock.low.${item.id}"))
+            }
+        }
+        val minus: @Composable (Modifier) -> Unit = { modifier ->
+            StepCircle(
+                minusLabel,
+                accessibleLabel = stockStepAccessibilityLabel(
+                    item.name, item.spec, adding = false, lang = I18n.lang,
+                    removalAmount = partialAmount?.let { "$it ${UnitNames.of(item.unit)}" }
+                ),
+                enabled = removal != null,
+                onClick = { removal?.let { onMinus(it.amount) } },
+                compactAmount = partialAmount != null,
+                modifier = modifier.testTag("active-stock.minus.${item.id}")
+            )
+        }
+        val count: @Composable (Modifier) -> Unit = { modifier ->
+            CountQuantityButton(
+                item = item,
+                display = amountLabel,
+                enabled = countEnabled,
+                onClick = onCount,
+                tint = if (isLow) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+                activeModifier = modifier
+            )
+        }
+        val plus: @Composable (Modifier) -> Unit = { modifier ->
+            StepCircle(
+                "＋",
+                accessibleLabel = stockStepAccessibilityLabel(item.name, item.spec, adding = true, lang = I18n.lang),
+                enabled = true,
+                onClick = onPlus,
+                modifier = modifier.testTag("active-stock.plus.${item.id}")
+            )
+        }
+        val actions: @Composable () -> Unit = {
+            if (plan.layout == ActiveStockRowLayout.STACKED) {
+                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    minus(Modifier.fillMaxWidth())
+                    count(Modifier.fillMaxWidth())
+                    plus(Modifier.fillMaxWidth())
+                }
+            } else {
+                val px = checkNotNull(plan.widths)
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    minus(Modifier.width(with(density) { px.minus.toDp() }))
+                    count(Modifier.width(with(density) { px.count.toDp() }))
+                    plus(Modifier.width(with(density) { px.plus.toDp() }))
                 }
             }
-
-            CategoryPathLine(item)
-
-            if (item.spec.isNotEmpty()) {
-                Text(
-                    item.spec,
-                    fontSize = 12.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+        }
+        if (plan.layout == ActiveStockRowLayout.NORMAL) {
+            Row(Modifier.fillMaxWidth().heightIn(min = 72.dp), horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                identity(Modifier.weight(1f))
+                actions()
+            }
+        } else {
+            Column(
+                Modifier.fillMaxWidth().testTag("active-stock.layout.${item.id}.${plan.layout.name}"),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                identity(Modifier.fillMaxWidth())
+                actions()
             }
         }
-
-        if (isLow) {
-            Text(I18n.s("偏低", "Low"), fontSize = 10.sp, color = MaterialTheme.colorScheme.error)
-            Spacer(Modifier.width(4.dp))
-        }
-
-        StepCircle(
-            partialAmount?.let { "−$it" } ?: "−",
-            accessibleLabel = stockStepAccessibilityLabel(
-                item.name, item.spec, adding = false, lang = I18n.lang,
-                removalAmount = partialAmount?.let { "$it ${UnitNames.of(item.unit)}" }
-            ),
-            enabled = removal != null,
-            onClick = { removal?.let { onMinus(it.amount) } },
-            compactAmount = partialAmount != null
-        )
-
-        Spacer(Modifier.width(4.dp))
-        CountQuantityButton(
-            item = item,
-            display = fmtQty(item.quantity),
-            enabled = countEnabled,
-            onClick = onCount,
-            tint = if (isLow) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
-        )
-        Spacer(Modifier.width(4.dp))
-
-        StepCircle(
-            "＋",
-            accessibleLabel = stockStepAccessibilityLabel(item.name, item.spec, adding = true, lang = I18n.lang),
-            enabled = true,
-            onClick = onPlus
-        )
-
-        Text(
-            UnitNames.of(item.unit),
-            fontSize = 11.sp,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(start = 3.dp).width(24.dp)
-        )
     }
 }
 
@@ -1234,7 +1284,8 @@ private fun CountQuantityButton(
     enabled: Boolean,
     onClick: () -> Unit,
     tint: Color,
-    fullWidth: Boolean = false
+    fullWidth: Boolean = false,
+    activeModifier: Modifier? = null
 ) {
     val target = inventoryItemLabel(item)
     val recorded = "${fmtQty(item.quantity)} ${UnitNames.of(item.unit)}"
@@ -1243,7 +1294,7 @@ private fun CountQuantityButton(
         "Count physical stock: $target, recorded $recorded"
     ) else I18n.s("实盘盘点暂不可用：$target", "Physical count unavailable: $target")
     Column(
-        modifier = (if (fullWidth) Modifier.fillMaxWidth().widthIn(min = 48.dp)
+        modifier = (activeModifier ?: if (fullWidth) Modifier.fillMaxWidth().widthIn(min = 48.dp)
             else Modifier.widthIn(min = 48.dp, max = 86.dp))
             .heightIn(min = 48.dp)
             .clip(RoundedCornerShape(6.dp))
@@ -1258,13 +1309,13 @@ private fun CountQuantityButton(
             display, fontSize = 17.sp, fontWeight = FontWeight.Medium,
             color = tint,
             textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-            modifier = Modifier.clearAndSetSemantics {}
+            modifier = (if (activeModifier != null) Modifier.testTag("active-stock.amount.${item.id}") else Modifier).clearAndSetSemantics {}
         )
         Text(
             I18n.s("盘点", "Count"), fontSize = 11.sp,
             color = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-            modifier = Modifier.clearAndSetSemantics {}
+            modifier = (if (activeModifier != null) Modifier.testTag("active-stock.count-label.${item.id}") else Modifier).clearAndSetSemantics {}
         )
     }
 }
@@ -1350,7 +1401,7 @@ private fun ExpiryPresentation.label(): String = when (status) {
 }
 
 @Composable
-private fun ExpiryBadge(expiry: ExpiryPresentation) {
+private fun ExpiryBadge(expiry: ExpiryPresentation, compact: Boolean = false, modifier: Modifier = Modifier) {
     val text = expiry.label()
     val (fg, bg) = when (expiry.status) {
         ExpiryStatus.EXPIRED, ExpiryStatus.URGENT -> Color(0xFFD32F2F) to Color(0x1FD32F2F)
@@ -1367,8 +1418,8 @@ private fun ExpiryBadge(expiry: ExpiryPresentation) {
         fontSize = 10.sp,
         fontWeight = FontWeight.Medium,
         color = fg,
-        maxLines = 1,
-        modifier = Modifier
+        maxLines = if (compact) Int.MAX_VALUE else 1,
+        modifier = modifier
             .background(bg, RoundedCornerShape(4.dp))
             .padding(horizontal = 5.dp, vertical = 2.dp)
     )
@@ -1380,26 +1431,32 @@ private fun StepCircle(
     accessibleLabel: String,
     enabled: Boolean,
     onClick: () -> Unit,
-    compactAmount: Boolean = false
+    compactAmount: Boolean = false,
+    modifier: Modifier = Modifier
 ) {
-    val size = if (compactAmount) Modifier.defaultMinSize(minWidth = 38.dp, minHeight = 38.dp)
-        else Modifier.size(38.dp)
+    // Keep the familiar circle, but the single real click target reserves its
+    // own 48dp layout space rather than expanding into a neighbor's target.
     Box(
-        modifier = size
-            .background(MaterialTheme.colorScheme.surfaceVariant, CircleShape)
+        modifier = modifier.widthIn(min = 48.dp).heightIn(min = 48.dp)
             .semantics { contentDescription = accessibleLabel }
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
-        Text(
-            label,
-            modifier = (if (compactAmount) Modifier.padding(horizontal = 4.dp) else Modifier)
-                .clearAndSetSemantics {},
-            fontSize = if (compactAmount) 12.sp else 19.sp,
-            maxLines = 1,
-            color = if (enabled) MaterialTheme.colorScheme.primary
-            else MaterialTheme.colorScheme.onSurfaceVariant
-        )
+        Box(
+            modifier = Modifier.widthIn(min = 38.dp).heightIn(min = 38.dp)
+                .background(MaterialTheme.colorScheme.surfaceVariant, CircleShape)
+                .padding(horizontal = 4.dp, vertical = 2.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                label,
+                modifier = Modifier.clearAndSetSemantics {},
+                fontSize = if (compactAmount) 12.sp else 19.sp,
+                color = if (enabled) MaterialTheme.colorScheme.primary
+                else MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center
+            )
+        }
     }
 }
 
