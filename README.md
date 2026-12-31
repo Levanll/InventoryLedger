@@ -2,14 +2,14 @@
 
 **轻量本地库存管理 · 扫码识别 · 保质期追踪 · 三级分类 ｜ Lightweight offline inventory for Android**
 
-> **原包名正式版：[库存盘点 v1.4.4](https://github.com/Levanll/InventoryLedger/releases/tag/v1.4.4)（versionCode 10）**，包名 `cn.levanll.inventory`，沿用原正式签名，已于 2026-12-30 发布。请直接覆盖安装，**不要卸载原应用或清除数据**。若已安装独立 Next（`cn.levanll.inventory.next`），请保留该应用及其数据；本版不读取或自动迁移其私有库，不提供跨包迁移、备份、导入或恢复。
+> **原包名正式版：[库存盘点 v1.4.5](https://github.com/Levanll/InventoryLedger/releases/tag/v1.4.5)（versionCode 11）**，包名 `cn.levanll.inventory`，沿用原正式签名，已于 2026-12-31 发布。请直接覆盖安装，**不要卸载原应用或清除数据**。若已安装独立 Next（`cn.levanll.inventory.next`），请保留该应用及其数据；本版不读取或自动迁移其私有库，不提供跨包迁移、备份、导入或恢复。
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Kotlin](https://img.shields.io/badge/Kotlin-1.9.24-7F52FF?style=flat-square&logo=kotlin)](https://kotlinlang.org/)
 [![Compose](https://img.shields.io/badge/Compose-BOM%202024.06-4285F4?style=flat-square&logo=jetpackcompose)](https://developer.android.com/jetpack/compose)
 [![Room](https://img.shields.io/badge/Room-2.6.1-3DDC84?style=flat-square)](https://developer.android.com/training/data-storage/room)
 [![minSdk](https://img.shields.io/badge/minSdk-24-3DDC84?style=flat-square&logo=android)](https://developer.android.com/about/versions/nougat)
-[![APK](https://img.shields.io/badge/APK-3.04%20MB-success?style=flat-square)](https://github.com/Levanll/InventoryLedger/releases/tag/v1.4.4)
+[![APK](https://img.shields.io/badge/APK-3.07%20MB-success?style=flat-square)](https://github.com/Levanll/InventoryLedger/releases/tag/v1.4.5)
 [![i18n](https://img.shields.io/badge/i18n-%E4%B8%AD%E6%96%87%20%7C%20English-00E5A0?style=flat-square)](#)
 
 **中文** ｜ [English](README_EN.md) ｜ **[官方网站](https://levanll.github.io/InventoryLedger/)** ｜ [Releases](https://github.com/Levanll/InventoryLedger/releases)
@@ -22,9 +22,9 @@
 
 一款 Android 上的个人库存管理工具：扫码或手输入库，直接在主列表加减数量，**保质期商品自动按临期程度排序并显示剩余天数**，进应用先提醒已过期清单。
 
-以下基础功能介绍和截图沿用原版 v1.4.0 示例，不是 v1.4.4 界面逐项验收。新版完善实盘盘点与流水、只读补货和临期筛选、搜索、数量输入与商品流水查看。
+以下基础功能介绍和截图沿用原版 v1.4.0 示例，不是 v1.4.5 界面逐项验收。本版新增临时只读盘点清单，在商品流水中查看本机当前已记录的条码；这两项只读功能不新增条码联网查询，不会修改库存或保存盘点进度。
 
-本次请手动下载正式签名 APK。新版原包更新检查仅在明确允许后执行；拒绝或未授权不发起检查，既有有效允许在满足通道条件时可自动检查（24 小时节流）或手动检查。v1.4.4 的发行只包含一个 APK，不含新版更新通道所需独立描述文件；真实线上 HTTP、未来版本下载与系统安装尚未验收。
+本次请手动下载正式签名 APK。新版原包更新检查仅在明确允许后执行；拒绝或未授权不发起检查，既有有效允许在满足通道条件时可自动检查（24 小时节流）或手动检查。v1.4.5 的发行只包含一个 APK，不含新版更新通道所需独立描述文件；正式公开 APK 已匿名下载并核验完整摘要，但应用内真实线上更新检查、下载与系统安装尚未验收，请手动安装。
 
 和其它库存 App 的区别只有三点：**它认三级分类**（美妆个护 → 护肤 → 精华，同分类的商品永远挨在一起，不被保质期打断）、**日常库存管理可离线**（Room 本地库，无账号无云同步，条码查询可选，经同意的更新检查可关闭）、**它的数据可解释**（流水只增不删，撤销写补偿记录，月度出入库可追溯到每一条）。
 
@@ -50,13 +50,15 @@
 
 ## 快速开始
 
-### 1. 下载安装（v1.4.4 原包正式版）
+### 1. 下载安装（v1.4.5 原包正式版）
 
-从 [官方 Release](https://github.com/Levanll/InventoryLedger/releases/tag/v1.4.4) 下载 [`InventoryLedger-1.4.4.apk`](https://github.com/Levanll/InventoryLedger/releases/download/v1.4.4/InventoryLedger-1.4.4.apk)（3,041,675 字节），核对包名、版本与原正式签名，直接覆盖安装，不要先卸载或清除数据。
+从 [官方 Release](https://github.com/Levanll/InventoryLedger/releases/tag/v1.4.5) 下载 [`InventoryLedger-1.4.5.apk`](https://github.com/Levanll/InventoryLedger/releases/download/v1.4.5/InventoryLedger-1.4.5.apk)（3,074,443 字节），核对包名、版本与原正式签名，直接覆盖安装，不要先卸载或清除数据。
 
-APK SHA-256：`9070c2a68d0bd6a5dbad2e17e17362b2b2ccaaa421604a59d3fe725e877e0c98`
+APK SHA-256：`179d7476319f0bf44c947a696c70065dbf60b58698725bae022821303709c38f`
 
-实际签名 v1.4.0 和 v1.4.2 的 Android 14 云端覆盖升级均通过，同 UID、六表及架构/序列、库存量、三条历史流水、受控合成条码记忆和偏好保留，升级后新增库存及重启通过。另验证旧版已允许更新的离线升级、自动检查节流、一次手动检查仅改变检查时间戳及重启。均为代表性合成数据验收，不覆盖所有数据形态（如零库存／软删除），未使用真实用户数据。[双旧版验收](https://github.com/Levanll/InventoryLedger/actions/runs/52736200127) · [已允许更新离线验收](https://github.com/Levanll/InventoryLedger/actions/runs/52739661354)。
+**本版签名验收：** 在隔离的 Android 14（API 34）环境中，实际原包 v1.4.4 → v1.4.5 直接覆盖升级通过。同 UID、六张表、架构／序列及偏好：四次独立较广合成样本在升级前、首次启动和重启后的数据保留阶段均通过（部分后续 UI 自动化未完成）；另一独立单商品样本的库存 3 与三条历史流水保留，升级后实际加 1 至 4，精确新增一条入库流水并在重启后保留。[本版签名覆盖及新增库存验收](https://github.com/Levanll/InventoryLedger/actions/runs/52893810062)。测试未使用真实用户数据，不保证所有设备、数据形态，也未验证本版真实扫码服务或应用内在线更新成功。
+
+**历史验收（目标 v1.4.4，而非直接升级至 v1.4.5）：** 实际签名 v1.4.0 和 v1.4.2 的 Android 14 云端覆盖升级均通过，同 UID、六表及架构/序列、库存量、三条历史流水、受控合成条码记忆和偏好保留，升级后新增库存及重启通过。另验证旧版已允许更新的离线升级、自动检查节流、一次手动检查仅改变检查时间戳及重启。均为代表性合成数据验收，不覆盖所有数据形态（如零库存／软删除），未使用真实用户数据。[双旧版验收](https://github.com/Levanll/InventoryLedger/actions/runs/52736200127) · [已允许更新离线验收](https://github.com/Levanll/InventoryLedger/actions/runs/52739661354)。
 
 > 安装时系统会提示「未知来源」，需要在设置里允许来自此来源的应用。这是侧载 APK 的正常流程。
 
@@ -87,7 +89,7 @@ APK SHA-256：`9070c2a68d0bd6a5dbad2e17e17362b2b2ccaaa421604a59d3fe725e877e0c98`
 
 ## 界面预览
 
-> 历史 v1.4.0 界面示例（浅色模式，裁去系统状态栏），不代表 v1.4.4 所有界面。
+> 历史 v1.4.0 界面示例（浅色模式，裁去系统状态栏），不代表 v1.4.5 所有界面。
 
 | 库存列表 · 分类分组 + 组内临期优先 | 已过期提醒 · 打开即弹窗 |
 |---|---|
@@ -247,7 +249,7 @@ InventoryLedger/
 | 数据库 | Room 2.6.1（SQLite） | 编译期校验 SQL，支持递归 CTE 与迁移 |
 | 扫码 | ZXing 3.5.3 + CameraX 1.3.4 | **不依赖 GMS / ML Kit**，HarmonyOS 等无 Google 服务的设备也能用 |
 | 构建 | AGP 8.5.2 + Gradle 8.9 + KSP | KSP 替代 KAPT，编译更快 |
-| 混淆 | R8（`isMinifyEnabled = true`） | v1.4.4 正式 APK：**3,041,675 字节** |
+| 混淆 | R8（`isMinifyEnabled = true`） | v1.4.5 正式 APK：**3,074,443 字节** |
 | 签名 | 原正式签名；v2/v3 已核验 | minSdk 24；实际覆盖升级验收环境为 Android 14 |
 
 **运行时依赖**：AndroidX、ZXing，以及原包更新通道使用的 Apache HttpCore5 5.4.4 与 SLF4J 1.7.36。
