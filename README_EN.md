@@ -92,7 +92,9 @@ Turn on **Track expiry** to enter a production date and shelf life.
 
 Adjust quantities with `−/+` on each row. Reaching zero asks whether to delete the item.
 
-### 5. Stocktake and statistics
+### 5. Physical count, stocktake checklist and statistics
+
+In an item row on the Inventory page, select **Count** to open single-item physical counting. Enter the **absolute counted quantity**, not an increase or decrease, and review recorded stock, the count difference and resulting stock. Only explicit confirmation submits a correction; a successful nonzero difference is recorded as one `ADJUST` movement, not an ordinary IN or OUT. Cancel before confirmation to make no change; an unchanged quantity writes no adjustment, and a zero count retains the item and history. Counting cannot increase expiry-tracked items; use ordinary inbound for a new batch. If a submitted outcome is unconfirmed, check current stock and history before trying again.
 
 Open Stats → Settings → Stocktake checklist, manually read recorded stock and check reviewed items by category. Switch between Show unchecked only and Show all without changing the full category denominator. Checks live only in the current foreground page; they do not verify actual quantities or write stock. Return to the inventory page to adjust quantities. The Statistics header, language switch, category management and Settings adapt to available width and font scale.
 
@@ -140,7 +142,7 @@ Open Stats → Settings → Stocktake checklist, manually read recorded stock an
 
 ## Capabilities
 
-**80 preset categories · 83 recognition rules · 6 tables · 2 record types**
+**80 preset categories · 83 recognition rules · 6 tables · 3 record types (IN/OUT/ADJUST)**
 
 - **Three-level category tree**: a recursive CTE builds a path string (`00010Clothing/00011Tops/00111T-Shirts`) whose lexical order equals pre-order DFS — avoiding the layer scrambling that `ORDER BY sort` produces
 - **Dynamic category chips**: rendered from SQL stats for `quantity > 0` at `depth = 1` only; nothing is hard-coded in the UI
