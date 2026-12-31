@@ -2,14 +2,14 @@
 
 **Lightweight offline inventory for Android — barcode scan · expiry tracking · 3-level categories**
 
-> **Original-package stable release: [InventoryLedger v1.4.6](https://github.com/Levanll/InventoryLedger/releases/tag/v1.4.6) (versionCode 12)**, released 2026-12-31 with application ID `cn.levanll.inventory` and the original official signing certificate. Install over the original app; **do not uninstall or clear its data**. If you have the separate Next app (`cn.levanll.inventory.next`), keep it and its data. This edition does not read or automatically migrate its private database and provides no cross-package migration, backup, import or restore.
+> **Original-package stable release: [InventoryLedger v1.4.7](https://github.com/Levanll/InventoryLedger/releases/tag/v1.4.7) (versionCode 13)**, released 2026-12-31 with application ID `cn.levanll.inventory` and the original official signing certificate. Install over the original app; **do not uninstall or clear its data**. If you have the separate Next app (`cn.levanll.inventory.next`), keep it and its data. This edition does not read or automatically migrate its private database and provides no cross-package migration, backup, import or restore.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Kotlin](https://img.shields.io/badge/Kotlin-1.9.24-7F52FF?style=flat-square&logo=kotlin)](https://kotlinlang.org/)
 [![Compose](https://img.shields.io/badge/Compose-BOM%202024.06-4285F4?style=flat-square&logo=jetpackcompose)](https://developer.android.com/jetpack/compose)
 [![Room](https://img.shields.io/badge/Room-2.6.1-3DDC84?style=flat-square)](https://developer.android.com/training/data-storage/room)
 [![minSdk](https://img.shields.io/badge/minSdk-24-3DDC84?style=flat-square&logo=android)](https://developer.android.com/about/versions/nougat)
-[![APK](https://img.shields.io/badge/APK-3.07%20MB-success?style=flat-square)](https://github.com/Levanll/InventoryLedger/releases/tag/v1.4.6)
+[![APK](https://img.shields.io/badge/APK-3.07%20MB-success?style=flat-square)](https://github.com/Levanll/InventoryLedger/releases/tag/v1.4.7)
 [![i18n](https://img.shields.io/badge/i18n-%E4%B8%AD%E6%96%87%20%7C%20English-00E5A0?style=flat-square)](#)
 
 [中文](README.md) ｜ **English** ｜ **[Official site](https://levanll.github.io/InventoryLedger/en/)** ｜ [Releases](https://github.com/Levanll/InventoryLedger/releases)
@@ -22,9 +22,9 @@
 
 A personal inventory app for Android: add items by scanning a barcode or typing, adjust quantities right in the list, and **expiring items are tracked and sorted by urgency** — with an expired-item summary every time you open the app.
 
-The following core-feature examples and screenshots are from the historical original v1.4.0 and are not exhaustive verification of the v1.4.6 UI. v1.4.5 added a temporary read-only stocktake checklist and viewing the barcode already recorded locally in an item's journal. v1.4.6 adds Show unchecked only / Show all to the checklist while preserving the full category denominator and valid review marks. Filter and marks reset on leaving, foreground loss or read failure; they do not modify stock, save checklist progress or verify physical quantities.
+The following core-feature examples and screenshots are from the historical original v1.4.0 and are not exhaustive verification of the v1.4.7 UI. v1.4.5 added a temporary read-only stocktake checklist and viewing the barcode already recorded locally in an item's journal. v1.4.6 added Show unchecked only / Show all to the checklist while preserving the full category denominator and valid review marks. Filter and marks reset on leaving, foreground loss or read failure; they do not modify stock, save checklist progress or verify physical quantities. v1.4.7 improves the statistics header, language switch, category management and settings by adapting to available width and font scale, stacking on narrow screens or with larger text while preserving existing actions and inventory logic.
 
-Manually download this officially signed APK. The restored original-package checker runs only with consent. Missing or denied consent starts no update check; valid existing consent may allow automatic checks under channel conditions (24-hour throttle) or manual checks. v1.4.6 has one APK and no separate descriptor required by the new channel. The verified signed APK's complete digest matches the public release asset metadata; the actual in-app online update check, download and system installer flow have not been accepted. Install manually.
+Manually download this officially signed APK. The restored original-package checker runs only with consent. Missing or denied consent starts no update check; valid existing consent may allow automatic checks under channel conditions (24-hour throttle) or manual checks. v1.4.7 has one APK and no separate descriptor required by the new channel. The public signed APK was anonymously downloaded in full and its digest and size verified; the actual in-app online update check, download and system installer flow have not been accepted. Install manually.
 
 Three things set it apart from other inventory apps: **it understands three category levels** (Beauty & Care → Skincare → Serum, with same-category items always grouped together and never split by expiry), **routine inventory management works offline** (local Room database, no account, no cloud sync — barcode lookup and consent-gated update checks are optional network functions), and **its data is auditable** (records are append-only, undo writes a compensating entry, and monthly movements trace back to the individual transaction).
 
@@ -64,17 +64,17 @@ A notes app can't do categories. A professional WMS is far too heavy.
 
 ## Quick start
 
-### 1. Download (v1.4.6 original-package stable)
+### 1. Download (v1.4.7 original-package stable)
 
-Get [`InventoryLedger-1.4.6.apk`](https://github.com/Levanll/InventoryLedger/releases/download/v1.4.6/InventoryLedger-1.4.6.apk) (3,074,443 bytes) from the [official release](https://github.com/Levanll/InventoryLedger/releases/tag/v1.4.6). Check the package, version and original signer. Install over the original app; do not uninstall or clear data.
+Get [`InventoryLedger-1.4.7.apk`](https://github.com/Levanll/InventoryLedger/releases/download/v1.4.7/InventoryLedger-1.4.7.apk) (3,074,443 bytes) from the [official release](https://github.com/Levanll/InventoryLedger/releases/tag/v1.4.7). Check the package, version and original signer. Install over the original app; do not uninstall or clear data.
 
-APK SHA-256: `3ae466c54ae077b6d32b4582fe65c5df71d67e2bb709eed149ea7d5297cfff2e`
+APK SHA-256: `e1006595f14145b9312b849575386a3965b72cd7bfe254bb0810a7646465173c`
 
-**Signed acceptance for this release:** Actual original-package v1.4.5 → v1.4.6 in-place upgrade passed with the same UID in an isolated Android 14 (API 34) synthetic fixture. The six tables, schema, sequences and preferences matched after installation, first launch and restart. One item retained quantity 3 and three history records; one actual add increased stock to 4 with exactly one new inbound record retained after restart. [Signed upgrade and core-operation acceptance](https://github.com/Levanll/InventoryLedger/actions/runs/52909907179). The stocktake filter separately passed an [Android 14 debug synthetic route in both languages](https://github.com/Levanll/InventoryLedger/actions/runs/52902043732), including checks, filtering, the full denominator, rereading and foreground/re-entry reset in a normal profile. No real user data; no guarantee for every device or data shape and no proof of live scanner providers, in-app online updates or restore.
+**Signed acceptance for this release:** Actual original-package v1.4.6 → v1.4.7 in-place upgrade passed with the same UID in an isolated Android 14 (API 34) synthetic fixture. The six tables, schema, sequences and preferences matched after installation, first launch and restart. One item retained quantity 3 and three history records; one actual add increased stock to 4 with exactly one new inbound record retained after restart. [Signed upgrade and core-operation acceptance](https://github.com/Levanll/InventoryLedger/actions/runs/52920269249). This release separately passed [460 JVM tests (37 named methods)](https://github.com/Levanll/InventoryLedger/actions/runs/52916698002) and [80 isolated synthetic Android 14 debug UI stages across five display profiles in both languages](https://github.com/Levanll/InventoryLedger/actions/runs/52905581399). The historical v1.4.6 stocktake filter separately passed an [Android 14 debug synthetic route in both languages](https://github.com/Levanll/InventoryLedger/actions/runs/52902043732), including checks, filtering, the full denominator, rereading and foreground/re-entry reset in a normal profile. No real user data; no guarantee for every device or data shape and no proof of live scanner providers, in-app online updates or restore.
 
 **Historical acceptance (target v1.4.5):** Actual original-package v1.4.4 → v1.4.5 in-place upgrades passed in an isolated Android 14 (API 34) environment. Same UID; in four independent runs with a broader synthetic fixture, the six tables, schema, sequences and preferences remained equal before launch, after first launch and after restart (the data-retention stages passed; some later UI automation did not complete). A separate item retained quantity 3 and three stock-history records. One actual post-upgrade add increased stock to 4 with exactly one new inbound record retained after restart. [v1.4.5 signed upgrade and stock-operation acceptance](https://github.com/Levanll/InventoryLedger/actions/runs/52893810062). No real user data was used. This is not a guarantee for every device or data shape and does not verify live scanner providers or the in-app online update flow.
 
-**Historical acceptance (target v1.4.4, not direct upgrades to v1.4.6):** Actual signed v1.4.0 and v1.4.2 upgrades passed on cloud Android 14: same UID, six tables/schema/sequences, quantity, three stock-history records, controlled synthetic barcode memory and preferences retained, then a stock increase and restart passed. A separate offline upgrade from prior allowed update consent retained consent and auto-check throttle; one manual check changed only its timestamp and restart passed. These are representative synthetic fixtures, not every data shape (e.g. zero-stock/deleted rows); no real user data was used. [Two-version acceptance](https://github.com/Levanll/InventoryLedger/actions/runs/52736200127) · [Allowed-consent offline acceptance](https://github.com/Levanll/InventoryLedger/actions/runs/52739661354).
+**Historical acceptance (target v1.4.4, not direct upgrades to v1.4.7):** Actual signed v1.4.0 and v1.4.2 upgrades passed on cloud Android 14: same UID, six tables/schema/sequences, quantity, three stock-history records, controlled synthetic barcode memory and preferences retained, then a stock increase and restart passed. A separate offline upgrade from prior allowed update consent retained consent and auto-check throttle; one manual check changed only its timestamp and restart passed. These are representative synthetic fixtures, not every data shape (e.g. zero-stock/deleted rows); no real user data was used. [Two-version acceptance](https://github.com/Levanll/InventoryLedger/actions/runs/52736200127) · [Allowed-consent offline acceptance](https://github.com/Levanll/InventoryLedger/actions/runs/52739661354).
 
 > Android will warn about installing from an unknown source. Allow it for your file manager or browser — this is the normal side-loading flow.
 
@@ -105,7 +105,7 @@ Adjust quantities with `−/+` on each row. Reaching zero asks whether to delete
 
 ## Screenshots
 
-> Historical v1.4.0 UI examples in light mode, cropped to remove the status bar; not every v1.4.6 screen is represented.
+> Historical v1.4.0 UI examples in light mode, cropped to remove the status bar; not every v1.4.7 screen is represented.
 
 | Inventory list · grouped by category | Expired on launch |
 |---|---|
@@ -252,7 +252,7 @@ Notable spots:
 | Database | Room 2.6.1 (SQLite) | Compile-time SQL validation, recursive CTE, migrations |
 | Scanning | ZXing 3.5.3 + CameraX 1.3.4 | **No GMS / ML Kit** — works on HarmonyOS and other devices without Google services |
 | Build | AGP 8.5.2 + Gradle 8.9 + KSP | KSP instead of KAPT |
-| Minification | R8 (`isMinifyEnabled = true`) | v1.4.6 signed APK: **3,074,443 bytes** |
+| Minification | R8 (`isMinifyEnabled = true`) | v1.4.7 signed APK: **3,074,443 bytes** |
 | Signing | Original official signer; v2/v3 verified | minSdk 24; actual in-place upgrade acceptance on Android 14 |
 
 **Runtime dependencies:** AndroidX, ZXing and the original updater's Apache HttpCore5 5.4.4 plus SLF4J 1.7.36.

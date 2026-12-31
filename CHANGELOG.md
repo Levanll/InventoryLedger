@@ -2,6 +2,14 @@
 
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 格式，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [1.4.7] - 2026-12-31 / 原包正式版 · Original-package stable
+
+- **统计页响应式标题**：根据可用宽度与字体缩放调整标题、语言切换、分类管理及设置入口；窄屏或较大字号时纵向排列，保留现有操作，不改库存数据逻辑、架构／迁移、备份、更新通道或安装权限。
+- **Responsive statistics header**: the title, language switch, category management and settings adapt to available width and font scale, stacking on narrow screens or with larger text. Existing actions and inventory logic, schema/migrations, backup policy, update channel and installer permissions are unchanged.
+- 正式发行原包名 `cn.levanll.inventory`、versionCode 13、原正式签名已核验（API24–34）；单一正式 APK 已公开并匿名完整下载核对大小和 SHA-256。手动覆盖安装，不卸载、清除或自动迁移独立 Next；无独立更新描述文件，不宣称应用内实际在线更新、下载／系统安装、扫码服务或新备份／恢复能力。 Original package and signer retained; one public APK verified anonymously in full, manual in-place install only; no automatic Next migration or claim of in-app online update, system install, scanner providers or new backup/restore.
+- 验证 / Evidence: [independent formal checks](https://github.com/Levanll/InventoryLedger/actions/runs/52916698002), 460 JVM tests, zero skips/errors/failures, 37 named methods; [isolated actual Android 14 debug UI route](https://github.com/Levanll/InventoryLedger/actions/runs/52905581399), one test across five display profiles and two locales, 80/80 stages, cleanup passed. Synthetic debug profile evidence, not a signed-candidate Stats visual route or actual-user data/provider acceptance.
+- **签名覆盖升级实测 / Signed upgrade acceptance:** [Android 14 原包 v1.4.6 → v1.4.7 / actual in-place upgrade](https://github.com/Levanll/InventoryLedger/actions/runs/52920269249)，隔离合成数据、同 UID、六表／架构／序列／偏好保留；库存 3 与三条流水保留，升级后实际加 1 至 4，精确新增一条入库记录并重启保留。 Same UID; exact six-table, schema, sequence and preference continuity; quantity 3 and three records retained, one actual +1 to 4 with exactly one new inbound record retained after restart. No real user data or guarantee for all devices/data shapes.
+
 ## [1.4.6] - 2026-12-31 / 原包正式版 · Original-package stable
 
 - **临时盘点清单新增仅显示未查看**：统计 → 设置 → 分类盘点工作清单，在手动读取后可切换“仅显示未查看／显示全部”。勾选后隐藏当前范围内已查看商品；已查看数与总数仍按完整所选分类计算。切换分类和成功重新读取时保留本次筛选与仍完全匹配的有效标记；显示全部后可取消勾选。全部已查看与没有保留商品的提示不同。勾选与筛选仍仅在本次前台页面内存，离开、失去前台或读取失败后重置。不修改库存、数据库、设置、联网或保存盘点进度，不证明实物数量正确。
