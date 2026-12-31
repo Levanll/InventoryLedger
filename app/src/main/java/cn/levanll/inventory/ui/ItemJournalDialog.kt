@@ -1,21 +1,26 @@
 package cn.levanll.inventory.ui
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
@@ -52,6 +57,7 @@ internal fun ItemJournalEntryButton(item: ItemWithCategory, enabled: Boolean, on
 }
 
 /** One bounded, read-only journal. No click actions on records. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun ItemJournalDialog(
     state: ItemJournalUiState.Owned,
@@ -59,6 +65,9 @@ internal fun ItemJournalDialog(
     onClose: (ItemJournalRequest) -> Unit
 ) {
     val zone = remember(state.request) { TimeZone.getDefault() }
+    // Exact read presentation owns the transient choice. New Loading/Terminal,
+    // another item, or a disposed/hidden dialog never inherits this selection.
+    val selection = remember(state) { mutableStateOf(JournalMovementFilter.ALL) }
     val terminal = state as? ItemJournalUiState.Terminal
     val canReread = terminal != null && when (terminal.result) {
         is ItemJournalObservation.Ready, ItemJournalObservation.Unsupported, ItemJournalObservation.ReadFailed -> true
@@ -88,6 +97,7 @@ internal fun ItemJournalDialog(
                         is ItemJournalUiState.Terminal -> when (val result = state.result) {
                             is ItemJournalObservation.Ready -> {
                                 val item = result.currentItem
+                                val filtered = filterJournalWindow(result.window, selection.value)
                                 item(key = "current") {
                                     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                         Text(I18n.s("当前商品信息（读取时）", "Current item information (when read)"),
@@ -130,11 +140,38 @@ internal fun ItemJournalDialog(
                                     Text(I18n.s("本次读取发现更早记录，未显示。", "Older records found in this read, not shown."),
                                         Modifier.fillMaxWidth().testTag("item-journal.older"))
                                 }
+                                item(key = "movement-filter") {
+                                    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Text(I18n.s("筛选本次已读取流水", "Filter records from this read"),
+                                            Modifier.fillMaxWidth(), style = MaterialTheme.typography.titleSmall)
+                                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                            JournalMovementFilter.entries.forEach { filter ->
+                                                FilterChip(
+                                                    selected = selection.value == filter,
+                                                    onClick = { selection.value = filter },
+                                                    modifier = Modifier.heightIn(min = 48.dp).widthIn(min = 48.dp)
+                                                        .testTag("item-journal.filter.${filter.tag}"),
+                                                    label = { Text(journalFilterLabel(filter)) }
+                                                )
+                                            }
+                                        }
+                                        Text(I18n.s("显示 ${filtered.rows.size} / ${filtered.loadedCount} 条本次读取的流水",
+                                            "Showing ${filtered.rows.size} of ${filtered.loadedCount} records from this read"),
+                                            Modifier.fillMaxWidth().testTag("item-journal.filter.count"),
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                }
                                 if (result.window.rows.isEmpty()) item(key = "empty") {
                                     Text(I18n.s("本次读取未找到此商品流水。", "No records found for this item in this read."),
                                         Modifier.fillMaxWidth().testTag("item-journal.empty"))
                                 }
-                                items(result.window.rows, key = { it.id }) { row ->
+                                if (result.window.rows.isNotEmpty() && filtered.rows.isEmpty()) item(key = "filtered-empty") {
+                                    Text(I18n.s("本次读取的流水中没有符合筛选的记录；更早记录可能未读取。",
+                                        "No matching records in this read; older records may not have been loaded."),
+                                        Modifier.fillMaxWidth().testTag("item-journal.filter.empty"))
+                                }
+                                items(filtered.rows, key = { it.id }) { row ->
                                     ItemJournalRecord(row, zone)
                                 }
                             }
@@ -167,6 +204,14 @@ internal fun ItemJournalDialog(
             }
         }
     }
+}
+
+private fun journalFilterLabel(filter: JournalMovementFilter): String = when (filter) {
+    JournalMovementFilter.ALL -> I18n.s("全部", "All")
+    JournalMovementFilter.INBOUND -> I18n.s("入库", "Inbound")
+    JournalMovementFilter.OUTBOUND -> I18n.s("出库", "Outbound")
+    JournalMovementFilter.ADJUSTMENT -> I18n.s("调整", "Adjustment")
+    JournalMovementFilter.UNKNOWN -> I18n.s("未知", "Unknown")
 }
 
 @Composable

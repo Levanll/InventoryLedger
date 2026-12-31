@@ -1,6 +1,9 @@
 package cn.levanll.inventory.ui
 
 import cn.levanll.inventory.domain.JournalNumber
+import cn.levanll.inventory.domain.JournalKind
+import cn.levanll.inventory.domain.JournalRow
+import cn.levanll.inventory.domain.JournalWindow
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -34,4 +37,23 @@ internal fun formatJournalTime(createdAt: Long, zone: TimeZone): JournalTimeText
         timeZone = zone
     }.format(date)
     return JournalTimeText.Local(formatted)
+}
+
+/** A view of a single already-read journal window; never a database query. */
+internal enum class JournalMovementFilter(val kind: JournalKind?, val tag: String) {
+    ALL(null, "all"),
+    INBOUND(JournalKind.IN, "inbound"),
+    OUTBOUND(JournalKind.OUT, "outbound"),
+    ADJUSTMENT(JournalKind.ADJUST, "adjustment"),
+    UNKNOWN(JournalKind.UNKNOWN, "unknown")
+}
+
+internal data class FilteredJournalWindow(val rows: List<JournalRow>, val loadedCount: Int)
+
+/** Preserve the exact immutable row instances and the reader's original order.
+ * Denominator is the loaded window only, never a total history estimate. */
+internal fun filterJournalWindow(window: JournalWindow, filter: JournalMovementFilter): FilteredJournalWindow {
+    val kind = filter.kind
+    val visible = if (kind == null) window.rows else window.rows.filter { it.kind == kind }
+    return FilteredJournalWindow(visible, window.rows.size)
 }
