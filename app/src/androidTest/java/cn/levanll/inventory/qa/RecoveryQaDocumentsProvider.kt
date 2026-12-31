@@ -188,21 +188,24 @@ class RecoveryQaDocumentsProvider : DocumentsProvider() {
 class RecoveryQaControlProvider : ContentProvider() {
     override fun onCreate(): Boolean = true
     private fun admitted() {
-        val c = checkNotNull(context)
-        check(c.packageName == "cn.levanll.inventory.test")
+        val c = checkNotNull(context) { "QA_RESET_CONTEXT" }
+        check(c.packageName == "cn.levanll.inventory.test") { "QA_RESET_CONTEXT_PACKAGE" }
         val uid = c.packageManager.getPackageUid(TARGET, 0)
         val app = c.packageManager.getApplicationInfo(TARGET, 0)
-        check(uid != Process.myUid() && Binder.getCallingUid() == uid &&
-            (app.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0)
+        check(uid != Process.myUid()) { "QA_RESET_DISTINCT_UID" }
+        check(Binder.getCallingUid() == uid) { "QA_RESET_CALLER_UID" }
+        check((app.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0) { "QA_RESET_TARGET_DEBUG" }
     }
     override fun call(method: String, arg: String?, extras: Bundle?): Bundle {
         admitted()
-        check(extras == null)
+        check(extras == null) { "QA_RESET_EXTRAS" }
         synchronized(Vault.lock) {
             when (method) {
                 "reset" -> {
-                    check(arg in setOf("NORMAL", "TRUNCATED_READBACK", "BLOCK_OPEN", "PARTIAL_WRITE") && Vault.drained && Vault.partialDone.count == 0L)
-                    Vault.file?.let { check(it.delete()) }
+                    check(arg in setOf("NORMAL", "TRUNCATED_READBACK", "BLOCK_OPEN", "PARTIAL_WRITE")) { "QA_RESET_SCENARIO" }
+                    check(Vault.drained) { "QA_RESET_DRAINED" }
+                    check(Vault.partialDone.count == 0L) { "QA_RESET_PARTIAL" }
+                    Vault.file?.let { check(it.delete()) { "QA_RESET_FILE_DELETE" } }
                     Vault.generation++
                     Vault.scenario = checkNotNull(arg)
                     Vault.doc = null
