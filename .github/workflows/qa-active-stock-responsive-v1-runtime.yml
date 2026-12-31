@@ -1,0 +1,217 @@
+name: Inventory active stock responsive V1 runtime only
+on:
+  push:
+    branches: [qa/inventory-active-stock-responsive-v1-runtime-once-20261231]
+permissions:
+  contents: read
+jobs:
+  runtime:
+    if: github.repository == 'Levanll/InventoryLedger' && github.event_name == 'push' && github.ref == 'refs/heads/qa/inventory-active-stock-responsive-v1-runtime-once-20261231' && github.event.created == true && github.event.deleted == false && github.event.forced == false && github.run_attempt == '1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Checkout exact isolated QA source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Verify first-created exact active stock and debug/test-only scope
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = Levanll/InventoryLedger
+          test "$GITHUB_ACTIONS" = true
+          test "$GITHUB_EVENT_NAME" = push
+          test "$GITHUB_REF" = refs/heads/qa/inventory-active-stock-responsive-v1-runtime-once-20261231
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$GITHUB_WORKFLOW_SHA" = "$GITHUB_SHA"
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$RUNNER_OS" = Linux
+          test "$RUNNER_ARCH" = X64
+          observed="$(id -u)" || exit 2
+          [[ "$observed" =~ ^[1-9][0-9]*$ ]] || exit 2
+          test -z "${QA_READ_TOKEN+x}${GH_TOKEN+x}${GITHUB_TOKEN+x}"
+          [[ "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ ]]
+          python3 - <<'PY'
+          import json,os,pathlib
+          with pathlib.Path(os.environ["GITHUB_EVENT_PATH"]).open("rb") as f: raw=f.read(262145)
+          assert 0<len(raw)<=262144
+          def obj(pairs):
+              out={}
+              for k,v in pairs:
+                  assert k not in out
+                  out[k]=v
+              return out
+          e=json.loads(raw,object_pairs_hook=obj)
+          assert e["before"]=="0"*40 and e["after"]==os.environ["GITHUB_SHA"]
+          assert e["ref"]==os.environ["GITHUB_REF"] and e["repository"]["full_name"]=="Levanll/InventoryLedger"
+          assert e["created"] is True and e["deleted"] is False and e["forced"] is False
+          PY
+          base=26843a3c5355099d05fa9a19590ec1dafdaceb29
+          observed="$(git rev-parse HEAD)" || exit 2
+          test "$observed" = "$GITHUB_SHA" || exit 2
+          observed="$(git show -s --format=%P HEAD)" || exit 2
+          test "$observed" = "$base" || exit 2
+          observed="$(git rev-parse "$base^{tree}")" || exit 2
+          test "$observed" = a2c577fe80b4c5242b10913a69a2957a594b5d4a || exit 2
+          observed="$(git ls-tree -r "$base" | wc -l)" || exit 2
+          test "$observed" = 290 || exit 2
+          observed="$(git ls-tree -r HEAD | wc -l)" || exit 2
+          test "$observed" = 294 || exit 2
+          observed="$(git diff --name-status --no-renames "$base" HEAD)" || exit 2
+          expected="$(printf 'A\t%s\nA\t%s\nA\t%s\nA\t%s' '.github/qa/active-stock-responsive-hosted-v1.sh' '.github/qa/active-stock-responsive-instrument-v1.py' '.github/workflows/qa-active-stock-responsive-v1-runtime.yml' 'app/src/androidTest/java/cn/levanll/inventory/ActiveStockResponsiveActivityTest.kt')" || exit 2
+          test "$observed" = "$expected" || exit 2
+          status="$(git status --porcelain --untracked-files=all)" || exit 2
+          test -z "$status"
+          observed="$(git hash-object 'app/src/main/java/cn/levanll/inventory/ui/InventoryScreen.kt')" || exit 2
+          test "$observed" = '1dc28de4000a53527f850f22002171e0704a81fa' || exit 2
+          observed="$(git ls-tree HEAD -- 'app/src/main/java/cn/levanll/inventory/ui/InventoryScreen.kt' | cut -d' ' -f1)" || exit 2
+          test "$observed" = 100644 || exit 2
+          observed="$(git hash-object 'app/src/main/java/cn/levanll/inventory/ui/ActiveStockRowLayout.kt')" || exit 2
+          test "$observed" = '1bb9a175b7146cecd8f7fd25bbeb427f39b74e9c' || exit 2
+          observed="$(git ls-tree HEAD -- 'app/src/main/java/cn/levanll/inventory/ui/ActiveStockRowLayout.kt' | cut -d' ' -f1)" || exit 2
+          test "$observed" = 100644 || exit 2
+          observed="$(git hash-object 'app/src/test/java/cn/levanll/inventory/ui/ActiveStockRowLayoutTest.kt')" || exit 2
+          test "$observed" = 'faf41ea496247aaa376f5b713727ce57fd8cd5d7' || exit 2
+          observed="$(git ls-tree HEAD -- 'app/src/test/java/cn/levanll/inventory/ui/ActiveStockRowLayoutTest.kt' | cut -d' ' -f1)" || exit 2
+          test "$observed" = 100644 || exit 2
+          observed="$(git hash-object '.github/workflows/qa-active-stock-responsive-v2-compile.yml')" || exit 2
+          test "$observed" = 'dfd6d95fb760b91b586b305e56595111dcb34c29' || exit 2
+          observed="$(git ls-tree HEAD -- '.github/workflows/qa-active-stock-responsive-v2-compile.yml' | cut -d' ' -f1)" || exit 2
+          test "$observed" = 100644 || exit 2
+          observed="$(git hash-object 'app/src/androidTest/java/cn/levanll/inventory/ActiveStockResponsiveActivityTest.kt')" || exit 2
+          test "$observed" = '02d0d495be5c6429193ea1016200de7cd02a852b' || exit 2
+          observed="$(git ls-tree HEAD -- 'app/src/androidTest/java/cn/levanll/inventory/ActiveStockResponsiveActivityTest.kt' | cut -d' ' -f1)" || exit 2
+          test "$observed" = 100644 || exit 2
+          observed="$(git hash-object '.github/qa/active-stock-responsive-hosted-v1.sh')" || exit 2
+          test "$observed" = '3edfe93f0e9dd239e3a5a5499ee7640c51ee18d2' || exit 2
+          observed="$(git ls-tree HEAD -- '.github/qa/active-stock-responsive-hosted-v1.sh' | cut -d' ' -f1)" || exit 2
+          test "$observed" = 100644 || exit 2
+          observed="$(git hash-object '.github/qa/active-stock-responsive-instrument-v1.py')" || exit 2
+          test "$observed" = 'ab6a3ca73dc9c211dd966ad5356d936a4012687c' || exit 2
+          observed="$(git ls-tree HEAD -- '.github/qa/active-stock-responsive-instrument-v1.py' | cut -d' ' -f1)" || exit 2
+          test "$observed" = 100644 || exit 2
+          observed="$(git hash-object 'app/build.gradle.kts')" || exit 2
+          test "$observed" = 'ac7c4c9738e6cdaa07b47737b212436c54c0b41a' || exit 2
+          observed="$(git ls-tree HEAD -- 'app/build.gradle.kts' | cut -d' ' -f1)" || exit 2
+          test "$observed" = 100644 || exit 2
+          observed="$(git hash-object 'app/src/main/AndroidManifest.xml')" || exit 2
+          test "$observed" = 'c1f1efe0e66279abd171582dc71ba14f667e74f0' || exit 2
+          observed="$(git ls-tree HEAD -- 'app/src/main/AndroidManifest.xml' | cut -d' ' -f1)" || exit 2
+          test "$observed" = 100644 || exit 2
+          observed="$(git ls-tree HEAD -- '.github/workflows/qa-active-stock-responsive-v1-runtime.yml' | cut -d' ' -f1)" || exit 2
+          test "$observed" = 100644 || exit 2
+          test ! -e app/src/debug/AndroidManifest.xml
+          test ! -L app/src/debug/AndroidManifest.xml
+          test ! -e app/src/androidTest/AndroidManifest.xml
+          test ! -L app/src/androidTest/AndroidManifest.xml
+          source_tree="$(git rev-parse HEAD^{tree})" || exit 2
+          printf 'QA_ACTIVE_STOCK_VISUAL_SOURCE_COMMIT=%s\nQA_ACTIVE_STOCK_VISUAL_SOURCE_TREE=%s\n' "$GITHUB_SHA" "$source_tree"
+          echo QA_ACTIVE_STOCK_VISUAL_DEBUG_TEST_ONLY_SCOPE=PASS
+      - name: Set up Java 17
+        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Set up Gradle 8.9
+        uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a
+        with:
+          gradle-version: '8.9'
+          cache-disabled: true
+      - name: Verify Android SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk="${ANDROID_SDK_ROOT:-${ANDROID_HOME:?Android SDK is unavailable}}"
+          test -f "$sdk/platforms/android-34/android.jar"
+          test -d "$sdk/build-tools/34.0.0"
+      - name: Assemble disposable debug app and instrumentation APKs only
+        run: gradle --no-daemon --stacktrace --no-build-cache :app:assembleDebug :app:assembleDebugAndroidTest
+
+      - name: Verify local debug identity and execute one fresh owned emulator lane
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          test -z "${QA_READ_TOKEN+x}${GH_TOKEN+x}${GITHUB_TOKEN+x}" || exit 2
+          sdk_root="${ANDROID_SDK_ROOT:-${ANDROID_HOME:?Android SDK is unavailable}}"
+          app=app/build/outputs/apk/debug/app-debug.apk
+          test_apk=app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+          for apk in "$app" "$test_apk"; do
+            test -s "$apk" || exit 2
+            test ! -L "$apk" || exit 2
+          done
+          analyzer="$sdk_root/cmdline-tools/latest/bin/apkanalyzer"
+          signer="$sdk_root/build-tools/34.0.0/apksigner"
+          test -x "$analyzer" || exit 2
+          test -x "$signer" || exit 2
+          observed="$( "$analyzer" manifest application-id "$app" )" || exit 2
+          test "$observed" = cn.levanll.inventory || exit 2
+          observed="$( "$analyzer" manifest application-id "$test_apk" )" || exit 2
+          test "$observed" = cn.levanll.inventory.test || exit 2
+          observed="$( "$analyzer" manifest debuggable "$app" )" || exit 2
+          test "$observed" = true || exit 2
+          observed="$( "$analyzer" manifest version-code "$app" )" || exit 2
+          test "$observed" = 13 || exit 2
+          observed="$( "$analyzer" manifest version-name "$app" )" || exit 2
+          test "$observed" = 1.4.7 || exit 2
+          observed="$( "$analyzer" manifest min-sdk "$app" )" || exit 2
+          test "$observed" = 24 || exit 2
+          observed="$( "$analyzer" manifest target-sdk "$app" )" || exit 2
+          test "$observed" = 34 || exit 2
+          signature_app="$("$signer" verify --min-sdk-version 24 --verbose --print-certs "$app")" || exit 2
+          signature_test="$("$signer" verify --min-sdk-version 24 --verbose --print-certs "$test_apk")" || exit 2
+          observed="$(printf '%s\n' "$signature_app" | grep -c '^Number of signers: 1$')" || exit 2
+          test "$observed" = 1 || exit 2
+          observed="$(printf '%s\n' "$signature_test" | grep -c '^Number of signers: 1$')" || exit 2
+          test "$observed" = 1 || exit 2
+          cert_app="$(printf '%s\n' "$signature_app" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')" || exit 2
+          cert_test="$(printf '%s\n' "$signature_test" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')" || exit 2
+          [[ "$cert_app" =~ ^[0-9a-f]{64}$ ]]
+          test "$cert_app" = "$cert_test"
+          test "$cert_app" != 8a15bedb28f4b45fec8151a8a017c2a4ae91fee42b04d15b2d3c4a8226251fbd
+          # Verify only original debug app and normal instrumentation package;
+          # no production trust bypass or extra test provider/Activity manifest.
+          python3 - "$analyzer" "$app" "$test_apk" 2>/dev/null <<'PY'
+          import subprocess,sys,xml.etree.ElementTree as ET
+          a="{http://schemas.android.com/apk/res/android}"
+          def manifest(p):
+              r=subprocess.run([sys.argv[1],"manifest","print",p],capture_output=True,timeout=30)
+              assert r.returncode==0 and not r.stderr and 0<len(r.stdout)<=131072
+              s=r.stdout.decode("utf-8","strict")
+              assert "<!DOCTYPE" not in s.upper() and "<!ENTITY" not in s.upper()
+              return ET.fromstring(s)
+          app,test=manifest(sys.argv[2]),manifest(sys.argv[3])
+          assert app.get("package")=="cn.levanll.inventory"
+          assert test.get("package")=="cn.levanll.inventory.test"
+          assert all(x.get(a+"sharedUserId") is None for x in (app,test))
+          for root in (app,test):
+              aa=root.find("application")
+              assert aa is not None
+              assert not any(x.get(a+"name","").startswith("cn.levanll.inventory.qa.") for x in aa)
+          ins=test.findall("instrumentation")
+          assert len(ins)==1 and ins[0].get(a+"name")=="androidx.test.runner.AndroidJUnitRunner"
+          assert ins[0].get(a+"targetPackage")=="cn.levanll.inventory"
+          PY
+          echo QA_ACTIVE_STOCK_VISUAL_INSTRUMENTATION_MANIFEST=PASS
+          tmp_parent="$(realpath -e -- "$RUNNER_TEMP")" || exit 2
+          test "$tmp_parent" = "$RUNNER_TEMP"
+          root="$(mktemp -d "$tmp_parent/inventory-active-stock-XXXXXXXX")" || exit 2
+          canonical_root="$(realpath -e -- "$root")" || exit 2
+          test "$canonical_root" = "$root" || exit 2
+          test ! -L "$root" || exit 2
+          ACTIVE_STOCK_VISUAL_PARENT_PIN="$(stat -c '%d:%i:%u:%a' -- "$tmp_parent")" || exit 2
+          export ACTIVE_STOCK_VISUAL_PARENT_PIN
+          ACTIVE_STOCK_VISUAL_ROOT_PIN="$(stat -c '%d:%i:%u:%a' -- "$root")" || exit 2
+          export ACTIVE_STOCK_VISUAL_ROOT_PIN
+          cp -- "$app" "$root/app.apk"
+          cp -- "$test_apk" "$root/test.apk"
+          cmp -s "$app" "$root/app.apk" || exit 2
+          cmp -s "$test_apk" "$root/test.apk" || exit 2
+          app_sha="$(sha256sum "$root/app.apk" | cut -d' ' -f1)" || exit 2
+          test_sha="$(sha256sum "$root/test.apk" | cut -d' ' -f1)" || exit 2
+          [[ "$app_sha" =~ ^[0-9a-f]{64}$ ]] || exit 2
+          [[ "$test_sha" =~ ^[0-9a-f]{64}$ ]] || exit 2
+          printf 'QA_ACTIVE_STOCK_VISUAL_DEBUG_APP_SHA256=%s\nQA_ACTIVE_STOCK_VISUAL_DEBUG_TEST_SHA256=%s\n' "$app_sha" "$test_sha"
+          bash .github/qa/active-stock-responsive-hosted-v1.sh "$root"
