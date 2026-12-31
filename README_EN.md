@@ -55,7 +55,7 @@ A notes app can't do categories. A professional WMS is far too heavy.
 | 🧠 | **Barcode self-learning** | Once you type or accept a product, the app remembers barcode → name/brand/spec/category; the next scan fills everything in | Public barcode databases are thin outside the US/EU, but anything you entered once you never enter again |
 | ↔️ | **Inline quantity stepper** | Tap `− 1 ＋` directly on each row — no detail screen. Reaching zero prompts to delete | The most frequent actions are "used one" and "bought a few"; every extra screen transition is friction |
 | 🗃 | **Used-up section** | Items kept at zero collect in a collapsed section at the bottom of the list, where they can be restored or deleted | Used-up things should neither vanish without a trace nor occupy the main list — there needs to be a middle place |
-| ↩️ | **Everything is undoable** | Records are append-only; undo writes a reversing entry and never mutates history. One-tap undo | You need to be able to take a mistake back — and to see what changed, when |
+| ↩️ | **Undo eligible stock movements** | Eligible stock records can be undone with a reversing entry and a link on the original record; historical quantities are not rewritten | Reverse a supported mistake and trace each adjustment |
 | 📊 | **Monthly stock & usage** | See monthly inbound and outbound record counts, and compare outbound record counts to the previous month | Per-item transactions still show quantities with their units; unlike units are not added together |
 | 🌐 | **Chinese / English, switchable** | Both the Inventory and Stats headers carry an `EN` / `中文` toggle. Takes effect immediately, no restart, and the choice is remembered | Labels, category names, units and date formats all follow — not just the page title |
 | 📴 | **No account, no cloud** | Inventory records stay in the local Room database; barcode lookup and consent-gated update checks are optional network functions | Routine inventory management does not require uploading stock records |
@@ -91,6 +91,10 @@ Turn on **Track expiry** to enter a production date and shelf life.
 ### 4. Day to day
 
 Adjust quantities with `−/+` on each row. Reaching zero asks whether to delete the item.
+
+### 5. Stocktake and statistics
+
+Open Stats → Settings → Stocktake checklist, manually read recorded stock and check reviewed items by category. Switch between Show unchecked only and Show all without changing the full category denominator. Checks live only in the current foreground page; they do not verify actual quantities or write stock. Return to the inventory page to adjust quantities. The Statistics header, language switch, category management and Settings adapt to available width and font scale.
 
 ### Requirements
 
@@ -144,7 +148,7 @@ Adjust quantities with `−/+` on each row. Reaching zero asks whether to delete
 - **Zeroing never deletes**: at quantity 0 the item leaves the main list but the row is kept; choosing "Keep record" files it under the **Used up** section, where it can be restored or deleted, and history and monthly stats always resolve
 - **Expiry computed, not stored**: expiry is derived from `production_date + shelf_life_days` so editing the shelf life can never desynchronise a stored expiry timestamp
 - **Three-tier barcode source**: local self-learned cache → existing items → network (Open Food Facts / go-upc), local first
-- **Monthly aggregation**: half-open interval `[month start, next month start)`; undone records count (undoing a withdrawal cancels the usage)
+- **Monthly aggregation**: the half-open interval `[month start, next month start)` counts IN and OUT records separately, with per-item quantities. Compensating entries count according to their own type. Undoing an OUT adds IN without erasing the original OUT; undoing an IN adds OUT. Month-over-month comparison counts OUT records, not net consumption or sums across different units.
 - **i18n without Activity recreation**: a Compose `mutableStateOf` language holder, persisted in SharedPreferences. Switching re-composes in place, so no screen state is lost
 
 ---
