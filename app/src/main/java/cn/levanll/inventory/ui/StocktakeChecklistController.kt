@@ -72,6 +72,10 @@ internal class StocktakeChecklistController(
         if (owns(expected) && session.select(expected, selection)) _state.value = session.state
     }
 
+    fun setOnlyUnchecked(expected: StocktakeState.Ready, onlyUnchecked: Boolean) {
+        if (owns(expected) && session.setOnlyUnchecked(expected, onlyUnchecked)) _state.value = session.state
+    }
+
     fun mark(expected: StocktakeState.Ready, row: StocktakeRow, reviewed: Boolean) {
         if (owns(expected) && session.mark(expected, row, reviewed)) _state.value = session.state
     }
