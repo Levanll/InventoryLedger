@@ -13,6 +13,7 @@
 <link rel="stylesheet" href="../style.css">
 </head>
 <body>
+<a class="skip-link" href="#main">Skip to main content</a>
 
 <header class="site-header">
   <div class="wrap">
@@ -20,7 +21,7 @@
       <span class="brand-mark">IL</span>
       <span>Inventory Ledger</span>
     </a>
-    <nav class="site-nav">
+    <nav class="site-nav" aria-label="Main navigation">
       <a href="#features" class="hide-sm">Features</a>
       <a href="#screens" class="hide-sm">Screens</a>
       <a href="#install">Download</a>
@@ -30,6 +31,7 @@
   </div>
 </header>
 
+<main id="main" tabindex="-1">
 <section class="hero">
   <div class="wrap">
     <div class="hero-badge">v1.4.4 · Android 7.0+ · 3.04 MB</div>
@@ -50,7 +52,8 @@
       </a>
     </div>
     <p class="hero-sub">Original-package stable · No account · No cloud sync · Routine inventory works offline</p>
-    <img class="hero-img" src="../images/hero-banner-en.png" alt="Inventory Ledger overview">
+    <p class="upgrade-note"><strong>Original-package upgrade: install over the app; do not uninstall or clear data.</strong> <a href="#install">Installation and verification details</a></p>
+    <img class="hero-img" src="../images/hero-banner-en.png" alt="Inventory Ledger overview" width="1280" height="420">
   </div>
 </section>
 
@@ -118,83 +121,47 @@
   <div class="wrap">
     <h2>Screens</h2>
     <p class="section-sub">Historical v1.4.0 UI examples, light mode, system status bar cropped.</p>
-    <div class="marquee">
-      <div class="marquee-track">
+    <div class="gallery" tabindex="0" role="region" aria-label="Screenshots, horizontally scrollable">
+      <div class="gallery-track">
         <figure class="shot">
-          <img src="../images/en/list.png" alt="Inventory list · grouped, expiry first within group" loading="lazy">
+          <img src="../images/en/list.png" alt="Inventory list · grouped, expiry first within group" loading="lazy" width="1260" height="2590">
           <figcaption>Inventory list · grouped, expiry first within group</figcaption>
         </figure>
         <figure class="shot">
-          <img src="../images/en/list-groups.png" alt="Grouping · T-Shirts → Shirts → Dairy" loading="lazy">
+          <img src="../images/en/list-groups.png" alt="Grouping · T-Shirts → Shirts → Dairy" loading="lazy" width="1256" height="2563">
           <figcaption>Grouping · T-Shirts → Shirts → Dairy</figcaption>
         </figure>
         <figure class="shot">
-          <img src="../images/en/expired.png" alt="Expired items on launch" loading="lazy">
+          <img src="../images/en/expired.png" alt="Expired items on launch" loading="lazy" width="1256" height="2563">
           <figcaption>Expired items on launch</figcaption>
         </figure>
         <figure class="shot">
-          <img src="../images/en/picker.png" alt="Three-level picker · indentation shows depth" loading="lazy">
+          <img src="../images/en/picker.png" alt="Three-level picker · indentation shows depth" loading="lazy" width="1256" height="2563">
           <figcaption>Three-level picker · indentation shows depth</figcaption>
         </figure>
         <figure class="shot">
-          <img src="../images/en/expiry.png" alt="Expiry · computed live" loading="lazy">
+          <img src="../images/en/expiry.png" alt="Expiry · computed live" loading="lazy" width="1256" height="2563">
           <figcaption>Expiry · computed live</figcaption>
         </figure>
         <figure class="shot">
-          <img src="../images/en/stats.png" alt="Monthly stock and usage" loading="lazy">
+          <img src="../images/en/stats.png" alt="Monthly stock and usage" loading="lazy" width="1256" height="2563">
           <figcaption>Monthly stock and usage</figcaption>
         </figure>
         <figure class="shot">
-          <img src="../images/en/inbound.png" alt="Add stock · scan entry and fields" loading="lazy">
+          <img src="../images/en/inbound.png" alt="Add stock · scan entry and fields" loading="lazy" width="1256" height="2563">
           <figcaption>Add stock · scan entry and fields</figcaption>
         </figure>
         <figure class="shot">
-          <img src="../images/en/category.png" alt="Category management · full CRUD" loading="lazy">
+          <img src="../images/en/category.png" alt="Category management · full CRUD" loading="lazy" width="1256" height="2563">
           <figcaption>Category management · full CRUD</figcaption>
         </figure>
         <figure class="shot">
-          <img src="../images/en/usedup.png" alt="Used-up section · restore or delete zeroed items" loading="lazy">
+          <img src="../images/en/usedup.png" alt="Used-up section · restore or delete zeroed items" loading="lazy" width="1260" height="2590">
           <figcaption>Used up · zeroed items still have a home</figcaption>
         </figure>
-        <figure class="shot" aria-hidden="true">
-          <img src="../images/en/list.png" alt="dup Inventory list · grouped, expiry first within group" loading="lazy">
-          <figcaption>Inventory list · grouped, expiry first within group</figcaption>
-        </figure>
-        <figure class="shot" aria-hidden="true">
-          <img src="../images/en/list-groups.png" alt="dup Grouping · T-Shirts → Shirts → Dairy" loading="lazy">
-          <figcaption>Grouping · T-Shirts → Shirts → Dairy</figcaption>
-        </figure>
-        <figure class="shot" aria-hidden="true">
-          <img src="../images/en/expired.png" alt="dup Expired items on launch" loading="lazy">
-          <figcaption>Expired items on launch</figcaption>
-        </figure>
-        <figure class="shot" aria-hidden="true">
-          <img src="../images/en/picker.png" alt="dup Three-level picker · indentation shows depth" loading="lazy">
-          <figcaption>Three-level picker · indentation shows depth</figcaption>
-        </figure>
-        <figure class="shot" aria-hidden="true">
-          <img src="../images/en/expiry.png" alt="dup Expiry · computed live" loading="lazy">
-          <figcaption>Expiry · computed live</figcaption>
-        </figure>
-        <figure class="shot" aria-hidden="true">
-          <img src="../images/en/stats.png" alt="dup Monthly stock and usage" loading="lazy">
-          <figcaption>Monthly stock and usage</figcaption>
-        </figure>
-        <figure class="shot" aria-hidden="true">
-          <img src="../images/en/inbound.png" alt="dup Add stock · scan entry and fields" loading="lazy">
-          <figcaption>Add stock · scan entry and fields</figcaption>
-        </figure>
-        <figure class="shot" aria-hidden="true">
-          <img src="../images/en/category.png" alt="dup Category management · full CRUD" loading="lazy">
-          <figcaption>Category management · full CRUD</figcaption>
-        </figure>
-        <figure class="shot" aria-hidden="true">
-          <img src="../images/en/usedup.png" alt="dup Used-up section · restore or delete zeroed items" loading="lazy">
-          <figcaption>Used up · zeroed items still have a home</figcaption>
-        </figure>
-      </div>
+        </div>
     </div>
-    <p class="marquee-hint">Hover to pause; the screenshots scroll horizontally on their own</p>
+    <p class="gallery-hint">Swipe or scroll horizontally to view all nine screenshots, or focus the gallery and use the arrow keys. These are historical-version examples.</p>
   </div>
 </section>
 
@@ -237,6 +204,7 @@
           <tr><th>Package</th><td><code>cn.levanll.inventory</code></td></tr>
           <tr><th>Signature</th><td>Original official signer (v2/v3 verified)</td></tr>
         </table>
+        <p class="checksum"><strong>SHA-256</strong><code>9070c2a68d0bd6a5dbad2e17e17362b2b2ccaaa421604a59d3fe725e877e0c98</code></p>
         <p style="margin-top:22px">
           <a class="btn btn-primary" href="https://github.com/Levanll/InventoryLedger/releases/tag/v1.4.4">
             Go to Releases
@@ -271,6 +239,7 @@ adb install -r InventoryLedger-1.4.4.apk
   </div>
 </section>
 
+</main>
 <footer class="site-footer">
   <div class="wrap">
     <span>© 2026 Levanll · MIT License</span>
