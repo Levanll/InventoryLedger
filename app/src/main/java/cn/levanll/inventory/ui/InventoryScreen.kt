@@ -54,6 +54,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLifecycleOwner
@@ -360,12 +361,33 @@ fun InventoryScreen(
     Column(modifier = Modifier.fillMaxSize()) {
         // Keep the scrolling/header area separate from the fixed Add action.
         // The Scaffold already reserves the bottom navigation bar.
-        Column(modifier = Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
+        BoxWithConstraints(modifier = Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
+            // Reserve most of the actual post-footer content height for stock rows.
+            // Keep the header in composition through loading and filter changes;
+            // a separate bounded scroll lets short-window users reach every field.
+            val compactHeader = maxHeight < 480.dp
+            val maxHeaderHeight = maxHeight * 0.38f
+            val headerTitleHeight = 56.dp
+            val headerScrollState = rememberScrollState()
+            val headerDensity = LocalDensity.current
+            var searchFocused by remember { mutableStateOf(false) }
+            // The same TextField keeps its composition and selection when the
+            // available height changes (for example, when an IME opens).
+            // On focus/compact-mode entry, reveal the search using the exact
+            // title height. Do not reissue scrolling for keystrokes, layout
+            // frames, or subsequent manual header scrolling.
+            LaunchedEffect(compactHeader, searchFocused) {
+                if (compactHeader && searchFocused) {
+                    headerScrollState.scrollTo(with(headerDensity) { headerTitleHeight.roundToPx() })
+                }
+            }
+            Column(Modifier.fillMaxSize()) {
+            val header: @Composable () -> Unit = {
             // 标题栏
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(56.dp)
+                    .height(headerTitleHeight)
                     .padding(horizontal = 16.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -396,6 +418,7 @@ fun InventoryScreen(
                     modifier = Modifier
                         .clickable { if (admitAction(HierarchyScreenAction.GLOBAL)) I18n.toggle() }
                         .padding(start = 10.dp, top = 6.dp, bottom = 6.dp, end = 2.dp)
+                        .testTag("inventory.header.language")
                 )
             }
 
@@ -406,7 +429,9 @@ fun InventoryScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp)
-                    .heightIn(min = 52.dp),
+                    .heightIn(min = 52.dp)
+                    .testTag("inventory.header.search")
+                    .onFocusChanged { searchFocused = it.hasFocus },
                 placeholder = {
                     Text(
                         I18n.s("名称/规格/完整条码", "Name/spec/full barcode"),
@@ -489,7 +514,8 @@ fun InventoryScreen(
                         .fillMaxWidth()
                         .height(40.dp)
                         .padding(horizontal = 16.dp)
-                        .horizontalScroll(rememberScrollState()),
+                        .horizontalScroll(rememberScrollState())
+                        .testTag("inventory.header.recent"),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(I18n.s("最近：", "Recent: "), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -506,10 +532,21 @@ fun InventoryScreen(
                                 .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(10.dp))
                                 .clickable { openInboundIfClosed(r.id) }
                                 .padding(horizontal = 8.dp, vertical = 4.dp)
+                                .testTag("inventory.header.recent.${r.id}")
                         )
                     }
                 }
             }
+
+            }
+            // One stable wrapper and one header call site across threshold
+            // changes; only the layout/scroll modifier changes.
+            val headerModifier = Modifier.fillMaxWidth().then(
+                if (compactHeader) Modifier.heightIn(max = maxHeaderHeight)
+                    .testTag("inventory.header.scroll").verticalScroll(headerScrollState)
+                else Modifier
+            )
+            Column(headerModifier) { header() }
 
             val emptyPresentation = hierarchyEmptyPresentation(state)
             when {
@@ -585,7 +622,8 @@ fun InventoryScreen(
                             state = listState,
                             modifier = Modifier
                                 .fillMaxSize()
-                                .padding(start = 16.dp, end = 16.dp),
+                                .padding(start = 16.dp, end = 16.dp)
+                                .testTag("inventory.stock.list"),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                             // The dedicated Add footer is outside the list viewport.
                             // Only ordinary spacing is needed inside the list.
@@ -774,6 +812,7 @@ fun InventoryScreen(
                         )
                     }
                 }
+            }
             }
         }
 
@@ -1080,7 +1119,8 @@ internal fun InventoryReviewFooter(
             modifier = Modifier
                 .size(56.dp)
                 .background(MaterialTheme.colorScheme.primary, CircleShape)
-                .clickable { onAdd() },
+                .clickable { onAdd() }
+                .testTag("inventory.footer.add"),
             contentAlignment = Alignment.Center
         ) {
             Icon(Icons.Default.Add, I18n.s("入库", "Add Stock"), tint = Color.White, modifier = Modifier.size(28.dp))
@@ -1115,6 +1155,7 @@ private fun HintBar(text: String, tint: Color, onDismiss: () -> Unit) {
             "✕", fontSize = 12.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.clickable { onDismiss() }.padding(4.dp)
+                .testTag("inventory.header.hint.dismiss")
         )
     }
 }
