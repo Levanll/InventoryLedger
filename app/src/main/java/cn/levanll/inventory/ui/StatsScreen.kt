@@ -7,6 +7,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -17,6 +19,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -27,6 +30,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
@@ -46,6 +50,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -154,69 +159,117 @@ fun StatsScreen(vm: MainViewModel, updateActivity:MainActivity?=null, isStatsSho
 
     val currentMonth = YearMonth.now()
     Column(modifier = Modifier.fillMaxSize()) {
-        // 标题
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(56.dp)
-                .padding(horizontal = 16.dp),
-            verticalAlignment = Alignment.CenterVertically
+        // Keep the title and the three existing destinations readable at
+        // narrow widths and larger system font scales.
+        BoxWithConstraints(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
         ) {
-            Text(
-                I18n.s("统计", "Stats"),
-                fontSize = 20.sp,
-                fontWeight = FontWeight.Medium,
-                color = MaterialTheme.colorScheme.onBackground,
-                modifier = Modifier.weight(1f)
-            )
-            Text(
-                if (I18n.lang == Lang.ZH) "EN" else "中文",
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Medium,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier
-                    .clickable { if (overviewCurrent()) I18n.toggle() }
-                    .padding(8.dp)
-            )
-            Text(
-                I18n.s("分类管理", "Category management"),
-                fontSize = 14.sp,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier
-                    .clickable {
-                        if (!overviewCurrent() || vm.statsState.value !== s) return@clickable
-                        vm.preemptStatsDetail(detailOwner)
-                        if (!overviewCurrent()) return@clickable
-                        vm.loadCategoryManage()
-                        if (overviewCurrent()) showCatManage = true
-                    }
-                    .padding(8.dp)
-            )
-            val settingsLabel = I18n.s("设置", "Settings")
-            Text(
-                "⋯",
-                fontSize = 18.sp,
-                fontWeight = FontWeight.Medium,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier
-                    .semantics { contentDescription = settingsLabel }
-                    .clickable(role = Role.Button) {
-                        if (!overviewCurrent() || vm.statsState.value !== s) return@clickable
-                        val oldDetail = s.detail
-                        val parent = Any()
-                        val admission = Any()
-                        overviewEpoch = admission
-                        settingsOwner = parent
-                        // The parent publication or visibility predicate may
-                        // reenter. Never preempt a replaced detail or Settings owner.
-                        if (ownsRemovedSettingsTransition(admission, parent, oldDetail,
-                                { overviewEpoch }, { settingsOwner }, { vm.statsState.value.detail }, ::statsCurrent)) {
+            val stacked = statsHeaderStacks(maxWidth.value, LocalDensity.current.fontScale)
+            val title: @Composable (Modifier) -> Unit = { modifier ->
+                Text(
+                    I18n.s("统计", "Stats"),
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    modifier = modifier
+                )
+            }
+            val actions: @Composable RowScope.() -> Unit = {
+                Box(
+                    modifier = Modifier
+                        // Reserve a small bounded column rather than an intrinsic
+                        // text-width measurement. This keeps the two writing systems
+                        // readable without consuming the category action's row.
+                        .widthIn(min = 48.dp, max = 72.dp)
+                        .heightIn(min = 48.dp)
+                        .clickable(role = Role.Button) { if (overviewCurrent()) I18n.toggle() }
+                        .padding(horizontal = 4.dp, vertical = 6.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        if (I18n.lang == Lang.ZH) "EN" else "中文",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.primary,
+                        textAlign = TextAlign.Center,
+                        softWrap = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .clickable(role = Role.Button) {
+                            if (!overviewCurrent() || vm.statsState.value !== s) return@clickable
                             vm.preemptStatsDetail(detailOwner)
+                            if (!overviewCurrent()) return@clickable
+                            vm.loadCategoryManage()
+                            if (overviewCurrent()) showCatManage = true
                         }
-                        if(statsCurrent()&&settingsOwner===parent)updateActivity?.attachUpdateSettingsParent(parent)
-                    }
-                    .padding(horizontal = 8.dp, vertical = 4.dp)
-            )
+                        .padding(horizontal = 6.dp, vertical = 6.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        I18n.s("分类管理", "Category management"),
+                        fontSize = 14.sp,
+                        color = MaterialTheme.colorScheme.primary,
+                        textAlign = TextAlign.Center,
+                        softWrap = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+                val settingsLabel = I18n.s("设置", "Settings")
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .semantics { contentDescription = settingsLabel }
+                        .clickable(role = Role.Button) {
+                            if (!overviewCurrent() || vm.statsState.value !== s) return@clickable
+                            val oldDetail = s.detail
+                            val parent = Any()
+                            val admission = Any()
+                            overviewEpoch = admission
+                            settingsOwner = parent
+                            // The parent publication or visibility predicate may
+                            // reenter. Never preempt a replaced detail or Settings owner.
+                            if (ownsRemovedSettingsTransition(admission, parent, oldDetail,
+                                    { overviewEpoch }, { settingsOwner }, { vm.statsState.value.detail }, ::statsCurrent)) {
+                                vm.preemptStatsDetail(detailOwner)
+                            }
+                            if(statsCurrent()&&settingsOwner===parent)updateActivity?.attachUpdateSettingsParent(parent)
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        Icons.Default.Settings, contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+            }
+            if (stacked) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    title(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 4.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        content = actions
+                    )
+                }
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    title(Modifier.weight(1f))
+                    Row(
+                        modifier = Modifier.weight(2f),
+                        verticalAlignment = Alignment.CenterVertically,
+                        content = actions
+                    )
+                }
+            }
         }
 
         // Tab 切换
@@ -249,9 +302,9 @@ fun StatsScreen(vm: MainViewModel, updateActivity:MainActivity?=null, isStatsSho
                 Icons.Default.KeyboardArrowLeft, I18n.s("上月", "Previous month"),
                 tint = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier
-                    .size(36.dp)
-                    .clickable { if (overviewCurrent()) vm.prevMonth() }
-                    .padding(4.dp)
+                    .size(48.dp)
+                    .clickable(role = Role.Button) { if (overviewCurrent()) vm.prevMonth() }
+                    .padding(10.dp)
             )
             Text(
                 s.month.label(),
@@ -261,7 +314,9 @@ fun StatsScreen(vm: MainViewModel, updateActivity:MainActivity?=null, isStatsSho
                 textAlign = TextAlign.Center,
                 modifier = Modifier
                     .weight(1f)
-                    .clickable { if (overviewCurrent()) showMonthPicker = true }
+                    .heightIn(min = 48.dp)
+                    .clickable(role = Role.Button) { if (overviewCurrent()) showMonthPicker = true }
+                    .padding(vertical = 12.dp)
             )
             val canNext = s.month.next() <= currentMonth
             Icon(
@@ -269,9 +324,9 @@ fun StatsScreen(vm: MainViewModel, updateActivity:MainActivity?=null, isStatsSho
                 tint = if (canNext) MaterialTheme.colorScheme.onSurface
                 else MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier
-                    .size(36.dp)
-                    .clickable(enabled = canNext) { if (overviewCurrent()) vm.nextMonth() }
-                    .padding(4.dp)
+                    .size(48.dp)
+                    .clickable(enabled = canNext, role = Role.Button) { if (overviewCurrent()) vm.nextMonth() }
+                    .padding(10.dp)
             )
         }
 
@@ -369,7 +424,7 @@ fun StatsScreen(vm: MainViewModel, updateActivity:MainActivity?=null, isStatsSho
 private fun StatsTabItem(label: String, active: Boolean, modifier: Modifier, onClick: () -> Unit) {
     Box(
         modifier = modifier
-            .height(38.dp)
+            .heightIn(min = 48.dp)
             .clip(RoundedCornerShape(8.dp))
             .background(if (active) MaterialTheme.colorScheme.primary else Color.Transparent)
             .selectable(selected = active, role = Role.Tab, onClick = onClick),
@@ -378,7 +433,10 @@ private fun StatsTabItem(label: String, active: Boolean, modifier: Modifier, onC
         Text(
             label,
             fontSize = 13.sp,
-            color = if (active) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
+            color = if (active) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+            softWrap = true,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp)
         )
     }
 }

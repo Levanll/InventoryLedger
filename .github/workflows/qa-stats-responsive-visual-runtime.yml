@@ -1,0 +1,160 @@
+name: InventoryLedger stats responsive visual runtime V4
+
+on:
+  push:
+    branches: [qa/inventory-stats-responsive-visual-v4-runtime-20261231]
+
+permissions:
+  contents: read
+
+jobs:
+  runtime-checks:
+    if: >-
+      github.repository == 'Levanll/InventoryLedger' &&
+      github.event_name == 'push' &&
+      github.ref == 'refs/heads/qa/inventory-stats-responsive-visual-v4-runtime-20261231' &&
+      github.event.created == true && github.event.deleted == false && github.event.forced == false &&
+      github.run_attempt == '1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - name: Check out exact source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+
+      - name: Verify isolated source scope and original package
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = Levanll/InventoryLedger
+          test "$GITHUB_ACTIONS" = true
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$GITHUB_EVENT_NAME" = push
+          test "$GITHUB_REF" = refs/heads/qa/inventory-stats-responsive-visual-v4-runtime-20261231
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$RUNNER_OS" = Linux
+          test "$RUNNER_ARCH" = X64
+          test "$(id -u)" != 0
+          [[ "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ ]]
+          head_sha="$(git rev-parse HEAD)"
+          test "$head_sha" = "$GITHUB_SHA"
+          test "$GITHUB_WORKFLOW_SHA" = "$GITHUB_SHA"
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          raw=Path(os.environ["GITHUB_EVENT_PATH"]).read_bytes()
+          assert len(raw)<=262144
+          e=json.loads(raw)
+          assert e["created"] is True and e["deleted"] is False and e["forced"] is False
+          assert e["before"]=="0"*40 and e["after"]==os.environ["GITHUB_SHA"]
+          assert e["ref"]==os.environ["GITHUB_REF"] and e["repository"]["full_name"]=="Levanll/InventoryLedger"
+          PY
+          checkout_status="$(git status --porcelain)"
+          test -z "$checkout_status"
+          parents="$(git rev-list --parents -n 1 HEAD)"
+          test "$parents" = "$GITHUB_SHA 8153929efd2e41968a1b9a2e0b8bdda5ca3915b6"
+          base_tree="$(git rev-parse "8153929efd2e41968a1b9a2e0b8bdda5ca3915b6^{tree}")"
+          test "$base_tree" = dd1cc5862eee23e0d958a53e805a0ad526c71eca
+          changed="$(git diff --name-only --no-renames 8153929efd2e41968a1b9a2e0b8bdda5ca3915b6 HEAD)"
+          expected="$(printf '%s\n' \
+            .github/qa/stats-responsive-visual-hosted.sh \
+            .github/qa/stats-responsive-visual-instrument-v2.py \
+            .github/workflows/qa-stats-responsive-visual-runtime.yml \
+            app/src/androidTest/java/cn/levanll/inventory/StatsResponsiveActivityTest.kt \
+            app/src/main/java/cn/levanll/inventory/ui/StatsHeaderLayout.kt \
+            app/src/main/java/cn/levanll/inventory/ui/StatsScreen.kt \
+            app/src/test/java/cn/levanll/inventory/ui/StatsHeaderLayoutTest.kt)"
+          test "$changed" = "$expected"
+          file_sha="$(git hash-object app/src/main/java/cn/levanll/inventory/ui/StatsScreen.kt)"
+          test "$file_sha" = aad86c50a9655d49efffdd262230e3df675f8d12
+          file_sha="$(git hash-object app/src/main/java/cn/levanll/inventory/ui/StatsHeaderLayout.kt)"
+          test "$file_sha" = 462bc5ca6cdf9e75a58dfe1a59cda8aacc6eac1b
+          file_sha="$(git hash-object app/src/test/java/cn/levanll/inventory/ui/StatsHeaderLayoutTest.kt)"
+          test "$file_sha" = 9971e637ba47b67767f60023aaa5dce178410dac
+          file_sha="$(git hash-object app/src/androidTest/java/cn/levanll/inventory/StatsResponsiveActivityTest.kt)"
+          test "$file_sha" = c83b1e67bef9bc0f19b25bf39859a3e4e81523ea
+          file_sha="$(git hash-object .github/qa/stats-responsive-visual-hosted.sh)"
+          test "$file_sha" = ab90a5871ff294eff42795c171b88458253fea6f
+          file_sha="$(git hash-object .github/qa/stats-responsive-visual-instrument-v2.py)"
+          test "$file_sha" = 59098a133a833be7d4baf7e4f0846b84bc927e64
+          python3 - <<'PY'
+          import ast
+          from pathlib import Path
+          ast.parse(Path(".github/qa/stats-responsive-visual-instrument-v2.py").read_bytes())
+          PY
+          [[ "$(grep -Ec '^[[:space:]]*applicationId[[:space:]]*=' app/build.gradle.kts)" == 1 ]]
+          grep -Eq '^[[:space:]]*applicationId[[:space:]]*=[[:space:]]*"cn\.levanll\.inventory"[[:space:]]*$' app/build.gradle.kts
+          [[ "$(git hash-object scripts/create_release.py)" == c99607ac0b8c2c8643b6bdc2604210704301be33 ]]
+          [[ "$(git hash-object scripts/update_releases.py)" == 838bad13fde64c0e9ed4b547fc45afa7ed814315 ]]
+          tree="$(git rev-parse HEAD^{tree})"
+          printf 'STATS_RESPONSIVE_SOURCE_COMMIT=%s\nSTATS_RESPONSIVE_SOURCE_TREE=%s\n' "$head_sha" "$tree"
+          echo STATS_RESPONSIVE_SOURCE_SCOPE=verified
+
+      - name: Set up Java 17
+        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle 8.9
+        uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a
+        with:
+          gradle-version: '8.9'
+          cache-disabled: true
+
+      - name: Check Android SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk_root="${ANDROID_SDK_ROOT:-${ANDROID_HOME:?Android SDK is unavailable}}"
+          test -f "$sdk_root/platforms/android-34/android.jar"
+          test -d "$sdk_root/build-tools/34.0.0"
+
+      - name: Assemble disposable debug app and instrumentation APKs only
+        run: gradle --no-daemon --stacktrace --no-build-cache :app:assembleDebug :app:assembleDebugAndroidTest
+
+      - name: Verify local debug identity and execute one fresh owned emulator lane
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          test -z "${QA_READ_TOKEN+x}" && test -z "${GH_TOKEN+x}" && test -z "${GITHUB_TOKEN+x}"
+          sdk_root="${ANDROID_SDK_ROOT:-${ANDROID_HOME:?Android SDK is unavailable}}"
+          app=app/build/outputs/apk/debug/app-debug.apk
+          test_apk=app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+          for apk in "$app" "$test_apk"; do test -s "$apk" && test ! -L "$apk"; done
+          analyzer="$sdk_root/cmdline-tools/latest/bin/apkanalyzer"
+          signer="$sdk_root/build-tools/34.0.0/apksigner"
+          test -x "$analyzer" && test -x "$signer"
+          test "$( "$analyzer" manifest application-id "$app" )" = cn.levanll.inventory
+          test "$( "$analyzer" manifest application-id "$test_apk" )" = cn.levanll.inventory.test
+          test "$( "$analyzer" manifest debuggable "$app" )" = true
+          test "$( "$analyzer" manifest version-code "$app" )" = 11
+          test "$( "$analyzer" manifest version-name "$app" )" = 1.4.5
+          test "$( "$analyzer" manifest min-sdk "$app" )" = 24
+          test "$( "$analyzer" manifest target-sdk "$app" )" = 34
+          signature_app="$("$signer" verify --min-sdk-version 24 --verbose --print-certs "$app")"
+          signature_test="$("$signer" verify --min-sdk-version 24 --verbose --print-certs "$test_apk")"
+          test "$(printf '%s\n' "$signature_app" | grep -c '^Number of signers: 1$')" = 1
+          test "$(printf '%s\n' "$signature_test" | grep -c '^Number of signers: 1$')" = 1
+          cert_app="$(printf '%s\n' "$signature_app" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')"
+          cert_test="$(printf '%s\n' "$signature_test" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')"
+          [[ "$cert_app" =~ ^[0-9a-f]{64}$ ]]
+          test "$cert_app" = "$cert_test"
+          test "$cert_app" != 8a15bedb28f4b45fec8151a8a017c2a4ae91fee42b04d15b2d3c4a8226251fbd
+          tmp_parent="$(realpath -e -- "$RUNNER_TEMP")"
+          test "$tmp_parent" = "$RUNNER_TEMP"
+          root="$(mktemp -d "$tmp_parent/inventory-stats-visual-XXXXXXXX")"
+          test "$(realpath -e -- "$root")" = "$root" && test ! -L "$root"
+          export STATS_VISUAL_PARENT_PIN="$(stat -c '%d:%i:%u:%a' -- "$tmp_parent")"
+          export STATS_VISUAL_ROOT_PIN="$(stat -c '%d:%i:%u:%a' -- "$root")"
+          cp -- "$app" "$root/app.apk"
+          cp -- "$test_apk" "$root/test.apk"
+          cmp -s "$app" "$root/app.apk" && cmp -s "$test_apk" "$root/test.apk"
+          app_sha="$(sha256sum "$root/app.apk" | cut -d' ' -f1)"
+          test_sha="$(sha256sum "$root/test.apk" | cut -d' ' -f1)"
+          printf 'QA_STATS_VISUAL_DEBUG_APP_SHA256=%s\nQA_STATS_VISUAL_DEBUG_TEST_SHA256=%s\n' "$app_sha" "$test_sha"
+          bash .github/qa/stats-responsive-visual-hosted.sh "$root"
