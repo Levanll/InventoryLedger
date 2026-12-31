@@ -209,10 +209,29 @@ internal fun StocktakeChecklistScreen(vm: MainViewModel, isCurrent: () -> Boolea
                                     "Stock may have changed. Reading again keeps checks only for rows that still match the previous observation."))
                             }
                         }
+                        item("filter") {
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(if (current.onlyUnchecked)
+                                    I18n.s("当前仅显示未查看 ${current.displayedRows.size} 项",
+                                        "Showing only ${current.displayedRows.size} unchecked items")
+                                else I18n.s("当前范围显示全部商品", "Showing all items in this scope"),
+                                    Modifier.testTag("stocktake.filter.status"))
+                                TextButton(onClick = { controller.setOnlyUnchecked(current, !current.onlyUnchecked) },
+                                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                                        .testTag("stocktake.filter.unchecked")) {
+                                    Text(if (current.onlyUnchecked) I18n.s("显示全部", "Show all")
+                                        else I18n.s("仅显示未查看", "Show unchecked only"))
+                                }
+                            }
+                        }
                         if (current.visibleRows.isEmpty()) item("empty") {
                             Text(I18n.s("本次没有保留商品。", "No retained items in this read."))
+                        } else if (current.displayedRows.isEmpty()) item("allReviewed") {
+                            Text(I18n.s("当前范围已全部查看。勾选不代表实物数量正确；显示全部后可取消勾选。",
+                                "All items in this scope are reviewed. Checks do not verify physical quantities; show all items to uncheck."),
+                                Modifier.testTag("stocktake.filter.allReviewed"))
                         }
-                        items(current.visibleRows, key = { "row.${it.id}" }) { row ->
+                        items(current.displayedRows, key = { "row.${it.id}" }) { row ->
                             StocktakeCheckRow(row, row.id in current.reviewed) {
                                 controller.mark(current, row, it)
                             }

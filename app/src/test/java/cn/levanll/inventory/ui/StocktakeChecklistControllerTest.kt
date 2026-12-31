@@ -98,6 +98,50 @@ class StocktakeChecklistControllerTest {
         } finally { controller.dispose(); scope.cancel() }
     }
 
+    @Test fun filterCallbackIsExactGateOwnedAndNeverReadsOrChangesMarks() = runBlocking {
+        val scope = CoroutineScope(coroutineContext + SupervisorJob())
+        var allowed = true
+        var reads = 0
+        val controller = StocktakeChecklistController(scope, { reads++; observation(1L) }) { allowed }
+        try {
+            controller.read(controller.state.value)
+            val initial = withTimeout(2000) { controller.state.first { it is StocktakeState.Ready } } as StocktakeState.Ready
+            controller.mark(initial, initial.displayedRows.single(), true)
+            val checked = controller.state.value as StocktakeState.Ready
+            controller.setOnlyUnchecked(initial, true)
+            assertSame(checked, controller.state.value)
+            controller.setOnlyUnchecked(checked, true)
+            val filtered = controller.state.value as StocktakeState.Ready
+            assertTrue(filtered.onlyUnchecked)
+            assertTrue(filtered.displayedRows.isEmpty())
+            assertEquals(setOf(1L), filtered.reviewed)
+            assertEquals(1, filtered.visibleRows.size)
+            assertEquals(1, filtered.reviewedVisibleCount)
+            assertEquals(1, reads)
+            controller.mark(filtered, filtered.visibleRows.single(), false)
+            assertSame(filtered, controller.state.value)
+            controller.setOnlyUnchecked(filtered, false)
+            val full = controller.state.value as StocktakeState.Ready
+            assertFalse(full.onlyUnchecked)
+            assertEquals(setOf(1L), full.reviewed)
+            assertEquals(1, full.displayedRows.size)
+            allowed = false
+            controller.setOnlyUnchecked(full, true)
+            assertTrue(controller.state.value is StocktakeState.Idle)
+            allowed = true
+            controller.read(controller.state.value)
+            val fresh = withTimeout(2000) { controller.state.first { it is StocktakeState.Ready } } as StocktakeState.Ready
+            assertFalse(fresh.onlyUnchecked)
+            assertTrue(fresh.reviewed.isEmpty())
+            assertEquals(2, reads)
+            controller.setOnlyUnchecked(full, true)
+            assertSame(fresh, controller.state.value)
+            controller.dispose()
+            controller.setOnlyUnchecked(fresh, true)
+            assertTrue(controller.state.value is StocktakeState.Idle)
+        } finally { controller.dispose(); scope.cancel() }
+    }
+
     @Test fun stocktakeChildOwnsExactRouteAndRetiresSettingsUpdateRoot() {
         val routes = RemovedSettingsRoutes()
         val original = routes.page.value as RemovedSettingsPage.Root

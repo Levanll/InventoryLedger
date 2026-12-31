@@ -43,6 +43,91 @@ class StocktakeChecklistTest {
         assertEquals(listOf(4L), (s.state as StocktakeState.Ready).visibleRows.map { it.id })
     }
 
+    @Test fun uncheckedFilterPreservesScopeDenominatorMarksAndStableRows() {
+        val s = StocktakeSession()
+        val initial = load(s, snapshot(row(1L), row(2L, a, 0L), row(3L, b), row(4L, none)))
+        assertFalse(initial.onlyUnchecked)
+        assertSame(initial.visibleRows, initial.displayedRows)
+        assertTrue(s.mark(initial, initial.visibleRows[1], true))
+        val checked = s.state as StocktakeState.Ready
+        assertTrue(s.setOnlyUnchecked(checked, true))
+        val filtered = s.state as StocktakeState.Ready
+        assertTrue(filtered.onlyUnchecked)
+        assertSame(checked.snapshot, filtered.snapshot)
+        assertSame(checked.selection, filtered.selection)
+        assertEquals(setOf(2L), filtered.reviewed)
+        assertEquals(listOf(1L, 2L, 3L, 4L), filtered.visibleRows.map { it.id })
+        assertEquals(1, filtered.reviewedVisibleCount)
+        assertEquals(listOf(1L, 3L, 4L), filtered.displayedRows.map { it.id })
+        assertSame(filtered.visibleRows[0], filtered.displayedRows[0])
+        assertFalse(s.mark(filtered, filtered.visibleRows[1], false)) // hidden checked row
+        assertFalse(s.setOnlyUnchecked(checked, false)) // stale old display
+        assertFalse(s.setOnlyUnchecked(filtered, true)) // same value is no-op
+        assertTrue(s.select(filtered, StocktakeSelection.Exact(a)))
+        val scoped = s.state as StocktakeState.Ready
+        assertTrue(scoped.onlyUnchecked)
+        assertEquals(listOf(1L, 2L), scoped.visibleRows.map { it.id })
+        assertEquals(listOf(1L), scoped.displayedRows.map { it.id })
+        assertEquals(1, scoped.reviewedVisibleCount)
+        assertTrue(s.mark(scoped, scoped.displayedRows.single(), true))
+        val allReviewed = s.state as StocktakeState.Ready
+        assertEquals(2, allReviewed.visibleRows.size) // not a true empty category
+        assertEquals(2, allReviewed.reviewedVisibleCount)
+        assertTrue(allReviewed.displayedRows.isEmpty())
+        assertTrue(s.select(allReviewed, StocktakeSelection.Exact(b)))
+        val other = s.state as StocktakeState.Ready
+        assertTrue(other.onlyUnchecked)
+        assertEquals(setOf(1L, 2L), other.reviewed)
+        assertEquals(listOf(3L), other.displayedRows.map { it.id })
+        assertEquals(0, other.reviewedVisibleCount)
+        assertTrue(s.select(other, StocktakeSelection.Exact(a)))
+        val back = s.state as StocktakeState.Ready
+        assertTrue(back.onlyUnchecked)
+        assertEquals(2, back.reviewedVisibleCount)
+        assertTrue(back.displayedRows.isEmpty())
+        assertTrue(s.setOnlyUnchecked(back, false))
+        val shown = s.state as StocktakeState.Ready
+        assertEquals(listOf(1L, 2L), shown.displayedRows.map { it.id })
+        assertEquals(setOf(1L, 2L), shown.reviewed)
+        assertTrue(s.mark(shown, shown.displayedRows[1], false))
+        val unchecked = s.state as StocktakeState.Ready
+        assertEquals(setOf(1L), unchecked.reviewed)
+        assertEquals(1, unchecked.reviewedVisibleCount)
+        assertEquals(2, unchecked.visibleRows.size)
+    }
+
+    @Test fun uncheckedFilterRefreshKeepsOnlyExactMarksAndResetsAfterFailure() {
+        val s = StocktakeSession()
+        var ready = load(s, snapshot(row(1L), row(2L), row(3L, b)))
+        for (id in 1L..2L) {
+            assertTrue(s.mark(ready, ready.displayedRows.single { it.id == id }, true))
+            ready = s.state as StocktakeState.Ready
+        }
+        assertTrue(s.setOnlyUnchecked(ready, true))
+        val prior = s.state as StocktakeState.Ready
+        assertEquals(listOf(3L), prior.displayedRows.map { it.id })
+        val refreshed = load(s, snapshot(row(1L), row(2L, revision = 11L), row(4L, none, 0L)))
+        assertTrue(refreshed.onlyUnchecked)
+        assertEquals(setOf(1L), refreshed.reviewed)
+        assertEquals(listOf(2L, 4L), refreshed.displayedRows.map { it.id })
+        assertEquals(3, refreshed.visibleRows.size)
+        assertEquals(1, refreshed.reviewedVisibleCount)
+        assertFalse(s.mark(prior, prior.displayedRows.single(), true))
+        val pending = requireNotNull(s.begin(refreshed))
+        assertTrue(s.finish(pending, StocktakeObservation.ReadFailed))
+        val newVisit = load(s, snapshot(row(1L)))
+        assertFalse(newVisit.onlyUnchecked)
+        assertTrue(newVisit.reviewed.isEmpty())
+        val empty = load(s, snapshot())
+        assertTrue(empty.visibleRows.isEmpty())
+        assertTrue(s.setOnlyUnchecked(empty, true))
+        val filteredEmpty = s.state as StocktakeState.Ready
+        assertTrue(filteredEmpty.visibleRows.isEmpty()) // true empty, not all reviewed
+        assertTrue(filteredEmpty.displayedRows.isEmpty())
+        s.reset()
+        assertFalse(load(s, snapshot(row(1L))).onlyUnchecked)
+    }
+
     @Test fun exactRenderedStateAndRowRejectCopiedStaleToggleAndEqualRefreshAba() {
         val s = StocktakeSession()
         val first = load(s, snapshot(row(1L)))

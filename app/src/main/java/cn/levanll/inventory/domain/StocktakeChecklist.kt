@@ -74,13 +74,19 @@ internal sealed interface StocktakeState {
     class Ready internal constructor(
         val snapshot: StocktakeSnapshot,
         val selection: StocktakeSelection,
-        reviewed: Set<Long>
+        reviewed: Set<Long>,
+        val onlyUnchecked: Boolean = false
     ) : StocktakeState {
         val reviewed: Set<Long> = Collections.unmodifiableSet(HashSet(reviewed))
         val visibleRows: List<StocktakeRow> = Collections.unmodifiableList(ArrayList(
             snapshot.rows.filter { selection === StocktakeSelection.All ||
                 (selection as? StocktakeSelection.Exact)?.category == it.category }
         ))
+        /** Full selected category remains the denominator; display filtering
+         * never changes the selected category or its reviewed IDs. */
+        val displayedRows: List<StocktakeRow> = if (onlyUnchecked)
+            Collections.unmodifiableList(ArrayList(visibleRows.filter { it.id !in this.reviewed }))
+        else visibleRows
         val reviewedVisibleCount: Int get() = visibleRows.count { it.id in reviewed }
     }
 }
@@ -110,7 +116,7 @@ internal class StocktakeSession {
                 val selected = (old?.selection as? StocktakeSelection.Exact)?.takeIf {
                     it.category in result.snapshot.categories
                 } ?: StocktakeSelection.All
-                StocktakeState.Ready(result.snapshot, selected, retained)
+                StocktakeState.Ready(result.snapshot, selected, retained, old?.onlyUnchecked ?: false)
             }
             else -> StocktakeState.Unavailable(result)
         }
@@ -120,16 +126,24 @@ internal class StocktakeSession {
     fun select(expected: StocktakeState.Ready, selection: StocktakeSelection): Boolean {
         if (state !== expected || (selection is StocktakeSelection.Exact &&
                 selection.category !in expected.snapshot.categories)) return false
-        state = StocktakeState.Ready(expected.snapshot, selection, expected.reviewed)
+        state = StocktakeState.Ready(expected.snapshot, selection, expected.reviewed, expected.onlyUnchecked)
         return true
     }
 
-    /** Row reference must belong to this exact currently visible selection. */
+    /** Explicit session-only presentation change, never a new stock read. */
+    fun setOnlyUnchecked(expected: StocktakeState.Ready, onlyUnchecked: Boolean): Boolean {
+        if (state !== expected || expected.onlyUnchecked == onlyUnchecked) return false
+        state = StocktakeState.Ready(expected.snapshot, expected.selection, expected.reviewed, onlyUnchecked)
+        return true
+    }
+
+    /** Row reference must belong to the exact current displayed list. A
+     * reviewed row hidden by the filter cannot be toggled until shown again. */
     fun mark(expected: StocktakeState.Ready, row: StocktakeRow, reviewed: Boolean): Boolean {
-        if (state !== expected || expected.visibleRows.none { it === row }) return false
+        if (state !== expected || expected.displayedRows.none { it === row }) return false
         val ids = HashSet(expected.reviewed)
         if (reviewed) ids.add(row.id) else ids.remove(row.id)
-        state = StocktakeState.Ready(expected.snapshot, expected.selection, ids)
+        state = StocktakeState.Ready(expected.snapshot, expected.selection, ids, expected.onlyUnchecked)
         return true
     }
 
