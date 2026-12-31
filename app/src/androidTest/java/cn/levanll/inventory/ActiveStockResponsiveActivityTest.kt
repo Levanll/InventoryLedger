@@ -369,10 +369,33 @@ class ActiveStockResponsiveActivityTest {
                 check(h.height>=48f*density && stock.height>=48f*density &&
                     fits(h,viewport()) && fits(stock,viewport()) && !intersects(h,stock))
                 fun headerControl(target:String, minimum:Boolean=false) {
-                    val n=tag(target).performScrollTo().assertIsDisplayed()
-                    val visual=n.fetchSemanticsNode().boundsInRoot
-                    check(same(visual,fullBounds(n)) && fits(visual,h))
-                    if(minimum)check(visual.width+1f>=48f*density && visual.height+1f>=48f*density)
+                    if(prefix=="P5_ZH" && target=="inventory.header.search") {
+                        // Same reads/actions and short-circuit predicate order;
+                        // finite receipt only for the exact failed search witness.
+                        chromePhase("SEARCH_LOOKUP")
+                        val n=tag(target)
+                        chromePhase("SEARCH_SCROLL")
+                        n.performScrollTo()
+                        chromePhase("SEARCH_DISPLAY")
+                        n.assertIsDisplayed()
+                        chromePhase("SEARCH_VISUAL")
+                        val visual=n.fetchSemanticsNode().boundsInRoot
+                        chromePhase("SEARCH_UNCLIPPED")
+                        check(same(visual,fullBounds(n)))
+                        chromePhase("SEARCH_HEADER_FIT")
+                        check(fits(visual,h))
+                        if(minimum){
+                            chromePhase("SEARCH_MIN_WIDTH")
+                            check(visual.width+1f>=48f*density)
+                            chromePhase("SEARCH_MIN_HEIGHT")
+                            check(visual.height+1f>=48f*density)
+                        }
+                    } else {
+                        val n=tag(target).performScrollTo().assertIsDisplayed()
+                        val visual=n.fetchSemanticsNode().boundsInRoot
+                        check(same(visual,fullBounds(n)) && fits(visual,h))
+                        if(minimum)check(visual.width+1f>=48f*density && visual.height+1f>=48f*density)
+                    }
                 }
                 chromePhase("LANGUAGE")
                 headerControl("inventory.header.language")
