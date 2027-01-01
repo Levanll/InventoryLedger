@@ -1,0 +1,6 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <activity android:name="cn.levanll.inventory.qa.JournalFilterQaActivity"
+            android:exported="false" android:screenOrientation="portrait" />
+    </application>
+</manifest>
