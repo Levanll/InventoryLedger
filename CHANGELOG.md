@@ -2,6 +2,12 @@
 
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 格式，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [Unreleased] — v1.4.8 候选 / Candidate (not published)
+
+- **商品流水按类型筛选**：在当前已读取的最多 50 条流水中切换全部、入库、出库、调整、未知，按记录本身的类型筛选，保持原记录顺序、字段和本次读取分母。较早记录仍可能存在；无筛选结果不表示完整历史为空。筛选仅在本次打开的流水窗口内有效，重读、新商品或离开后重置；不新增查询、库存修改、历史重算或持久化。
+- **Filter item-journal movements**: choose All, Inbound, Outbound, Adjustment or Unknown within the latest up to 50 already-read records, by recorded kind. Row order and recorded fields are retained and the denominator counts only this read. Older records may exist; no filter match is not proof of an empty full history. Selection is transient and resets on reread, a new item or leaving; no new query, stock change, history reconstruction or persistence.
+- 已验收 / Verified so far: [464 JVM / 8 named journal methods](https://github.com/Levanll/InventoryLedger/actions/runs/52949585117), [152/152 isolated Android 14 debug stages](https://github.com/Levanll/InventoryLedger/actions/runs/52951868123) across six display profiles in both languages on the direct journal component/controller/reader route; standard [main CI](https://github.com/Levanll/InventoryLedger/actions/runs/52955597337) passed. The [actual full InventoryScreen integration](https://github.com/Levanll/InventoryLedger/actions/runs/52958714937) passed 40/40 stages in a separate isolated Android 14 debug fixture at a normal 400×800 display profile in both languages, covering actual active and used-up History entry, filters, reread/reset/reopen, typed six-table/schema/sequence/preference preservation and cleanup. Independent v1.4.8 unsigned checks, original signing and signed upgrade acceptance are pending; no production MainActivity or current signed-candidate UI claim. No actual-user data, publication, new backup or restore, or live updater/provider claim.
+
 ## [1.4.7] - 2026-12-31 / 原包正式版 · Original-package stable
 
 - **统计页响应式标题**：根据可用宽度与字体缩放调整标题、语言切换、分类管理及设置入口；窄屏或较大字号时纵向排列，保留现有操作，不改库存数据逻辑、架构／迁移、备份、更新通道或安装权限。

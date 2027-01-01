@@ -1,6 +1,11 @@
 # HANDOFF — 项目交接
 
-> **当前交接（2026-12-31）：原包正式版 v1.4.7 已发布。** 下方候选与旧版交接为历史记录，不是当前操作授权。
+> **当前交接（2026-12-31）：原包正式版仍为 v1.4.7；v1.4.8 仅候选。** 下方候选与旧版交接不是当前外部操作授权。
+
+- v1.4.8 元数据候选：原包 `cn.levanll.inventory`，目标 versionCode 14 / versionName 1.4.8，minSdk24/target34、非 debug 及原正式签名要求不变；当前公开 Release、README 和官网下载仍指向 v1.4.7，不建立 v1.4.8 公开 tag 或资产。
+- #136 商品流水类型筛选产品源已合并至 `522a8d986cd2fad460cf2fafe5605abcbd4bb0ed` / 树 `339828c1ffaa33bd293fa8bce222d626de661125`。仅筛选当前已读取最多 50 条的记录类型（全部、入库、出库、调整、未知），保留原记录、顺序及本次分母；无匹配不等于完整历史为空，可能有更早记录。选择仅在当前窗口内存，重读、新商品、离开后重置；不改变查询、库存、数据库、架构／迁移、备份、更新通道或权限。
+- 现有实际证据：[独立产品 JVM 464 项、8 项指定流水方法](https://github.com/Levanll/InventoryLedger/actions/runs/52949585117)（job 163935624394，全部 12 步），[直接流水组件／控制器／读取器 Android 14 debug 验收](https://github.com/Levanll/InventoryLedger/actions/runs/52951868123)（job 163943241673，全部 12 步、六种显示配置×中英文、152/152、实际隔离合成六表／结构／序列／偏好不变，清理通过）；[产品合并 CI](https://github.com/Levanll/InventoryLedger/actions/runs/52955597337)（job 163955682770）通过。另 [真实 InventoryScreen 入口整合验收](https://github.com/Levanll/InventoryLedger/actions/runs/52958714937)（job 163965994336，全部 12 步、40/40 阶段、DONE、原显示配置恢复及清理通过）：隔离 Android 14 debug 正常 400×800 显示配置，中英文实际活跃／已用完商品入口、筛选、重读重置及再次打开；合成数据六表／结构／序列／偏好保留。此为真实页面及 MainViewModel 的 debug 测试，不等于生产 MainActivity 启动或正式签名候选验收。
+- 发布关卡仍待完成：精确元数据候选标准 PR/main CI；独立不上传未签名构建（原包/版本/签名缺失/ZIP 对齐/摘要）；原 DSH 本地签名仅用于构建与签名，不在个人电脑执行功能测试；签名 API24–34 与对应未签名 APK 内容一致性；唯一受控私有草稿 APK；真实 v1.4.7 → v1.4.8 同 UID 隔离合成数据、完整类型化保留、一次库存 +1 与重启；公开正式发行及匿名完整下载、大小和 SHA-256 核验；之后同步双语 README/官网和历史日志并核实实际部署。未达到关卡不得宣称已发行、真实线上扫码／更新、恢复或所有设备／用户数据保证。Stage A 与响应式库存行候选均未纳入本候选。
 
 - 当前 [正式 Release v1.4.7](https://github.com/Levanll/InventoryLedger/releases/tag/v1.4.7)，release 505020061，07:09:10 UTC 公开，唯一 APK 资产 976508318，`InventoryLedger-1.4.7.apk`，3,074,443 字节，SHA-256 `e1006595f14145b9312b849575386a3965b72cd7bfe254bb0810a7646465173c`。原包名 `cn.levanll.inventory`、versionCode 13、minSdk24/target34、非 debug；原正式签名 API24–34 核验，实际本地签名前后 414 个 APK ZIP 项内容一致。tag 直接指向冻结源码 `b99b03d6729c59636435e85e4587a7d5d8f76895`／树 `5ed3026061d31e20674392654a9c6257a332778b`；正式 APK 匿名完整下载 HTTP 200、大小／摘要精确匹配。
 - 统计页响应式标题根据可用宽度和字体缩放调整标题、语言切换、分类管理、设置入口；窄屏／大字时纵向排列，既有操作和库存数据逻辑不改。[实际 Android 14 debug 视觉路线](https://github.com/Levanll/InventoryLedger/actions/runs/52905581399)（job 163790465963）一个测试、五种显示配置×中英文、80/80 阶段终结和清理通过；独立于签名覆盖验收，使用合成数据，不是实际用户数据／设备或签名候选 Stats 视觉验收。
