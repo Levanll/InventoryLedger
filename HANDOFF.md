@@ -1,11 +1,15 @@
 # HANDOFF — 项目交接
 
-> **当前交接（2026-12-31）：原包正式版仍为 v1.4.7；v1.4.8 仅候选。** 下方候选与旧版交接不是当前外部操作授权。
+> **当前交接（2027-01-01）：原包正式版 v1.4.8 已公开并核验。** 下方候选与旧版交接不是当前外部操作授权。
 
-- v1.4.8 元数据候选：原包 `cn.levanll.inventory`，目标 versionCode 14 / versionName 1.4.8，minSdk24/target34、非 debug 及原正式签名要求不变；当前公开 Release、README 和官网下载仍指向 v1.4.7，不建立 v1.4.8 公开 tag 或资产。
+- 当前 [正式 Release v1.4.8](https://github.com/Levanll/InventoryLedger/releases/tag/v1.4.8)，release 506299466，2027-01-01 09:37:03 UTC 公开，唯一 APK 资产 982822983，`InventoryLedger-1.4.8.apk`，3,090,827 字节，SHA-256 `94a157334669f25c6d6edff0c85ac800899fcdfab5d64b06a93d99a613025597`。原包名 `cn.levanll.inventory`、versionCode 14、minSdk24/target34、非 debug、原正式签名 API24–34 独立核验；tag 直接指向冻结源码 `8b00d922195b6fee65ffdda16cd2c72eac1e2bdc`／树 `696b191fcc1631091ae25c8b12f05ee0da37736a`；公开 APK 匿名完整下载 HTTP 200、大小／摘要精确匹配。
 - #136 商品流水类型筛选产品源已合并至 `522a8d986cd2fad460cf2fafe5605abcbd4bb0ed` / 树 `339828c1ffaa33bd293fa8bce222d626de661125`。仅筛选当前已读取最多 50 条的记录类型（全部、入库、出库、调整、未知），保留原记录、顺序及本次分母；无匹配不等于完整历史为空，可能有更早记录。选择仅在当前窗口内存，重读、新商品、离开后重置；不改变查询、库存、数据库、架构／迁移、备份、更新通道或权限。
 - 现有实际证据：[独立产品 JVM 464 项、8 项指定流水方法](https://github.com/Levanll/InventoryLedger/actions/runs/52949585117)（job 163935624394，全部 12 步），[直接流水组件／控制器／读取器 Android 14 debug 验收](https://github.com/Levanll/InventoryLedger/actions/runs/52951868123)（job 163943241673，全部 12 步、六种显示配置×中英文、152/152、实际隔离合成六表／结构／序列／偏好不变，清理通过）；[产品合并 CI](https://github.com/Levanll/InventoryLedger/actions/runs/52955597337)（job 163955682770）通过。另 [真实 InventoryScreen 入口整合验收](https://github.com/Levanll/InventoryLedger/actions/runs/52958714937)（job 163965994336，全部 12 步、40/40 阶段、DONE、原显示配置恢复及清理通过）：隔离 Android 14 debug 正常 400×800 显示配置，中英文实际活跃／已用完商品入口、筛选、重读重置及再次打开；合成数据六表／结构／序列／偏好保留。此为真实页面及 MainViewModel 的 debug 测试，不等于生产 MainActivity 启动或正式签名候选验收。
-- 发布关卡仍待完成：精确元数据候选标准 PR/main CI；独立不上传未签名构建（原包/版本/签名缺失/ZIP 对齐/摘要）；原 DSH 本地签名仅用于构建与签名，不在个人电脑执行功能测试；签名 API24–34 与对应未签名 APK 内容一致性；唯一受控私有草稿 APK；真实 v1.4.7 → v1.4.8 同 UID 隔离合成数据、完整类型化保留、一次库存 +1 与重启；公开正式发行及匿名完整下载、大小和 SHA-256 核验；之后同步双语 README/官网和历史日志并核实实际部署。未达到关卡不得宣称已发行、真实线上扫码／更新、恢复或所有设备／用户数据保证。Stage A 与响应式库存行候选均未纳入本候选。
+- 元数据 [实际 main CI](https://github.com/Levanll/InventoryLedger/actions/runs/53114115453)（job 164474374721，全部 13 步）、[独立不上传未签名构建](https://github.com/Levanll/InventoryLedger/actions/runs/53115019425)（job 164477214627，全部 14 步、464 JVM、41 项指定方法、8 项流水方法）实际通过。所有者本地原 DSH 流程仅构建和签名，独立验签及对应本地未签名输入的 414 个 ZIP 项完全一致；本地签名进程返回 0 但输出形态关卡 HOLD 保留原记录，随后独立验证实际签名产物成功，未重复签名，不宣称跨次构建 APK 字节可复现。
+- [实际原签名 v1.4.7 → v1.4.8 覆盖及核心操作](https://github.com/Levanll/InventoryLedger/actions/runs/53119454134)（job 164491201430，全部 10 步及清理通过）：隔离 Android 14 合成单商品，相同 UID，六表、架构／序列、偏好在覆盖安装后、首次启动及重启保持；库存 3、三条流水保留，实际加 1 至 4，精确新增一条入库流水并重启保留。未使用真实用户数据，不保证所有设备或数据形态，不等于签名候选流水 UI、实际线上扫码、应用内更新或恢复验收。
+- 公开发行仍为单一 APK，无独立更新描述文件；直接手动覆盖安装，不卸载、不清除原包或自动迁移独立 Next。Stage A 恢复文件保存及响应式库存行候选均未纳入本版。双语 README 和官网仅在本次源变更同步，实际 Pages 构建、部署和线上内容须另行确认；本文不是在线部署回执。
+
+> **历史交接快照（2026-12-31）：当时原包正式版 v1.4.7 已发布。** 以下保留历史回执，已由上方 v1.4.8 当前交接覆盖。
 
 - 当前 [正式 Release v1.4.7](https://github.com/Levanll/InventoryLedger/releases/tag/v1.4.7)，release 505020061，07:09:10 UTC 公开，唯一 APK 资产 976508318，`InventoryLedger-1.4.7.apk`，3,074,443 字节，SHA-256 `e1006595f14145b9312b849575386a3965b72cd7bfe254bb0810a7646465173c`。原包名 `cn.levanll.inventory`、versionCode 13、minSdk24/target34、非 debug；原正式签名 API24–34 核验，实际本地签名前后 414 个 APK ZIP 项内容一致。tag 直接指向冻结源码 `b99b03d6729c59636435e85e4587a7d5d8f76895`／树 `5ed3026061d31e20674392654a9c6257a332778b`；正式 APK 匿名完整下载 HTTP 200、大小／摘要精确匹配。
 - 统计页响应式标题根据可用宽度和字体缩放调整标题、语言切换、分类管理、设置入口；窄屏／大字时纵向排列，既有操作和库存数据逻辑不改。[实际 Android 14 debug 视觉路线](https://github.com/Levanll/InventoryLedger/actions/runs/52905581399)（job 163790465963）一个测试、五种显示配置×中英文、80/80 阶段终结和清理通过；独立于签名覆盖验收，使用合成数据，不是实际用户数据／设备或签名候选 Stats 视觉验收。
@@ -13,7 +17,7 @@
 - [真实原签名 v1.4.6 → v1.4.7 覆盖及核心库存操作](https://github.com/Levanll/InventoryLedger/actions/runs/52920269249)（job 163838411625，全部 10 步，07:06:56 UTC 终结及清理通过）：隔离 Android 14 合成单商品，同 UID、六表、架构／序列、偏好在覆盖安装后、首次启动及重启保持；库存 3、三条流水保留，实际加 1 至 4，精确新增一条入库流水并重启保留。没有真实用户数据或所有设备／数据形态保证，不是实际线上扫码、应用内更新、下载／系统安装或备份恢复验收。
 - 公开发行仍为单一 APK，无独立更新描述文件；直接手动覆盖安装，不卸载、不清除原包或自动迁移独立 Next。Stage A 恢复文件保存及恢复写入不在本次范围；历史旧签名、更新、部署命令不是当前授权。不要保存、读取、发送或暴露签名凭据。官网与 README 本次仅发布指针更新，Pages 实际构建、部署及双语最新下载链接须另行确认；本文不是在线部署回执。
 
-> **历史交接快照（2026-12-31）：当时原包正式版 v1.4.6 已发布。** 以下保留当时历史回执，已由上方 v1.4.7 当前交接覆盖。
+> **历史交接快照（2026-12-31）：当时原包正式版 v1.4.6 已发布。** 以下保留当时历史回执，已由上方更新交接覆盖。
 
 - 当前 [正式 Release v1.4.6](https://github.com/Levanll/InventoryLedger/releases/tag/v1.4.6)，release 504955473，05:44:18 UTC 公开，唯一 APK 资产 976178872，`InventoryLedger-1.4.6.apk`，3,074,443 字节，SHA-256 `3ae466c54ae077b6d32b4582fe65c5df71d67e2bb709eed149ea7d5297cfff2e`。原包名 `cn.levanll.inventory`、versionCode 12、minSdk24/target34、非 debug；原正式签名 API24–34 核验，实际本地签名前后 414 个 APK ZIP 项内容一致。tag 直接指向冻结源码 `7d63876f92a7101acd83f03fd2bda142d09cbeb9`／树 `4af4b0427abed140bbf57f7a10d35d642af7312d`；公开资产元数据与实际已核验签名 APK 大小和摘要相符。
 - 原包分类盘点清单仅增加未查看／全部筛选，完整分类分母和有效本次标记、成功重读保留；离开／失去前台／读取失败重置，不改库存、数据库、设置、网络或持久数据，不证明实际实物数量。精确独立 JVM 457 项、12 项指定方法，零跳过／错误／失败，[Android 14 中英文 debug 临时筛选真实路线](https://github.com/Levanll/InventoryLedger/actions/runs/52902043732)（job 163778890159）通过，仅常规配置的合成数据，独立于签名覆盖验收。
