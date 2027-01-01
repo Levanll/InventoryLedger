@@ -61,6 +61,9 @@ class CategoryManageResponsiveActivityTest {
     private data class Cell(val kind:Int,val value:Any?)
     private data class Snapshot(val tables:List<List<List<Cell>>>)
     private fun stage(name:String)=inst.sendStatus(2,Bundle().apply{putString("qa_category_manage_stage",name)})
+    private fun reportSetupLanguageFailure(phase:String,owner:String)=inst.sendStatus(2,Bundle().apply{
+        putString("qa_category_manage_diagnostic_failure",phase+"|"+owner)
+    })
     private fun localized(zh:String,en:String)=if(I18n.lang==Lang.ZH)zh else en
     private fun node(tag:String,raw:Boolean=false)=compose.onNodeWithTag(tag,useUnmergedTree=raw)
     private fun list()=node("category-manage.list")
@@ -103,9 +106,9 @@ class CategoryManageResponsiveActivityTest {
             check(input.read()==-1)
         }
     }
-    // Diagnostic marks are local finite labels only. The optional P4
-    // observer records the same short-circuit checks in their original
-    // order; no additional device command, getter, wait or data read.
+    // Diagnostic marks are local finite labels only. An observer for each
+    // entered setup/language stage records the same short-circuit checks
+    // in order; no extra device command, getter, wait or data read.
     private fun setupPredicate(mark:((String)->Unit)?,label:String,predicate:()->Boolean):Boolean {
         mark?.invoke(label)
         return predicate()
@@ -294,7 +297,7 @@ class CategoryManageResponsiveActivityTest {
                     val pp="P${profileIndex+1}"
                     stage(pp+"_SETUP")
                     val setupPhase=java.util.concurrent.atomic.AtomicReference("SCREEN_ENTER")
-                    val setupMark:((String)->Unit)?=if(profileIndex==3){{label:String->setupPhase.set(label)}}else null
+                    val setupMark:((String)->Unit)={label:String->setupPhase.set(label)}
                     var setupComplete=false
                     try {
                     screen(profile,setupMark)
@@ -302,7 +305,8 @@ class CategoryManageResponsiveActivityTest {
                     ActivityScenario.launch(CategoryManageQaActivity::class.java).use{scenario->
                         lateinit var vm:MainViewModel
                         var closeCount=0
-                        setupMark?.invoke("ACTIVITY_ON_ACTIVITY")
+                        var mountedOwner:java.lang.ref.WeakReference<CategoryManageQaActivity>?=null
+                        setupMark.invoke("ACTIVITY_ON_ACTIVITY")
                         scenario.onActivity{activity->
                             actualActivityProfile(activity,profile,setupMark)
                             setupMark?.invoke("ACTIVITY_VIEWMODEL")
@@ -311,29 +315,46 @@ class CategoryManageResponsiveActivityTest {
                             activity.setContent {
                                 InventoryTheme { CategoryManageScreen(vm,onClose={closeCount++}) }
                             }
+                            setupMark.invoke("ACTIVITY_MOUNT_TOKEN")
+                            mountedOwner=java.lang.ref.WeakReference(activity)
                         }
-                        setupMark?.invoke("ACTIVITY_BEFORE_LANGUAGE")
-                        fun ready() {
+                        setupMark.invoke("ACTIVITY_BEFORE_LANGUAGE")
+                        fun ready(mark:((String)->Unit)?=null) {
+                            mark?.invoke("LANG_READY_WAIT")
                             compose.waitUntil(20000){
+                                mark?.invoke("LANG_READY_INVENTORY_READ")
                                 val inv=vm.inventory.value
+                                mark?.invoke("LANG_READY_CATEGORY_READ")
                                 val st=vm.catManage.value
+                                mark?.invoke("LANG_READY_SETTINGS_READ")
                                 val setting=vm.settings.value
-                                st.cats==fixture.rows&&!st.editing&&
-                                    inv.ownsVisibleRows&&!inv.loading&&!inv.filterLoadFailed&&
-                                    inv.expiredOnLaunch.isEmpty()&&inv.launchExpiryDecision==LaunchExpiryDecision.RESOLVED&&
-                                    inv.items.map{it.id}==listOf(fixture.item)&&inv.usedUp.isEmpty()&&
-                                    setting.consentLoaded&&!setting.updateChannelAvailable&&!setting.checking
+                                setupPredicate(mark,"LANG_READY_CATS"){st.cats==fixture.rows}&&
+                                    setupPredicate(mark,"LANG_READY_NOT_EDITING"){!st.editing}&&
+                                    setupPredicate(mark,"LANG_READY_OWNS_VISIBLE_ROWS"){inv.ownsVisibleRows}&&
+                                    setupPredicate(mark,"LANG_READY_NOT_LOADING"){!inv.loading}&&
+                                    setupPredicate(mark,"LANG_READY_NO_FILTER_FAILURE"){!inv.filterLoadFailed}&&
+                                    setupPredicate(mark,"LANG_READY_NO_EXPIRED_ROWS"){inv.expiredOnLaunch.isEmpty()}&&
+                                    setupPredicate(mark,"LANG_READY_EXPIRY_RESOLVED"){inv.launchExpiryDecision==LaunchExpiryDecision.RESOLVED}&&
+                                    setupPredicate(mark,"LANG_READY_ITEM_IDS"){inv.items.map{it.id}==listOf(fixture.item)}&&
+                                    setupPredicate(mark,"LANG_READY_NO_USED_UP"){inv.usedUp.isEmpty()}&&
+                                    setupPredicate(mark,"LANG_READY_CONSENT_LOADED"){setting.consentLoaded}&&
+                                    setupPredicate(mark,"LANG_READY_CHANNEL_UNAVAILABLE"){!setting.updateChannelAvailable}&&
+                                    setupPredicate(mark,"LANG_READY_NOT_CHECKING"){!setting.checking}
                             }
+                            mark?.invoke("LANG_READY_IDLE")
                             compose.waitForIdle()
-                            check(vm.inventory.value.items.single().quantity==3.0)
+                            check(setupPredicate(mark,"LANG_READY_QUANTITY"){vm.inventory.value.items.single().quantity==3.0})
                         }
-                        fun stable(lang:Lang,expectedClose:Int=0){
-                            ready()
-                            check(compose.onAllNodes(isDialog()).fetchSemanticsNodes().isEmpty())
-                            check(runBlocking(Dispatchers.IO){snapshot(db)}==before&&
-                                prefs.all==(baselinePrefs+("lang" to lang.code))&&
-                                updatePrefs.all.isEmpty()&&!updateFile.exists()&&ctx.getDatabasePath("inventory.db").exists())
-                            compose.runOnIdle{check(closeCount==expectedClose)}
+                        fun stable(lang:Lang,expectedClose:Int=0,mark:((String)->Unit)?=null){
+                            ready(mark)
+                            check(setupPredicate(mark,"LANG_NO_DIALOG"){compose.onAllNodes(isDialog()).fetchSemanticsNodes().isEmpty()})
+                            check(setupPredicate(mark,"LANG_TYPED_SNAPSHOT"){runBlocking(Dispatchers.IO){snapshot(db)}==before}&&
+                                setupPredicate(mark,"LANG_PREFS"){prefs.all==(baselinePrefs+("lang" to lang.code))}&&
+                                setupPredicate(mark,"LANG_UPDATE_PREFS"){updatePrefs.all.isEmpty()}&&
+                                setupPredicate(mark,"LANG_UPDATE_FILE"){!updateFile.exists()}&&
+                                setupPredicate(mark,"LANG_DATABASE_EXISTS"){ctx.getDatabasePath("inventory.db").exists()})
+                            mark?.invoke("LANG_CLOSE_RUN_ON_IDLE")
+                            compose.runOnIdle{check(setupPredicate(mark,"LANG_CLOSE_COUNT"){closeCount==expectedClose})}
                         }
                         fun rootAction():SemanticsNodeInteraction {
                             val tag="category-manage.add-root"
@@ -568,9 +589,42 @@ class CategoryManageResponsiveActivityTest {
                             val prefix=pp+"_"+lang.name
                             setupComplete=true
                             stage(prefix+"_LANGUAGE")
-                            compose.runOnIdle{I18n.set(lang)};compose.waitForIdle()
-                            scenario.onActivity{actualActivityProfile(it,profile)}
-                            stable(lang)
+                            val languagePhase=java.util.concurrent.atomic.AtomicReference("LANG_ENTER")
+                            val languageOwner=java.util.concurrent.atomic.AtomicReference("NOT_OBSERVED")
+                            val languageMark:((String)->Unit)={label:String->languagePhase.set(label)}
+                            try {
+                                languageMark("LANG_RUN_ON_IDLE")
+                                compose.runOnIdle{
+                                    languageMark("LANG_SET")
+                                    I18n.set(lang)
+                                }
+                                languageMark("LANG_WAIT_IDLE")
+                                compose.waitForIdle()
+                                languageMark("LANG_ON_ACTIVITY")
+                                scenario.onActivity{activity->
+                                    // Read-only identity comparison within this
+                                    // existing callback. Never keep an Activity
+                                    // strongly beyond its original callback.
+                                    languageMark("LANG_COMPARE_OWNER")
+                                    val reference=mountedOwner
+                                    val initial=reference?.get()
+                                    languageOwner.set(when{
+                                        reference==null->"NOT_OBSERVED"
+                                        initial==null->"CLEARED"
+                                        initial===activity->"SAME"
+                                        else->"DIFFERENT"
+                                    })
+                                    actualActivityProfile(activity,profile){label->languageMark("LANG_"+label)}
+                                }
+                                stable(lang,mark=languageMark)
+                            } catch(t:Throwable){
+                                try {
+                                    reportSetupLanguageFailure(languagePhase.get(),languageOwner.get())
+                                } finally {
+                                    // Best effort only: never mask the original test failure.
+                                    throw t
+                                }
+                            }
                             stage(prefix+"_HEADER")
                             val back=node("category-manage.back").assertIsDisplayed().assertIsEnabled().assertHasClickAction()
                             val backNode=back.fetchSemanticsNode()
@@ -622,13 +676,10 @@ class CategoryManageResponsiveActivityTest {
                     }
                     } catch(t:Throwable){
                         try {
-                            if(profileIndex==3&&!setupComplete){
-                                // Emit only the last finite attempted setup condition
-                                // (on poll timeout, the last short-circuited condition).
-                                // No raw exception, configuration values or data.
-                                inst.sendStatus(2,Bundle().apply{
-                                    putString("qa_category_manage_setup_failure",setupPhase.get())
-                                })
+                            if(!setupComplete){
+                                // On a poll timeout this is the last attempted
+                                // short-circuit condition; no raw values or error.
+                                reportSetupLanguageFailure(setupPhase.get(),"NOT_OBSERVED")
                             }
                         } finally {
                             // Best effort only: even if reporting throws, preserve
