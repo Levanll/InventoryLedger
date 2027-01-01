@@ -115,7 +115,8 @@ class CategoryManageResponsiveActivityTest {
     }
 
     @Suppress("DEPRECATION")
-    private fun physicalProfile(p:Profile,mark:((String)->Unit)?=null):Boolean {
+    private fun physicalProfile(p:Profile,mark:((String)->Unit)?=null,
+        captureDisplayContext:((Context)->Unit)?=null):Boolean {
         mark?.invoke("DISPLAY_LOOKUP")
         val display=checkNotNull(checkNotNull(ctx.getSystemService(DisplayManager::class.java))
             .getDisplay(Display.DEFAULT_DISPLAY))
@@ -123,29 +124,36 @@ class CategoryManageResponsiveActivityTest {
         mark?.invoke("REAL_SIZE_READ")
         display.getRealSize(size)
         mark?.invoke("WINDOW_CONTEXT")
-        val windowContext=ctx.createDisplayContext(display)
-            .createWindowContext(WindowManager.LayoutParams.TYPE_APPLICATION,null)
+        val displayContext=ctx.createDisplayContext(display)
+        val windowContext=displayContext.createWindowContext(WindowManager.LayoutParams.TYPE_APPLICATION,null)
         mark?.invoke("MAXIMUM_READ")
         val maximum=checkNotNull(windowContext.getSystemService(WindowManager::class.java)).maximumWindowMetrics
         mark?.invoke("BOUNDS_READ")
         val b=maximum.bounds
-        return setupPredicate(mark,"DISPLAY_ID"){display.displayId==Display.DEFAULT_DISPLAY}&&
+        val admitted=setupPredicate(mark,"DISPLAY_ID"){display.displayId==Display.DEFAULT_DISPLAY}&&
             setupPredicate(mark,"REAL_WIDTH"){size.x==p.width}&&
             setupPredicate(mark,"REAL_HEIGHT"){size.y==p.height}&&
             setupPredicate(mark,"BOUNDS_WIDTH"){b.width()==p.width}&&
             setupPredicate(mark,"BOUNDS_HEIGHT"){b.height()==p.height}&&
             setupPredicate(mark,"MAX_DENSITY"){maximum.density==1f}&&
             setupPredicate(mark,"PORTRAIT_SIZE"){p.width<p.height}
+        // Retain only this already-created display Context locally after
+        // the unchanged physical predicate passes; do not read its resources
+        // during normal setup. The Activity itself is not retained here.
+        if(admitted)captureDisplayContext?.invoke(displayContext)
+        return admitted
     }
 
     private fun actualActivityProfile(activity:CategoryManageQaActivity,p:Profile,mark:((String)->Unit)?=null) {
         mark?.invoke("ACT_CONFIG_READ")
         val config=activity.resources.configuration
+        var admittedDisplayContext:Context?=null
         check(setupPredicate(mark,"ACT_CONFIG_WIDTH"){abs(config.screenWidthDp-p.width)<=1}&&
             setupPredicate(mark,"ACT_CONFIG_DENSITY"){config.densityDpi==160}&&
             setupPredicate(mark,"ACT_CONFIG_FONT"){config.fontScale==p.scale}&&
             setupPredicate(mark,"ACT_CONFIG_ORIENTATION"){config.orientation==Configuration.ORIENTATION_PORTRAIT}&&
-            physicalProfile(p,mark?.let{report->{label:String->report("ACT_PHYSICAL_"+label)}}))
+            physicalProfile(p,mark?.let{report->{label:String->report("ACT_PHYSICAL_"+label)}},
+                if(mark!=null){{displayContext:Context->admittedDisplayContext=displayContext}}else null))
         check(setupPredicate(mark,"ACT_NOT_MULTI_WINDOW"){!activity.isInMultiWindowMode}&&
             setupPredicate(mark,"ACT_NOT_PIP"){!activity.isInPictureInPictureMode}&&
             setupPredicate(mark,"ACT_DISPLAY_ID"){activity.display?.displayId==Display.DEFAULT_DISPLAY})
@@ -171,7 +179,64 @@ class CategoryManageResponsiveActivityTest {
             setupPredicate(mark,"ACT_INSET_BOTTOM"){inset.bottom>=0}&&
             setupPredicate(mark,"ACT_INSET_AVAILABLE_WIDTH"){b.width()-inset.left-inset.right>0}&&
             setupPredicate(mark,"ACT_INSET_AVAILABLE_HEIGHT"){b.height()-inset.top-inset.bottom>0})
-        check(setupPredicate(mark,"ACT_CONFIG_HEIGHT"){config.screenHeightDp in (b.height()-inset.top-inset.bottom-1)..(b.height()+1)})
+        var failedHeight=0
+        var failedLower=0
+        var failedUpper=0
+        var heightOutside=false
+        try {
+            check(setupPredicate(mark,"ACT_CONFIG_HEIGHT"){
+                // Exact prior expression and getter order: height, lower,
+                // upper. A mismatch still fails the original check.
+                val height=config.screenHeightDp
+                val lower=b.height()-inset.top-inset.bottom-1
+                val upper=b.height()+1
+                val admitted=height in lower..upper
+                if(!admitted){
+                    failedHeight=height
+                    failedLower=lower
+                    failedUpper=upper
+                    heightOutside=true
+                }
+                admitted
+            })
+        } catch(t:Throwable){
+            try {
+                // Only after the original predicate evaluated false and
+                // its check threw, derive a finite direction from the
+                // same local values, and read the already admitted public
+                // display-context configuration once. Never an assertion.
+                val height=failedHeight
+                val direction=if(heightOutside){
+                    when{
+                        height<failedLower->"BELOW_CURRENT_INSET_LOWER"
+                        height>failedUpper->"ABOVE_FULL_WINDOW_UPPER"
+                        else->null
+                    }
+                }else null
+                if(mark!=null&&direction!=null){
+                    val relation=try{
+                        val other=admittedDisplayContext?.resources?.configuration
+                        if(other!=null&&abs(other.screenWidthDp-p.width)<=1&&
+                            other.densityDpi==160&&other.fontScale==p.scale&&
+                            other.orientation==Configuration.ORIENTATION_PORTRAIT){
+                            val otherHeight=other.screenHeightDp
+                            if(otherHeight in 1..(p.height+1)){
+                                when{
+                                    height<otherHeight->"BELOW"
+                                    height>otherHeight->"ABOVE"
+                                    else->"SAME"
+                                }
+                            }else "UNAVAILABLE"
+                        }else "UNAVAILABLE"
+                    }catch(_:Throwable){"UNAVAILABLE"}
+                    mark("ACT_CONFIG_HEIGHT_"+direction+"_DISPLAY_"+relation)
+                }
+            } finally {
+                // Diagnostic reads or reporting must not replace the
+                // original check/getter failure, even if they themselves throw.
+                throw t
+            }
+        }
     }
 
     private fun screen(p:Profile,mark:((String)->Unit)?=null) {
