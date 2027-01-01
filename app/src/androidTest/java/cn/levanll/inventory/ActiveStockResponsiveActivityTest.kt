@@ -381,7 +381,34 @@ class ActiveStockResponsiveActivityTest {
                         chromePhase("SEARCH_VISUAL")
                         val visual=n.fetchSemanticsNode().boundsInRoot
                         chromePhase("SEARCH_UNCLIPPED")
-                        check(same(visual,fullBounds(n)))
+                        val full=fullBounds(n)
+                        // Categorize existing rectangle witnesses only; no raw
+                        // coordinates, extra UI reads, or change to the checks.
+                        val valid=listOf(visual,full,h).all { r ->
+                            listOf(r.left,r.top,r.right,r.bottom).all{it.isFinite()} &&
+                                r.width>=0f && r.height>=0f
+                        }
+                        val xMismatch=abs(visual.left-full.left)>1f || abs(visual.right-full.right)>1f
+                        val yMismatch=abs(visual.top-full.top)>1f || abs(visual.bottom-full.bottom)>1f
+                        chromePhase("SEARCH_AXIS_"+when {
+                            !valid -> "INVALID"
+                            xMismatch && yMismatch -> "BOTH"
+                            xMismatch -> "X"
+                            yMismatch -> "Y"
+                            else -> "NONE"
+                        })
+                        // A dimension greater than the header plus two pixels
+                        // cannot fit even with one pixel tolerance on each edge.
+                        val widthShort=full.width>h.width+2f
+                        val heightShort=full.height>h.height+2f
+                        chromePhase("SEARCH_CAP_"+when {
+                            !valid -> "INVALID"
+                            widthShort && heightShort -> "BOTH_SHORT"
+                            widthShort -> "WIDTH_SHORT"
+                            heightShort -> "HEIGHT_SHORT"
+                            else -> "NOT_PROVEN_SHORT"
+                        })
+                        check(same(visual,full))
                         chromePhase("SEARCH_HEADER_FIT")
                         check(fits(visual,h))
                         if(minimum){

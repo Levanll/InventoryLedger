@@ -54,6 +54,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalDensity
@@ -366,11 +367,26 @@ fun InventoryScreen(
             // Keep the header in composition through loading and filter changes;
             // a separate bounded scroll lets short-window users reach every field.
             val compactHeader = maxHeight < 480.dp
-            val maxHeaderHeight = maxHeight * 0.38f
             val headerTitleHeight = 56.dp
             val headerScrollState = rememberScrollState()
             val headerDensity = LocalDensity.current
             var searchFocused by remember { mutableStateOf(false) }
+            var searchControlHeightPx by remember { mutableStateOf(0) }
+            // The scrollable header measures its contents without a vertical
+            // maximum. Use the real measured search control, not a font-scale
+            // multiplier; its height therefore does not depend on this cap.
+            // Reserve two 48dp touch targets for stock space when feasible,
+            // otherwise retain the previous proportional body allocation.
+            val maxHeaderHeight = if (compactHeader) with(headerDensity) {
+                val available = maxHeight.roundToPx().coerceAtLeast(0)
+                val proportional = (maxHeight * 0.38f).roundToPx().coerceIn(0, available)
+                val stockReserve = minOf(96.dp.roundToPx(), available - proportional)
+                // Two pixels of rounding clearance, no font or label shrink.
+                val measured = if (searchControlHeightPx > 0)
+                    (searchControlHeightPx.toLong() + 2L).coerceAtMost(available.toLong()).toInt()
+                else 0
+                minOf(maxOf(proportional, measured), available - stockReserve).toDp()
+            } else maxHeight
             // The same TextField keeps its composition and selection when the
             // available height changes (for example, when an IME opens).
             // On focus/compact-mode entry, reveal the search using the exact
@@ -431,6 +447,7 @@ fun InventoryScreen(
                     .padding(horizontal = 16.dp)
                     .heightIn(min = 52.dp)
                     .testTag("inventory.header.search")
+                    .onSizeChanged { if (searchControlHeightPx != it.height) searchControlHeightPx = it.height }
                     .onFocusChanged { searchFocused = it.hasFocus },
                 placeholder = {
                     Text(
