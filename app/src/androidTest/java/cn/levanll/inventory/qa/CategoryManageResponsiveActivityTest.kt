@@ -5,6 +5,10 @@ import android.content.pm.ApplicationInfo
 import android.content.res.Configuration
 import android.database.Cursor
 import android.graphics.Point
+import android.graphics.Rect as PixelRect
+import android.view.View
+import android.view.ViewGroup
+import androidx.compose.ui.platform.ComposeView
 import android.hardware.display.DisplayManager
 import android.os.Build
 import android.os.Bundle
@@ -85,13 +89,14 @@ class CategoryManageResponsiveActivityTest {
         check(same(visual,full(n))&&fit(visual,outer)&&fit(touch,outer)&&
             visual.width>=47f&&visual.height>=47f&&touch.width>=47f&&touch.height>=47f)
     }
-    private fun textLayout(n:SemanticsNodeInteraction,expected:String,outer:Rect) {
+    private fun textLayout(n:SemanticsNodeInteraction,expected:String,outer:Rect,p:Profile) {
         val raw=n.assertIsDisplayed().fetchSemanticsNode()
         check(same(raw.boundsInRoot,full(raw))&&fit(raw.boundsInRoot,outer))
         val results=mutableListOf<TextLayoutResult>()
         n.performSemanticsAction(SemanticsActions.GetTextLayoutResult){check(it(results))}
         check(results.size==1)
         val result=results.single()
+        check(result.layoutInput.density.density==1f&&result.layoutInput.density.fontScale==p.scale)
         check(result.layoutInput.text.text==expected&&!result.hasVisualOverflow&&
             !result.didOverflowWidth&&!result.didOverflowHeight&&result.lineCount>0)
         check(result.getLineStart(0)==0&&
@@ -115,8 +120,7 @@ class CategoryManageResponsiveActivityTest {
     }
 
     @Suppress("DEPRECATION")
-    private fun physicalProfile(p:Profile,mark:((String)->Unit)?=null,
-        captureDisplayContext:((Context)->Unit)?=null):Boolean {
+    private fun physicalProfile(p:Profile,mark:((String)->Unit)?=null):Boolean {
         mark?.invoke("DISPLAY_LOOKUP")
         val display=checkNotNull(checkNotNull(ctx.getSystemService(DisplayManager::class.java))
             .getDisplay(Display.DEFAULT_DISPLAY))
@@ -130,30 +134,23 @@ class CategoryManageResponsiveActivityTest {
         val maximum=checkNotNull(windowContext.getSystemService(WindowManager::class.java)).maximumWindowMetrics
         mark?.invoke("BOUNDS_READ")
         val b=maximum.bounds
-        val admitted=setupPredicate(mark,"DISPLAY_ID"){display.displayId==Display.DEFAULT_DISPLAY}&&
+        return setupPredicate(mark,"DISPLAY_ID"){display.displayId==Display.DEFAULT_DISPLAY}&&
             setupPredicate(mark,"REAL_WIDTH"){size.x==p.width}&&
             setupPredicate(mark,"REAL_HEIGHT"){size.y==p.height}&&
             setupPredicate(mark,"BOUNDS_WIDTH"){b.width()==p.width}&&
             setupPredicate(mark,"BOUNDS_HEIGHT"){b.height()==p.height}&&
             setupPredicate(mark,"MAX_DENSITY"){maximum.density==1f}&&
             setupPredicate(mark,"PORTRAIT_SIZE"){p.width<p.height}
-        // Retain only this already-created display Context locally after
-        // the unchanged physical predicate passes; do not read its resources
-        // during normal setup. The Activity itself is not retained here.
-        if(admitted)captureDisplayContext?.invoke(displayContext)
-        return admitted
     }
 
-    private fun actualActivityProfile(activity:CategoryManageQaActivity,p:Profile,mark:((String)->Unit)?=null) {
+    private fun actualActivityProfile(activity:CategoryManageQaActivity,p:Profile,mark:((String)->Unit)?=null):PixelRect {
         mark?.invoke("ACT_CONFIG_READ")
         val config=activity.resources.configuration
-        var admittedDisplayContext:Context?=null
         check(setupPredicate(mark,"ACT_CONFIG_WIDTH"){abs(config.screenWidthDp-p.width)<=1}&&
             setupPredicate(mark,"ACT_CONFIG_DENSITY"){config.densityDpi==160}&&
             setupPredicate(mark,"ACT_CONFIG_FONT"){config.fontScale==p.scale}&&
             setupPredicate(mark,"ACT_CONFIG_ORIENTATION"){config.orientation==Configuration.ORIENTATION_PORTRAIT}&&
-            physicalProfile(p,mark?.let{report->{label:String->report("ACT_PHYSICAL_"+label)}},
-                if(mark!=null){{displayContext:Context->admittedDisplayContext=displayContext}}else null))
+            physicalProfile(p,mark?.let{report->{label:String->report("ACT_PHYSICAL_"+label)}}))
         check(setupPredicate(mark,"ACT_NOT_MULTI_WINDOW"){!activity.isInMultiWindowMode}&&
             setupPredicate(mark,"ACT_NOT_PIP"){!activity.isInPictureInPictureMode}&&
             setupPredicate(mark,"ACT_DISPLAY_ID"){activity.display?.displayId==Display.DEFAULT_DISPLAY})
@@ -179,64 +176,55 @@ class CategoryManageResponsiveActivityTest {
             setupPredicate(mark,"ACT_INSET_BOTTOM"){inset.bottom>=0}&&
             setupPredicate(mark,"ACT_INSET_AVAILABLE_WIDTH"){b.width()-inset.left-inset.right>0}&&
             setupPredicate(mark,"ACT_INSET_AVAILABLE_HEIGHT"){b.height()-inset.top-inset.bottom>0})
-        var failedHeight=0
-        var failedLower=0
-        var failedUpper=0
-        var heightOutside=false
-        try {
-            check(setupPredicate(mark,"ACT_CONFIG_HEIGHT"){
-                // Exact prior expression and getter order: height, lower,
-                // upper. A mismatch still fails the original check.
-                val height=config.screenHeightDp
-                val lower=b.height()-inset.top-inset.bottom-1
-                val upper=b.height()+1
-                val admitted=height in lower..upper
-                if(!admitted){
-                    failedHeight=height
-                    failedLower=lower
-                    failedUpper=upper
-                    heightOutside=true
-                }
-                admitted
-            })
-        } catch(t:Throwable){
-            try {
-                // Only after the original predicate evaluated false and
-                // its check threw, derive a finite direction from the
-                // same local values, and read the already admitted public
-                // display-context configuration once. Never an assertion.
-                val height=failedHeight
-                val direction=if(heightOutside){
-                    when{
-                        height<failedLower->"BELOW_CURRENT_INSET_LOWER"
-                        height>failedUpper->"ABOVE_FULL_WINDOW_UPPER"
-                        else->null
-                    }
-                }else null
-                if(mark!=null&&direction!=null){
-                    val relation=try{
-                        val other=admittedDisplayContext?.resources?.configuration
-                        if(other!=null&&abs(other.screenWidthDp-p.width)<=1&&
-                            other.densityDpi==160&&other.fontScale==p.scale&&
-                            other.orientation==Configuration.ORIENTATION_PORTRAIT){
-                            val otherHeight=other.screenHeightDp
-                            if(otherHeight in 1..(p.height+1)){
-                                when{
-                                    height<otherHeight->"BELOW"
-                                    height>otherHeight->"ABOVE"
-                                    else->"SAME"
-                                }
-                            }else "UNAVAILABLE"
-                        }else "UNAVAILABLE"
-                    }catch(_:Throwable){"UNAVAILABLE"}
-                    mark("ACT_CONFIG_HEIGHT_"+direction+"_DISPLAY_"+relation)
-                }
-            } finally {
-                // Diagnostic reads or reporting must not replace the
-                // original check/getter failure, even if they themselves throw.
-                throw t
-            }
+        // Configuration height uses stable resource bounds (API34 parent
+        // constraints); independently fetched live WindowInsets do not define
+        // its lower bound. Require a positive bounded qualifier here, then
+        // prove the mounted view's exact usable viewport in LANGUAGE.
+        check(setupPredicate(mark,"ACT_CONFIG_HEIGHT"){config.screenHeightDp in 1..(b.height()+1)})
+        return PixelRect(b)
+    }
+
+    private fun exactViewFrame(v:View):PixelRect {
+        check(v.isAttachedToWindow&&v.isLaidOut&&v.isShown&&v.width>0&&v.height>0)
+        val location=IntArray(2)
+        v.getLocationOnScreen(location)
+        return PixelRect(location[0],location[1],location[0]+v.width,location[1]+v.height)
+    }
+
+    private fun mountedViewport(activity:CategoryManageQaActivity,b:PixelRect,mark:(String)->Unit):IntSize {
+        // WindowMetrics and getLocationOnScreen are both display coordinates
+        // here (exact default display, full-screen non-PIP/non-multiwindow).
+        mark("LANG_VIEW_DECOR")
+        val decor=activity.window.decorView
+        check(exactViewFrame(decor)==b)
+        mark("LANG_VIEW_ROOT_INSETS")
+        val rootInsets=checkNotNull(decor.rootWindowInsets)
+        mark("LANG_VIEW_NO_IME")
+        check(!rootInsets.isVisible(WindowInsets.Type.ime()))
+        mark("LANG_VIEW_SAFE_FRAME")
+        val types=WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout()
+        val visible=rootInsets.getInsets(types)
+        val reserved=rootInsets.getInsetsIgnoringVisibility(types)
+        fun safe(i:android.graphics.Insets):PixelRect {
+            check(i.left>=0&&i.top>=0&&i.right>=0&&i.bottom>=0)
+            check(i.left+i.right<b.width()&&i.top+i.bottom<b.height())
+            return PixelRect(b.left+i.left,b.top+i.top,b.right-i.right,b.bottom-i.bottom)
         }
+        val visibleSafe=safe(visible)
+        val reservedSafe=safe(reserved)
+        check(visibleSafe.contains(reservedSafe))
+        // Default NoActionBar PhoneWindow decor fits system windows.
+        // Content must occupy exactly the dispatched visible or reserved
+        // safe frame (transient bars may retain their reservation).
+        mark("LANG_VIEW_CONTENT")
+        val content=checkNotNull(activity.findViewById<ViewGroup>(android.R.id.content))
+        val contentFrame=exactViewFrame(content)
+        check((contentFrame==visibleSafe||contentFrame==reservedSafe)&&visibleSafe.contains(contentFrame))
+        mark("LANG_VIEW_COMPOSE")
+        check(content.childCount==1)
+        val composeView=content.getChildAt(0)
+        check(composeView is ComposeView&&exactViewFrame(composeView)==contentFrame)
+        return IntSize(contentFrame.width(),contentFrame.height())
     }
 
     private fun screen(p:Profile,mark:((String)->Unit)?=null) {
@@ -437,7 +425,7 @@ class CategoryManageResponsiveActivityTest {
                             button(target.fetchSemanticsNode(),outer)
                             val rootText=compose.onNode(hasText(localized("＋ 一级","+ Level 1")) and
                                 hasAnyAncestor(hasTestTag(tag)),useUnmergedTree=true)
-                            textLayout(rootText,localized("＋ 一级","+ Level 1"),outer)
+                            textLayout(rootText,localized("＋ 一级","+ Level 1"),outer,profile)
                             return target
                         }
                         fun cardTag(row:CategoryPick)="category-manage.card.${row.id}"
@@ -456,7 +444,7 @@ class CategoryManageResponsiveActivityTest {
                             val card=node(cardTag(row)).fetchSemanticsNode()
                             val raw=label.fetchSemanticsNode()
                             check(fit(raw.boundsInRoot,full(card)))
-                            textLayout(label,name,list().fetchSemanticsNode().boundsInRoot)
+                            textLayout(label,name,list().fetchSemanticsNode().boundsInRoot,profile)
                         }
                         fun measure(row:CategoryPick,kind:String):ControlGeometry {
                             val target=action(row,kind)
@@ -658,6 +646,7 @@ class CategoryManageResponsiveActivityTest {
                             val languageOwner=java.util.concurrent.atomic.AtomicReference("NOT_OBSERVED")
                             val languageMark:((String)->Unit)={label:String->languagePhase.set(label)}
                             try {
+                                var mountedSize:IntSize?=null
                                 languageMark("LANG_RUN_ON_IDLE")
                                 compose.runOnIdle{
                                     languageMark("LANG_SET")
@@ -679,9 +668,19 @@ class CategoryManageResponsiveActivityTest {
                                         initial===activity->"SAME"
                                         else->"DIFFERENT"
                                     })
-                                    actualActivityProfile(activity,profile){label->languageMark("LANG_"+label)}
+                                    languageMark("LANG_REQUIRE_OWNER")
+                                    check(languageOwner.get()=="SAME")
+                                    val bounds=actualActivityProfile(activity,profile){label->languageMark("LANG_"+label)}
+                                    mountedSize=mountedViewport(activity,bounds,languageMark)
                                 }
                                 stable(lang,mark=languageMark)
+                                languageMark("LANG_VIEW_SEMANTICS_ROOT")
+                                val size=checkNotNull(mountedSize)
+                                val root=compose.onRoot().fetchSemanticsNode()
+                                val expected=Rect(0f,0f,size.width.toFloat(),size.height.toFloat())
+                                check(finite(root.boundsInRoot)&&same(root.boundsInRoot,full(root))&&
+                                    same(root.boundsInRoot,expected)&&abs(root.size.width-size.width)<=1&&
+                                    abs(root.size.height-size.height)<=1)
                             } catch(t:Throwable){
                                 try {
                                     reportSetupLanguageFailure(languagePhase.get(),languageOwner.get())
@@ -695,7 +694,7 @@ class CategoryManageResponsiveActivityTest {
                             val backNode=back.fetchSemanticsNode()
                             button(backNode,viewport())
                             check(backNode.config[SemanticsProperties.ContentDescription]==listOf(localized("返回","Back")))
-                            textLayout(node("category-manage.title",true),localized("分类管理","Category management"),viewport())
+                            textLayout(node("category-manage.title",true),localized("分类管理","Category management"),viewport(),profile)
                             stage(prefix+"_ROOT_REACH");rootAction()
                             stage(prefix+"_KEYS")
                             val keyIndex=list().fetchSemanticsNode().config[SemanticsProperties.IndexForKey]
