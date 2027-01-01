@@ -1,0 +1,436 @@
+name: Inventory category management responsive V6 height relation diagnostic runtime once
+on:
+  push:
+    branches: [qa/inventory-category-manage-responsive-v6-height-relation-runtime-once-20270101]
+permissions:
+  contents: read
+jobs:
+  runtime:
+    if: github.repository == 'Levanll/InventoryLedger' && github.event_name == 'push' && github.ref == 'refs/heads/qa/inventory-category-manage-responsive-v6-height-relation-runtime-once-20270101' && github.event.created == true && github.event.deleted == false && github.event.forced == false && github.run_attempt == '1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - name: Checkout exact isolated QA source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Verify first-created exact category and debug/test-only isolation
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = Levanll/InventoryLedger
+          test "$GITHUB_ACTIONS" = true
+          test "$GITHUB_EVENT_NAME" = push
+          test "$GITHUB_REF" = refs/heads/qa/inventory-category-manage-responsive-v6-height-relation-runtime-once-20270101
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$GITHUB_WORKFLOW_SHA" = "$GITHUB_SHA"
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$RUNNER_OS" = Linux
+          test "$RUNNER_ARCH" = X64
+          observed="$(id -u)" || exit 2
+          test "$observed" != 0 || exit 2
+          test -z "${QA_READ_TOKEN+x}${GH_TOKEN+x}${GITHUB_TOKEN+x}"
+          [[ "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ ]]
+          python3 - <<'PY'
+          import json,os,pathlib
+          with pathlib.Path(os.environ["GITHUB_EVENT_PATH"]).open("rb") as f: raw=f.read(262145)
+          assert 0<len(raw)<=262144
+          def obj(pairs):
+              out={}
+              for k,v in pairs:
+                  assert k not in out
+                  out[k]=v
+              return out
+          e=json.loads(raw,object_pairs_hook=obj)
+          assert e["before"]=="0"*40 and e["after"]==os.environ["GITHUB_SHA"]
+          assert e["ref"]==os.environ["GITHUB_REF"] and e["repository"]["full_name"]=="Levanll/InventoryLedger"
+          assert e["created"] is True and e["deleted"] is False and e["forced"] is False
+          PY
+          echo QA_CATEGORY_MANAGE_RUNTIME_EVENT_ADMISSION=PASS
+          base=82321343e92ed4b24614b8528521786ad69d9310
+          [[ "$base" =~ ^[0-9a-f]{40}$ ]] || exit 2
+          observed="$(git rev-parse HEAD)" || exit 2
+          test "$observed" = "$GITHUB_SHA" || exit 2
+          observed="$(git show -s --format=%P HEAD)" || exit 2
+          test "$observed" = "$base" || exit 2
+          observed="$(git rev-parse "$base^{tree}")" || exit 2
+          test "$observed" = 74d3aeb5d6c016b8bb273310a182f7412a6c2be7 || exit 2
+          observed="$(git ls-tree -r "$base" | wc -l)" || exit 2
+          test "$observed" = 299 || exit 2
+          observed="$(git ls-tree -r HEAD | wc -l)" || exit 2
+          test "$observed" = 302 || exit 2
+          observed="$(git diff --name-status --no-renames "$base" HEAD)" || exit 2
+          expected="$(printf 'A\t.github/qa/category-manage-responsive-v3-hosted.sh\nA\t.github/qa/category-manage-responsive-v3-instrument.py\nA\t.github/workflows/qa-category-manage-responsive-v6-height-relation-runtime.yml')" || exit 2
+          test "$observed" = "$expected" || exit 2
+          status="$(git status --porcelain --untracked-files=all)" || exit 2
+          test -z "$status"
+          echo QA_CATEGORY_MANAGE_RUNTIME_PARENT_TREE_SCOPE=PASS
+          observed="$(git hash-object 'app/src/debug/AndroidManifest.xml')" || exit 2
+          test "$observed" = '38ed05b55955a4f0fa2e3d9a91a62aae0bb7ec34' || exit 2
+          observed="$(git ls-tree HEAD -- 'app/src/debug/AndroidManifest.xml' | cut -d' ' -f1)" || exit 2
+          test "$observed" = 100644 || exit 2
+          observed="$(git hash-object 'app/src/debug/java/cn/levanll/inventory/qa/CategoryManageQaActivity.kt')" || exit 2
+          test "$observed" = '5a72388a8d58c22f9e313c19e623943f0c7ab7a4' || exit 2
+          observed="$(git ls-tree HEAD -- 'app/src/debug/java/cn/levanll/inventory/qa/CategoryManageQaActivity.kt' | cut -d' ' -f1)" || exit 2
+          test "$observed" = 100644 || exit 2
+          observed="$(git hash-object 'app/src/androidTest/java/cn/levanll/inventory/qa/CategoryManageResponsiveActivityTest.kt')" || exit 2
+          test "$observed" = '1f064804ba11965508f0e59c83d93eaab3864734' || exit 2
+          observed="$(git ls-tree HEAD -- 'app/src/androidTest/java/cn/levanll/inventory/qa/CategoryManageResponsiveActivityTest.kt' | cut -d' ' -f1)" || exit 2
+          test "$observed" = 100644 || exit 2
+          observed="$(git hash-object 'app/src/main/java/cn/levanll/inventory/ui/CategoryManageScreen.kt')" || exit 2
+          test "$observed" = '3002b4559041aca9a362d18e0f18e5dce49826fb' || exit 2
+          observed="$(git ls-tree HEAD -- 'app/src/main/java/cn/levanll/inventory/ui/CategoryManageScreen.kt')" || exit 2
+          test "$observed" = "$(printf '100644 blob 3002b4559041aca9a362d18e0f18e5dce49826fb\tapp/src/main/java/cn/levanll/inventory/ui/CategoryManageScreen.kt')" || exit 2
+          observed="$(git hash-object 'app/src/main/java/cn/levanll/inventory/ui/CategoryManageLayout.kt')" || exit 2
+          test "$observed" = '6dca5c9374e4a805cfd6ed2b69c765fbaadff1e8' || exit 2
+          observed="$(git ls-tree HEAD -- 'app/src/main/java/cn/levanll/inventory/ui/CategoryManageLayout.kt')" || exit 2
+          test "$observed" = "$(printf '100644 blob 6dca5c9374e4a805cfd6ed2b69c765fbaadff1e8\tapp/src/main/java/cn/levanll/inventory/ui/CategoryManageLayout.kt')" || exit 2
+          observed="$(git hash-object 'app/src/test/java/cn/levanll/inventory/ui/CategoryManageLayoutTest.kt')" || exit 2
+          test "$observed" = 'a67f5810a48ca0ca49dc992d1bfaa53df5140705' || exit 2
+          observed="$(git ls-tree HEAD -- 'app/src/test/java/cn/levanll/inventory/ui/CategoryManageLayoutTest.kt')" || exit 2
+          test "$observed" = "$(printf '100644 blob a67f5810a48ca0ca49dc992d1bfaa53df5140705\tapp/src/test/java/cn/levanll/inventory/ui/CategoryManageLayoutTest.kt')" || exit 2
+          observed="$(git hash-object '.github/workflows/qa-category-manage-responsive-v1-compile.yml')" || exit 2
+          test "$observed" = 'b4749a63d876ba6e767c9cd2e7f797bf84059bad' || exit 2
+          observed="$(git ls-tree HEAD -- '.github/workflows/qa-category-manage-responsive-v1-compile.yml')" || exit 2
+          test "$observed" = "$(printf '100644 blob b4749a63d876ba6e767c9cd2e7f797bf84059bad\t.github/workflows/qa-category-manage-responsive-v1-compile.yml')" || exit 2
+          observed="$(git hash-object 'app/src/main/java/cn/levanll/inventory/domain/CategoryService.kt')" || exit 2
+          test "$observed" = '1efff40670306b3bd2444594aa976f619ddb5bc5' || exit 2
+          observed="$(git ls-tree HEAD -- 'app/src/main/java/cn/levanll/inventory/domain/CategoryService.kt')" || exit 2
+          test "$observed" = "$(printf '100644 blob 1efff40670306b3bd2444594aa976f619ddb5bc5\tapp/src/main/java/cn/levanll/inventory/domain/CategoryService.kt')" || exit 2
+          observed="$(git hash-object 'app/src/main/java/cn/levanll/inventory/data/dao/CategoryDao.kt')" || exit 2
+          test "$observed" = 'fb2008bc8453746689867cf8a20e253a57323954' || exit 2
+          observed="$(git ls-tree HEAD -- 'app/src/main/java/cn/levanll/inventory/data/dao/CategoryDao.kt')" || exit 2
+          test "$observed" = "$(printf '100644 blob fb2008bc8453746689867cf8a20e253a57323954\tapp/src/main/java/cn/levanll/inventory/data/dao/CategoryDao.kt')" || exit 2
+          observed="$(git hash-object 'app/src/main/java/cn/levanll/inventory/i18n/CategoryNames.kt')" || exit 2
+          test "$observed" = 'd1e36e66d0006bab34a91c380e29c5a6d8965552' || exit 2
+          observed="$(git ls-tree HEAD -- 'app/src/main/java/cn/levanll/inventory/i18n/CategoryNames.kt')" || exit 2
+          test "$observed" = "$(printf '100644 blob d1e36e66d0006bab34a91c380e29c5a6d8965552\tapp/src/main/java/cn/levanll/inventory/i18n/CategoryNames.kt')" || exit 2
+          observed="$(git hash-object 'app/src/main/java/cn/levanll/inventory/ui/ItemJournalDialog.kt')" || exit 2
+          test "$observed" = '5e61b3060cd47ca084833e0d542ad6269e7c98b5' || exit 2
+          observed="$(git ls-tree HEAD -- 'app/src/main/java/cn/levanll/inventory/ui/ItemJournalDialog.kt' | cut -d' ' -f1)" || exit 2
+          test "$observed" = 100644 || exit 2
+          observed="$(git hash-object 'app/src/main/java/cn/levanll/inventory/ui/ItemJournalPresentation.kt')" || exit 2
+          test "$observed" = '3c8118d912813d1b860915d6146b1e6a5fe879b6' || exit 2
+          observed="$(git ls-tree HEAD -- 'app/src/main/java/cn/levanll/inventory/ui/ItemJournalPresentation.kt' | cut -d' ' -f1)" || exit 2
+          test "$observed" = 100644 || exit 2
+          observed="$(git hash-object 'app/src/test/java/cn/levanll/inventory/ui/ItemJournalPresentationTest.kt')" || exit 2
+          test "$observed" = '60f177982f6de222e2b05851477959a58c41b252' || exit 2
+          observed="$(git ls-tree HEAD -- 'app/src/test/java/cn/levanll/inventory/ui/ItemJournalPresentationTest.kt' | cut -d' ' -f1)" || exit 2
+          test "$observed" = 100644 || exit 2
+          observed="$(git hash-object 'app/src/main/java/cn/levanll/inventory/ui/InventoryScreen.kt')" || exit 2
+          test "$observed" = 'e8495c6ea9966023093c8214a2aa7c5ba8f30fca' || exit 2
+          observed="$(git ls-tree HEAD -- 'app/src/main/java/cn/levanll/inventory/ui/InventoryScreen.kt' | cut -d' ' -f1)" || exit 2
+          test "$observed" = 100644 || exit 2
+          observed="$(git hash-object 'app/src/main/java/cn/levanll/inventory/ui/ActiveStockRowLayout.kt')" || exit 2
+          test "$observed" = '1bb9a175b7146cecd8f7fd25bbeb427f39b74e9c' || exit 2
+          observed="$(git ls-tree HEAD -- 'app/src/main/java/cn/levanll/inventory/ui/ActiveStockRowLayout.kt')" || exit 2
+          test "$observed" = "$(printf '100644 blob 1bb9a175b7146cecd8f7fd25bbeb427f39b74e9c\tapp/src/main/java/cn/levanll/inventory/ui/ActiveStockRowLayout.kt')" || exit 2
+          observed="$(git hash-object 'app/src/test/java/cn/levanll/inventory/ui/ActiveStockRowLayoutTest.kt')" || exit 2
+          test "$observed" = 'faf41ea496247aaa376f5b713727ce57fd8cd5d7' || exit 2
+          observed="$(git ls-tree HEAD -- 'app/src/test/java/cn/levanll/inventory/ui/ActiveStockRowLayoutTest.kt')" || exit 2
+          test "$observed" = "$(printf '100644 blob faf41ea496247aaa376f5b713727ce57fd8cd5d7\tapp/src/test/java/cn/levanll/inventory/ui/ActiveStockRowLayoutTest.kt')" || exit 2
+          observed="$(git hash-object 'app/src/main/java/cn/levanll/inventory/ui/MainViewModel.kt')" || exit 2
+          test "$observed" = '455e77aa368054a16bd43bbed64df45987afa6ec' || exit 2
+          observed="$(git ls-tree HEAD -- 'app/src/main/java/cn/levanll/inventory/ui/MainViewModel.kt' | cut -d' ' -f1)" || exit 2
+          test "$observed" = 100644 || exit 2
+          observed="$(git hash-object 'app/src/main/java/cn/levanll/inventory/data/db/AppDatabase.kt')" || exit 2
+          test "$observed" = 'd032e4dbb91fc04bb75f0bdb8c69abfd25149f6a' || exit 2
+          observed="$(git ls-tree HEAD -- 'app/src/main/java/cn/levanll/inventory/data/db/AppDatabase.kt' | cut -d' ' -f1)" || exit 2
+          test "$observed" = 100644 || exit 2
+          observed="$(git hash-object 'app/src/main/java/cn/levanll/inventory/ui/ItemJournalUiController.kt')" || exit 2
+          test "$observed" = 'e9c39c8c3ac0b0fc895396a1e514f502351ba2dd' || exit 2
+          observed="$(git ls-tree HEAD -- 'app/src/main/java/cn/levanll/inventory/ui/ItemJournalUiController.kt' | cut -d' ' -f1)" || exit 2
+          test "$observed" = 100644 || exit 2
+          observed="$(git hash-object '.github/workflows/qa-category-manage-responsive-v3-ui-compile.yml')" || exit 2
+          test "$observed" = '761bc2e922559142db6b1018cc29739d8318058b' || exit 2
+          observed="$(git ls-tree HEAD -- '.github/workflows/qa-category-manage-responsive-v3-ui-compile.yml')" || exit 2
+          test "$observed" = "$(printf '100644 blob 761bc2e922559142db6b1018cc29739d8318058b\t.github/workflows/qa-category-manage-responsive-v3-ui-compile.yml')" || exit 2
+          observed="$(git hash-object '.github/workflows/qa-category-manage-responsive-v4-p4-setup-v2-compile.yml')" || exit 2
+          test "$observed" = 'c2cfb84585da00cb6ac68b76343f92e6b7d3479a' || exit 2
+          observed="$(git ls-tree HEAD -- '.github/workflows/qa-category-manage-responsive-v4-p4-setup-v2-compile.yml')" || exit 2
+          test "$observed" = "$(printf '100644 blob c2cfb84585da00cb6ac68b76343f92e6b7d3479a\t.github/workflows/qa-category-manage-responsive-v4-p4-setup-v2-compile.yml')" || exit 2
+          observed="$(git hash-object '.github/workflows/qa-category-manage-responsive-v5-general-setup-language-compile.yml')" || exit 2
+          test "$observed" = 'fb4d647598c26dffaf719bfecb855e1be9436dc5' || exit 2
+          observed="$(git ls-tree HEAD -- '.github/workflows/qa-category-manage-responsive-v5-general-setup-language-compile.yml')" || exit 2
+          test "$observed" = "$(printf '100644 blob fb4d647598c26dffaf719bfecb855e1be9436dc5\t.github/workflows/qa-category-manage-responsive-v5-general-setup-language-compile.yml')" || exit 2
+          observed="$(git hash-object '.github/workflows/qa-category-manage-responsive-v6-height-relation-compile.yml')" || exit 2
+          test "$observed" = 'e6ba60b1cb39f4fabf853e97b16074494227a0c2' || exit 2
+          observed="$(git ls-tree HEAD -- '.github/workflows/qa-category-manage-responsive-v6-height-relation-compile.yml')" || exit 2
+          test "$observed" = "$(printf '100644 blob e6ba60b1cb39f4fabf853e97b16074494227a0c2\t.github/workflows/qa-category-manage-responsive-v6-height-relation-compile.yml')" || exit 2
+          observed="$(git hash-object '.github/qa/category-manage-responsive-v3-hosted.sh')" || exit 2
+          test "$observed" = '61be6093d1221c0efde292a40cff575782413fea' || exit 2
+          observed="$(git ls-tree HEAD -- '.github/qa/category-manage-responsive-v3-hosted.sh')" || exit 2
+          test "$observed" = "$(printf '100644 blob 61be6093d1221c0efde292a40cff575782413fea\t.github/qa/category-manage-responsive-v3-hosted.sh')" || exit 2
+          observed="$(git hash-object '.github/qa/category-manage-responsive-v3-instrument.py')" || exit 2
+          test "$observed" = '7258028788dbc7013e87776d6bd014597ae70961' || exit 2
+          observed="$(git ls-tree HEAD -- '.github/qa/category-manage-responsive-v3-instrument.py')" || exit 2
+          test "$observed" = "$(printf '100644 blob 7258028788dbc7013e87776d6bd014597ae70961\t.github/qa/category-manage-responsive-v3-instrument.py')" || exit 2
+          observed="$(git ls-tree HEAD -- '.github/workflows/qa-category-manage-responsive-v6-height-relation-runtime.yml' | cut -d' ' -f1)" || exit 2
+          test "$observed" = 100644 || exit 2
+          observed="$(git hash-object app/build.gradle.kts)" || exit 2
+          test "$observed" = eb3260979a1cdf675dad5e2559d92487c9da243b || exit 2
+          grep -Fxq '        versionCode = 14' app/build.gradle.kts
+          grep -Fxq '        versionName = "1.4.8"' app/build.gradle.kts
+          observed="$(git hash-object app/src/main/AndroidManifest.xml)" || exit 2
+          test "$observed" = c1f1efe0e66279abd171582dc71ba14f667e74f0 || exit 2
+          document='app/src/main/java/cn/levanll/inventory/domain/recovery/SelectedRecoveryDocument.kt'
+          stage_a_gate='app/src/main/java/cn/levanll/inventory/domain/RecoverySaveInstallGate.kt'
+          test -f "$document" || exit 2
+          test ! -L "$document" || exit 2
+          observed="$(git hash-object "$document")" || exit 2
+          test "$observed" = 0d4f51e2b3eab9ccc787fe303b8f57897b8d9f92 || exit 2
+          observed="$(git ls-tree HEAD -- "$document" | cut -d' ' -f1)" || exit 2
+          test "$observed" = 100644 || exit 2
+          observed="$(git ls-tree HEAD -- "$stage_a_gate")" || exit 2
+          test -z "$observed" || exit 2
+          test ! -e "$stage_a_gate" || exit 2
+          test ! -L "$stage_a_gate" || exit 2
+          observed="$(git ls-tree HEAD -- app/src/androidTest/AndroidManifest.xml)" || exit 2
+          test -z "$observed" || exit 2
+          test ! -e app/src/androidTest/AndroidManifest.xml && test ! -L app/src/androidTest/AndroidManifest.xml || exit 2
+          test ! -e app/build && test ! -L app/build || exit 2
+          echo QA_CATEGORY_MANAGE_RUNTIME_RAW_ORIGINAL_SCOPE=PASS
+          source_tree="$(git rev-parse HEAD^{tree})" || exit 2
+          printf 'QA_CATEGORY_MANAGE_RUNTIME_SOURCE_COMMIT=%s\nQA_CATEGORY_MANAGE_RUNTIME_SOURCE_TREE=%s\n' "$GITHUB_SHA" "$source_tree"
+          echo QA_CATEGORY_MANAGE_RUNTIME_DEBUG_TEST_ONLY_SCOPE=PASS
+      - name: Set up Java 17
+        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Set up Gradle 8.9
+        uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a
+        with:
+          gradle-version: '8.9'
+          cache-disabled: true
+      - name: Verify Android SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk="${ANDROID_SDK_ROOT:-${ANDROID_HOME:?Android SDK is unavailable}}"
+          test -f "$sdk/platforms/android-34/android.jar"
+          test -d "$sdk/build-tools/34.0.0"
+      - name: Assemble disposable debug app and instrumentation APKs only
+        run: gradle --no-daemon --stacktrace --no-build-cache :app:assembleDebug :app:assembleDebugAndroidTest
+
+      - name: Verify local debug identity and execute one fresh owned emulator lane
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          preflight() { printf 'QA_CATEGORY_MANAGE_RUNTIME_LOCAL_%s=%s\n' "$1" "$2"; }
+          reject() { preflight "$1" HOLD; exit 2; }
+          require() {
+            local label="$1"; shift
+            if "$@"; then preflight "$label" PASS; else reject "$label"; fi
+          }
+          observe() {
+            local label="$1" expected="$2" received; shift 2
+            received="$("$@" 2>/dev/null)" || reject "${label}_COMMAND"
+            preflight "${label}_COMMAND" PASS
+            require "$label" test "$received" = "$expected"
+          }
+          require NO_TOKEN test -z "${QA_READ_TOKEN+x}${GH_TOKEN+x}${GITHUB_TOKEN+x}"
+          sdk_root="${ANDROID_SDK_ROOT:-${ANDROID_HOME:?Android SDK is unavailable}}"
+          app=app/build/outputs/apk/debug/app-debug.apk
+          test_apk=app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+          require APP_FILE test -s "$app"
+          require APP_FILE_NOT_LINK test ! -L "$app"
+          require TEST_FILE test -s "$test_apk"
+          require TEST_FILE_NOT_LINK test ! -L "$test_apk"
+          analyzer="$sdk_root/cmdline-tools/latest/bin/apkanalyzer"
+          signer="$sdk_root/build-tools/34.0.0/apksigner"
+          require ANALYZER_EXECUTABLE test -x "$analyzer"
+          require SIGNER_EXECUTABLE test -x "$signer"
+          observe APP_PACKAGE cn.levanll.inventory "$analyzer" manifest application-id "$app"
+          observe TEST_PACKAGE cn.levanll.inventory.test "$analyzer" manifest application-id "$test_apk"
+          observe APP_DEBUG true "$analyzer" manifest debuggable "$app"
+          observe APP_CODE 14 "$analyzer" manifest version-code "$app"
+          observe APP_NAME 1.4.8 "$analyzer" manifest version-name "$app"
+          observe APP_MIN_SDK 24 "$analyzer" manifest min-sdk "$app"
+          observe APP_TARGET_SDK 34 "$analyzer" manifest target-sdk "$app"
+          signature_app="$("$signer" verify --min-sdk-version 24 --verbose --print-certs "$app" 2>/dev/null)" || reject APP_SIGNATURE_COMMAND
+          preflight APP_SIGNATURE_COMMAND PASS
+          signature_test="$("$signer" verify --min-sdk-version 24 --verbose --print-certs "$test_apk" 2>/dev/null)" || reject TEST_SIGNATURE_COMMAND
+          preflight TEST_SIGNATURE_COMMAND PASS
+          observed="$(printf '%s\n' "$signature_app" | grep -c '^Number of signers: 1$')" || reject APP_SIGNER_COUNT_COMMAND
+          preflight APP_SIGNER_COUNT_COMMAND PASS
+          require APP_SIGNER_COUNT test "$observed" = 1
+          observed="$(printf '%s\n' "$signature_test" | grep -c '^Number of signers: 1$')" || reject TEST_SIGNER_COUNT_COMMAND
+          preflight TEST_SIGNER_COUNT_COMMAND PASS
+          require TEST_SIGNER_COUNT test "$observed" = 1
+          cert_app="$(printf '%s\n' "$signature_app" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')" || reject APP_CERT_COMMAND
+          preflight APP_CERT_COMMAND PASS
+          cert_test="$(printf '%s\n' "$signature_test" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')" || reject TEST_CERT_COMMAND
+          preflight TEST_CERT_COMMAND PASS
+          if [[ "$cert_app" =~ ^[0-9a-f]{64}$ ]]; then preflight APP_CERT_FORMAT PASS; else reject APP_CERT_FORMAT; fi
+          require CERTS_EQUAL test "$cert_app" = "$cert_test"
+          require CERT_NOT_ORIGINAL test "$cert_app" != 8a15bedb28f4b45fec8151a8a017c2a4ae91fee42b04d15b2d3c4a8226251fbd
+          # Existing bounded capture implementation is reused for these two local
+          # APK analyzer reads only, with a fixed command and 30s per manifest.
+          python3 -I -B - "$analyzer" "$app" "$test_apk" 2>/dev/null <<'PY'
+          import io,re,runpy,sys,xml.etree.ElementTree as ET
+          URI="http://schemas.android.com/apk/res/android"
+          a="{"+URI+"}"
+          qa="cn.levanll.inventory.qa.CategoryManageQaActivity"
+          reserved_test="CategoryManageResponsiveActivityTest"
+          def gate(label,ok):
+              print("QA_CATEGORY_MANAGE_RUNTIME_LOCAL_"+label+"="+("PASS" if ok else "HOLD"),flush=True)
+              if not ok:raise SystemExit(2)
+          def parse(label,raw):
+              gate(label+"_XML_BYTES",type(raw) is bytes and 0<len(raw)<=131072 and b"\0" not in raw and not raw.startswith(b"\xef\xbb\xbf"))
+              try:s=raw.decode("utf-8","strict")
+              except UnicodeError:gate(label+"_XML_UTF8",False)
+              gate(label+"_XML_UTF8",True)
+              gate(label+"_XML_CONTROLS",all((ord(c)>=32 or c in "\t\r\n") and not 127<=ord(c)<=159
+                  and c not in "\u2028\u2029" for c in s))
+              if "\r" in s:
+                  rest=s.replace("\r\n","")
+                  gate(label+"_XML_FRAMING","\r" not in rest and "\n" not in rest)
+                  s=s.replace("\r\n","\n")
+              else:gate(label+"_XML_FRAMING",True)
+              gate(label+"_XML_NO_DECLARATIONS","<!DOCTYPE" not in s.upper() and "<!ENTITY" not in s.upper())
+              if s.startswith("<?xml"):
+                  dec=re.match(r"""<\?xml[ \t]+version=(["'])1\.0\1(?:[ \t]+encoding=(["'])(?:UTF-8|utf-8)\2)?(?:[ \t]+standalone=(["'])(?:yes|no)\3)?[ \t]*\?>""",s)
+                  gate(label+"_XML_ENCODING",dec is not None)
+                  s=s[dec.end():]
+              else:gate(label+"_XML_ENCODING","<?xml" not in s)
+              markup=re.sub(r"<!--(?:[^-]|-(?!-))*-->","",s)
+              gate(label+"_XML_NO_EXTRA_PROCESSING","<!" not in markup and "<?" not in markup)
+              namespaces=[]
+              try:
+                  parser=ET.iterparse(io.StringIO(s),events=("start-ns","start"))
+                  for event,node in parser:
+                      if event=="start-ns":namespaces.append(node)
+                  r=parser.root
+              except ET.ParseError:gate(label+"_XML_PARSE",False)
+              gate(label+"_XML_PARSE",True)
+              gate(label+"_XML_ROOT",r.tag=="manifest")
+              gate(label+"_XML_NAMESPACES",namespaces==[("android",URI)])
+              reserved={"name","exported","screenOrientation","targetPackage","targetActivity","authorities",
+                  "sharedUserId","sharedUserLabel","debuggable","permission","process","allowBackup",
+                  "versionCode","versionName","minSdkVersion","targetSdkVersion"}
+              ok=True
+              for el in r.iter():
+                  if not (isinstance(el.tag,str) and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_.-]*",el.tag)
+                          and not (el.text or "").strip() and not (el.tail or "").strip()):
+                      ok=False
+                  for key in el.attrib:
+                      if key.startswith("{"):
+                          if not (key.startswith(a) and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_.-]*",key[len(a):])):
+                              ok=False
+                          local=key.rsplit("}",1)[-1]
+                      else:
+                          if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_.-]*",key):ok=False
+                          local=key
+                      if local=="package":
+                          if el is not r or key!="package":ok=False
+                      elif local in reserved and key!=a+local:ok=False
+              gate(label+"_XML_ATTR_NAMESPACES",ok)
+              return r
+          def manifest(label,path,capture):
+              kind,rc,out,err=capture((sys.argv[1],"manifest","print",path),seconds=30,out_cap=131072,err_cap=4096)
+              gate(label+"_MANIFEST_COMMAND",kind=="SETTLED" and rc==0)
+              gate(label+"_MANIFEST_STDERR",not err)
+              return parse(label,out)
+          def exact_application(label,root):
+              apps=root.findall("application")
+              gate(label+"_XML_APPLICATION",len(apps)==1 and list(root.iter("application"))==apps)
+              app=apps[0]
+              queries=root.findall("queries")
+              gate(label+"_XML_QUERIES",len(queries)<=1 and list(root.iter("queries"))==queries)
+              parents={child:parent for parent in root.iter() for child in parent}
+              gate(label+"_XML_COMPONENT_LOCATION",all(
+                  parents.get(node) is app or (tag=="provider" and parents.get(node) in queries)
+                  for tag in ("activity","service","receiver","activity-alias","provider") for node in root.iter(tag)))
+              return app
+          def class_name(value,package):
+              if type(value) is not str or not re.fullmatch(r"\.?[A-Za-z_$][A-Za-z0-9_$]*(?:\.[A-Za-z_$][A-Za-z0-9_$]*)*",value):
+                  return None
+              if value.startswith("."):return package+value
+              return value if "." in value else package+"."+value
+          def qa_class(name):
+              return (name is not None and (name.startswith("cn.levanll.inventory.qa.")
+                  or name.startswith("cn.levanll.inventory.test.qa.") or "CategoryManageQaActivity" in name or reserved_test in name))
+          def checked_components(label,root,app):
+              package=root.get("package")
+              app_name=app.get(a+"name")
+              gate(label+"_APP_CLASS",app_name is None or (class_name(app_name,package) is not None
+                  and not qa_class(class_name(app_name,package))))
+              components={}
+              aliases=[]
+              valid=True
+              unique=True
+              alias_valid=True
+              for tag in ("activity","provider","receiver","service","activity-alias"):
+                  for node in app.findall(tag):
+                      name=class_name(node.get(a+"name"),package)
+                      if name is None:
+                          valid=False
+                          continue
+                      if name in components:unique=False
+                      else:components[name]=(tag,node)
+                      if tag=="activity-alias":
+                          target=class_name(node.get(a+"targetActivity"),package)
+                          if target is None or qa_class(target):alias_valid=False
+                          else:aliases.append(target)
+                      elif node.get(a+"targetActivity") is not None:alias_valid=False
+              gate(label+"_COMPONENT_NAMES",valid)
+              gate(label+"_COMPONENT_UNIQUE",unique)
+              gate(label+"_ALIAS_TARGETS",alias_valid and all(t in components and components[t][0]=="activity" for t in aliases))
+              return components
+          def check(app,test):
+              gate("APP_XML_PACKAGE",app.get("package")=="cn.levanll.inventory")
+              gate("TEST_XML_PACKAGE",test.get("package")=="cn.levanll.inventory.test")
+              gate("APP_XML_SHARED_UID_ABSENT",not any(key in app.attrib for key in (a+"sharedUserId",a+"sharedUserLabel")))
+              gate("TEST_XML_SHARED_UID_ABSENT",not any(key in test.attrib for key in (a+"sharedUserId",a+"sharedUserLabel")))
+              aa,ta=exact_application("APP",app),exact_application("TEST",test)
+              app_components=checked_components("APP",app,aa)
+              test_components=checked_components("TEST",test,ta)
+              activities=[(name,node) for name,(tag,node) in app_components.items() if tag=="activity" and qa_class(name)]
+              gate("APP_QA_ACTIVITY_COUNT",len(activities)==1)
+              name,activity=activities[0]
+              gate("APP_QA_ACTIVITY_NAME",name==qa and activity.get(a+"name")==qa)
+              gate("APP_QA_ACTIVITY_EXPORTED",activity.get(a+"exported")=="false")
+              gate("APP_QA_ACTIVITY_PORTRAIT",activity.get(a+"screenOrientation") in ("portrait","1"))
+              gate("APP_QA_ACTIVITY_NO_INTENT",not list(activity.iter("intent-filter")))
+              def qa_component(name,node):
+                  return qa_class(name) or any(".qa." in y for y in node.get(a+"authorities","").split(";"))
+              for tag,label in (("provider","PROVIDER"),("receiver","RECEIVER"),("service","SERVICE"),("activity-alias","ALIAS")):
+                  gate("APP_QA_"+label+"_ABSENT",not any(qa_component(name,node)
+                      for name,(kind,node) in app_components.items() if kind==tag))
+              for tag,label in (("activity","ACTIVITY"),("provider","PROVIDER"),("receiver","RECEIVER"),("service","SERVICE"),("activity-alias","ALIAS")):
+                  gate("TEST_QA_"+label+"_ABSENT",not any(qa_component(name,node)
+                      for name,(kind,node) in test_components.items() if kind==tag))
+              gate("APP_INSTRUMENTATION_ABSENT",not list(app.iter("instrumentation")))
+              ins=test.findall("instrumentation")
+              gate("TEST_INSTRUMENTATION_COUNT",len(ins)==1 and list(test.iter("instrumentation"))==ins)
+              gate("TEST_INSTRUMENTATION_RUNNER",ins[0].get(a+"name")=="androidx.test.runner.AndroidJUnitRunner")
+              gate("TEST_INSTRUMENTATION_TARGET",ins[0].get(a+"targetPackage")=="cn.levanll.inventory")
+          if __name__=="__main__":
+              capture=runpy.run_path(".github/qa/category-manage-responsive-v3-instrument.py",run_name="qa_manifest_capture")["capture"]
+              check(manifest("APP",sys.argv[2],capture),manifest("TEST",sys.argv[3],capture))
+          PY
+          echo QA_CATEGORY_MANAGE_RUNTIME_DEBUG_ONLY_ACTIVITY_MANIFEST=PASS
+          tmp_parent="$(realpath -e -- "$RUNNER_TEMP")" || exit 2
+          test "$tmp_parent" = "$RUNNER_TEMP"
+          root="$(mktemp -d "$tmp_parent/inventory-category-manage-XXXXXXXX")" || exit 2
+          canonical_root="$(realpath -e -- "$root")" || exit 2
+          test "$canonical_root" = "$root" || exit 2
+          test ! -L "$root" || exit 2
+          CATEGORY_MANAGE_RUNTIME_PARENT_PIN="$(stat -c '%d:%i:%u:%a' -- "$tmp_parent")" || exit 2
+          export CATEGORY_MANAGE_RUNTIME_PARENT_PIN
+          CATEGORY_MANAGE_RUNTIME_ROOT_PIN="$(stat -c '%d:%i:%u:%a' -- "$root")" || exit 2
+          export CATEGORY_MANAGE_RUNTIME_ROOT_PIN
+          cp -- "$app" "$root/app.apk"
+          cp -- "$test_apk" "$root/test.apk"
+          cmp -s "$app" "$root/app.apk" || exit 2
+          cmp -s "$test_apk" "$root/test.apk" || exit 2
+          app_sha="$(sha256sum "$root/app.apk" | cut -d' ' -f1)" || exit 2
+          test_sha="$(sha256sum "$root/test.apk" | cut -d' ' -f1)" || exit 2
+          [[ "$app_sha" =~ ^[0-9a-f]{64}$ ]] || exit 2
+          [[ "$test_sha" =~ ^[0-9a-f]{64}$ ]] || exit 2
+          printf 'QA_CATEGORY_MANAGE_RUNTIME_DEBUG_APP_SHA256=%s\nQA_CATEGORY_MANAGE_RUNTIME_DEBUG_TEST_SHA256=%s\n' "$app_sha" "$test_sha"
+          bash .github/qa/category-manage-responsive-v3-hosted.sh "$root"
