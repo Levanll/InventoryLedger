@@ -513,102 +513,149 @@ class CategoryManageResponsiveActivityTest {
                             // buttons are unclipped and safely separated, but invoke
                             // only the exact Cancel semantics callback, not a
                             // coordinate tap that could re-resolve after measurement.
-                            check(vm.catManage.value.editing==!deleting)
-                            val d=dialog().fetchSemanticsNode()
-                            check(compose.onAllNodes(isDialog()).fetchSemanticsNodes().single().id==d.id)
-                            val inDialog=hasAnyAncestor(SemanticsMatcher("exact current dialog"){it.id==d.id&&isDialog().matches(it)})
-                            val role=SemanticsMatcher.expectValue(SemanticsProperties.Role,Role.Button)
-                            val buttons=inDialog and role
-                            val cancelLabel=localized("取消","Cancel")
-                            val confirmLabel=if(deleting)localized("删除","Delete") else localized("保存","Save")
-                            val c=compose.onNode(buttons and hasText(cancelLabel)).assertIsDisplayed()
-                                .assertIsEnabled().assertHasClickAction()
-                            val p=compose.onNode(buttons and hasText(confirmLabel)).assertIsDisplayed()
-                                .assertIsEnabled().assertHasClickAction()
-                            val cancelId=c.fetchSemanticsNode().id
-                            val confirmId=p.fetchSemanticsNode().id
-                            val pair=compose.onAllNodes(buttons).fetchSemanticsNodes()
-                            check(cancelId!=confirmId&&pair.size==2&&pair.map{it.id}.toSet()==setOf(cancelId,confirmId))
-                            val cn=pair.single{it.id==cancelId}
-                            val pn=pair.single{it.id==confirmId}
-                            check(compose.onAllNodes(isDialog()).fetchSemanticsNodes().single().id==d.id)
-                            val dialogBounds=d.boundsInRoot
-                            fun exactButton(n:SemanticsNode,label:String):Boolean{
-                                return role.matches(n)&&n.config.contains(SemanticsProperties.Text)&&
-                                    n.config[SemanticsProperties.Text].map{it.text}==listOf(label)&&
-                                    !n.config.contains(SemanticsProperties.Disabled)&&
-                                    n.config.contains(SemanticsActions.OnClick)&&
-                                    n.config[SemanticsActions.OnClick].action!=null
-                            }
-                            fun modalBounds(n:SemanticsNode,outer:Rect):Pair<Rect,Rect>{
-                                val visual=n.boundsInRoot
-                                val touch=n.touchBoundsInRoot
-                                check(finite(visual)&&finite(touch)&&same(visual,full(n))&&
-                                    fit(visual,outer)&&fit(touch,outer)&&
-                                    touch.width>=48f&&touch.height>=48f)
-                                return visual to touch
-                            }
-                            fun safeCenters(cv:Rect,ct:Rect,pt:Rect):Boolean{
-                                val x=cv.center.x
-                                val y=cv.center.y
-                                return (ct.right<=pt.left||pt.right<=ct.left||
-                                    ct.bottom<=pt.top||pt.bottom<=ct.top)&&
-                                    x>ct.left+1f&&x<ct.right-1f&&y>ct.top+1f&&y<ct.bottom-1f&&
-                                    (x<pt.left-1f||x>pt.right+1f||y<pt.top-1f||y>pt.bottom+1f)
-                            }
-                            check(exactButton(cn,cancelLabel)&&exactButton(pn,confirmLabel))
-                            val (cv,ct)=modalBounds(cn,dialogBounds)
-                            val (pv,pt)=modalBounds(pn,dialogBounds)
-                            check(safeCenters(cv,ct,pt))
-                            // performSemanticsAction freshly resolves its selector.
-                            // Recheck the exact measured owner and its current two
-                            // peers in that final matcher; do not enumerate via
-                            // nested Compose queries or invoke the peer's action.
-                            val exactCancel=SemanticsMatcher("exact measured current Cancel only"){candidate->
-                                if(candidate.id!=cancelId||!exactButton(candidate,cancelLabel))
-                                    return@SemanticsMatcher false
-                                val ancestors=generateSequence(candidate.parent){it.parent}.take(65).toList()
-                                if(ancestors.size>=65)return@SemanticsMatcher false
-                                val dialogs=ancestors.filter{isDialog().matches(it)}
-                                if(dialogs.size!=1||dialogs.single().id!=d.id)
-                                    return@SemanticsMatcher false
-                                val currentDialog=dialogs.single()
-                                if(currentDialog.boundsInRoot!=dialogBounds)return@SemanticsMatcher false
-                                val queue=ArrayDeque<SemanticsNode>()
-                                queue.add(currentDialog)
-                                val seen=mutableSetOf<Int>()
-                                val currentButtons=mutableListOf<SemanticsNode>()
-                                while(queue.isNotEmpty()){
-                                    val n=queue.removeFirst()
-                                    if(!seen.add(n.id)||seen.size>256||
-                                        (n.id!=d.id&&isDialog().matches(n)))
-                                        return@SemanticsMatcher false
-                                    if(role.matches(n))currentButtons.add(n)
-                                    val children=n.children
-                                    if(children.size>256-seen.size-queue.size)
-                                        return@SemanticsMatcher false
-                                    queue.addAll(children)
+                            val phase=java.util.concurrent.atomic.AtomicReference("CANCEL_ENTER")
+                            val mark:(String)->Unit={label->phase.set(label)}
+                            try {
+                                mark("CANCEL_EDITING_OWNER")
+                                check(vm.catManage.value.editing==!deleting)
+                                mark("CANCEL_DIALOG")
+                                val d=dialog().fetchSemanticsNode()
+                                mark("CANCEL_DIALOG_UNIQUE")
+                                check(compose.onAllNodes(isDialog()).fetchSemanticsNodes().single().id==d.id)
+                                mark("CANCEL_SELECTOR")
+                                val inDialog=hasAnyAncestor(SemanticsMatcher("exact current dialog"){it.id==d.id&&isDialog().matches(it)})
+                                val role=SemanticsMatcher.expectValue(SemanticsProperties.Role,Role.Button)
+                                val buttons=inDialog and role
+                                val cancelLabel=localized("取消","Cancel")
+                                val confirmLabel=if(deleting)localized("删除","Delete") else localized("保存","Save")
+                                mark("CANCEL_SELECT_CANCEL")
+                                val c=compose.onNode(buttons and hasText(cancelLabel)).assertIsDisplayed()
+                                    .assertIsEnabled().assertHasClickAction()
+                                mark("CANCEL_SELECT_PEER")
+                                val p=compose.onNode(buttons and hasText(confirmLabel)).assertIsDisplayed()
+                                    .assertIsEnabled().assertHasClickAction()
+                                mark("CANCEL_ID")
+                                val cancelId=c.fetchSemanticsNode().id
+                                mark("CANCEL_PEER_ID")
+                                val confirmId=p.fetchSemanticsNode().id
+                                mark("CANCEL_PAIR_READ")
+                                val pair=compose.onAllNodes(buttons).fetchSemanticsNodes()
+                                mark("CANCEL_PAIR_EXACT")
+                                check(cancelId!=confirmId&&pair.size==2&&pair.map{it.id}.toSet()==setOf(cancelId,confirmId))
+                                val cn=pair.single{it.id==cancelId}
+                                val pn=pair.single{it.id==confirmId}
+                                mark("CANCEL_DIALOG_RECHECK")
+                                check(compose.onAllNodes(isDialog()).fetchSemanticsNodes().single().id==d.id)
+                                mark("CANCEL_DIALOG_BOUNDS")
+                                val dialogBounds=d.boundsInRoot
+                                fun exactButton(n:SemanticsNode,label:String):Boolean{
+                                    return role.matches(n)&&n.config.contains(SemanticsProperties.Text)&&
+                                        n.config[SemanticsProperties.Text].map{it.text}==listOf(label)&&
+                                        !n.config.contains(SemanticsProperties.Disabled)&&
+                                        n.config.contains(SemanticsActions.OnClick)&&
+                                        n.config[SemanticsActions.OnClick].action!=null
                                 }
-                                if(currentButtons.size!=2||
-                                    currentButtons.map{it.id}.toSet()!=setOf(cancelId,confirmId))
-                                    return@SemanticsMatcher false
-                                val currentCancel=currentButtons.single{it.id==cancelId}
-                                val currentPeer=currentButtons.single{it.id==confirmId}
-                                if(!exactButton(currentCancel,cancelLabel)||
-                                    !exactButton(currentPeer,confirmLabel))
-                                    return@SemanticsMatcher false
-                                val (ccv,cct)=modalBounds(currentCancel,dialogBounds)
-                                val (cpv,cpt)=modalBounds(currentPeer,dialogBounds)
-                                val (actualVisual,actualTouch)=modalBounds(candidate,dialogBounds)
-                                ccv==cv&&cct==ct&&cpv==pv&&cpt==pt&&
-                                    actualVisual==cv&&actualTouch==ct&&safeCenters(ccv,cct,cpt)
+                                fun modalBounds(n:SemanticsNode,outer:Rect,label:String):Pair<Rect,Rect>{
+                                    mark(label+"_VISUAL_READ")
+                                    val visual=n.boundsInRoot
+                                    mark(label+"_TOUCH_READ")
+                                    val touch=n.touchBoundsInRoot
+                                    check(setupPredicate(mark,label+"_FINITE"){finite(visual)&&finite(touch)}&&
+                                        setupPredicate(mark,label+"_UNCLIPPED"){same(visual,full(n))}&&
+                                        setupPredicate(mark,label+"_VISUAL_FIT"){fit(visual,outer)}&&
+                                        setupPredicate(mark,label+"_TOUCH_FIT"){fit(touch,outer)}&&
+                                        setupPredicate(mark,label+"_TOUCH_MIN"){touch.width>=48f&&touch.height>=48f})
+                                    return visual to touch
+                                }
+                                fun safeCenters(cv:Rect,ct:Rect,pt:Rect,label:String):Boolean{
+                                    val x=cv.center.x
+                                    val y=cv.center.y
+                                    return setupPredicate(mark,label+"_DISJOINT"){
+                                        ct.right<=pt.left||pt.right<=ct.left||ct.bottom<=pt.top||pt.bottom<=ct.top
+                                    }&&setupPredicate(mark,label+"_INSIDE_CANCEL"){
+                                        x>ct.left+1f&&x<ct.right-1f&&y>ct.top+1f&&y<ct.bottom-1f
+                                    }&&setupPredicate(mark,label+"_OUTSIDE_PEER"){
+                                        x<pt.left-1f||x>pt.right+1f||y<pt.top-1f||y>pt.bottom+1f
+                                    }
+                                }
+                                check(setupPredicate(mark,"CANCEL_INITIAL_BUTTON"){exactButton(cn,cancelLabel)}&&
+                                    setupPredicate(mark,"CANCEL_INITIAL_PEER"){exactButton(pn,confirmLabel)})
+                                val (cv,ct)=modalBounds(cn,dialogBounds,"CANCEL_INITIAL_BUTTON")
+                                val (pv,pt)=modalBounds(pn,dialogBounds,"CANCEL_INITIAL_PEER")
+                                mark("CANCEL_INITIAL_CENTERS")
+                                check(safeCenters(cv,ct,pt,"CANCEL_INITIAL_CENTERS"))
+                                // performSemanticsAction freshly resolves its selector.
+                                // Recheck the exact measured owner and its current two
+                                // peers in that final matcher; do not enumerate via
+                                // nested Compose queries or invoke the peer's action.
+                                val exactCancel=SemanticsMatcher("exact measured current Cancel only"){candidate->
+                                    if(candidate.id!=cancelId)return@SemanticsMatcher false
+                                    // Only this exact candidate may set a diagnostic phase.
+                                    mark("CANCEL_MATCHER_EXACT_BUTTON")
+                                    if(!exactButton(candidate,cancelLabel))return@SemanticsMatcher false
+                                    mark("CANCEL_MATCHER_ANCESTORS")
+                                    val ancestors=generateSequence(candidate.parent){it.parent}.take(65).toList()
+                                    if(ancestors.size>=65)return@SemanticsMatcher false
+                                    mark("CANCEL_MATCHER_DIALOG")
+                                    val dialogs=ancestors.filter{isDialog().matches(it)}
+                                    if(dialogs.size!=1||dialogs.single().id!=d.id)
+                                        return@SemanticsMatcher false
+                                    val currentDialog=dialogs.single()
+                                    mark("CANCEL_MATCHER_DIALOG_BOUNDS")
+                                    if(currentDialog.boundsInRoot!=dialogBounds)return@SemanticsMatcher false
+                                    mark("CANCEL_MATCHER_TRAVERSAL")
+                                    val queue=ArrayDeque<SemanticsNode>()
+                                    queue.add(currentDialog)
+                                    val seen=mutableSetOf<Int>()
+                                    val currentButtons=mutableListOf<SemanticsNode>()
+                                    while(queue.isNotEmpty()){
+                                        val n=queue.removeFirst()
+                                        if(!seen.add(n.id)||seen.size>256||
+                                            (n.id!=d.id&&isDialog().matches(n)))
+                                            return@SemanticsMatcher false
+                                        if(role.matches(n))currentButtons.add(n)
+                                        val children=n.children
+                                        if(children.size>256-seen.size-queue.size)
+                                            return@SemanticsMatcher false
+                                        queue.addAll(children)
+                                    }
+                                    mark("CANCEL_MATCHER_PAIR")
+                                    if(currentButtons.size!=2||
+                                        currentButtons.map{it.id}.toSet()!=setOf(cancelId,confirmId))
+                                        return@SemanticsMatcher false
+                                    val currentCancel=currentButtons.single{it.id==cancelId}
+                                    val currentPeer=currentButtons.single{it.id==confirmId}
+                                    if(!setupPredicate(mark,"CANCEL_MATCHER_BUTTON"){exactButton(currentCancel,cancelLabel)}||
+                                        !setupPredicate(mark,"CANCEL_MATCHER_PEER"){exactButton(currentPeer,confirmLabel)})
+                                        return@SemanticsMatcher false
+                                    val (ccv,cct)=modalBounds(currentCancel,dialogBounds,"CANCEL_MATCHER_BUTTON")
+                                    val (cpv,cpt)=modalBounds(currentPeer,dialogBounds,"CANCEL_MATCHER_PEER")
+                                    val (actualVisual,actualTouch)=modalBounds(candidate,dialogBounds,"CANCEL_MATCHER_CANDIDATE")
+                                    val accepted=setupPredicate(mark,"CANCEL_MATCHER_RECT_EQUALITY"){
+                                        ccv==cv&&cct==ct&&cpv==pv&&cpt==pt&&actualVisual==cv&&actualTouch==ct
+                                    }&&setupPredicate(mark,"CANCEL_MATCHER_CENTERS"){safeCenters(ccv,cct,cpt,"CANCEL_MATCHER_CENTERS")}
+                                    if(accepted)mark("CANCEL_MATCHER_ACCEPTED")
+                                    accepted
+                                }
+                                mark("CANCEL_MATCHER_RESOLVE")
+                                compose.onNode(exactCancel).performSemanticsAction(SemanticsActions.OnClick){action->
+                                    mark("CANCEL_ACTION_ENTER")
+                                    val returned=action()
+                                    mark(if(returned)"CANCEL_ACTION_RETURN_TRUE" else "CANCEL_ACTION_RETURN_FALSE")
+                                    check(returned)
+                                }
+                                mark("CANCEL_DISMISS_WAIT")
+                                compose.waitUntil(10000){setupPredicate(mark,"CANCEL_DISMISS_EDITING"){!vm.catManage.value.editing}&&
+                                    setupPredicate(mark,"CANCEL_DISMISS_DIALOG"){compose.onAllNodes(isDialog()).fetchSemanticsNodes().isEmpty()}}
+                                mark("CANCEL_STABLE_ENTER")
+                                stable(lang,mark={label->mark("CANCEL_"+label)})
+                            }catch(t:Throwable){
+                                try {
+                                    reportSetupLanguageFailure(phase.get(),"NOT_OBSERVED")
+                                } finally {
+                                    throw t
+                                }
                             }
-                            compose.onNode(exactCancel).performSemanticsAction(SemanticsActions.OnClick){action->
-                                check(action())
-                            }
-                            compose.waitUntil(10000){!vm.catManage.value.editing&&
-                                compose.onAllNodes(isDialog()).fetchSemanticsNodes().isEmpty()}
-                            stable(lang)
                         }
                         fun renameOffer(row:CategoryPick){
                             tap(action(row,"rename"));waitDialog()
