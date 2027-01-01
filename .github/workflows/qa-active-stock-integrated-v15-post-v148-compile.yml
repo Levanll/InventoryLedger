@@ -1,0 +1,398 @@
+name: Inventory active stock responsive integrated V15 post-v148 UI compile only
+on:
+  push:
+    branches: [qa/inventory-active-stock-integrated-v15-post-v148-compile-once-20270101]
+permissions:
+  contents: read
+jobs:
+  compile:
+    if: github.repository == 'Levanll/InventoryLedger' && github.event_name == 'push' && github.ref == 'refs/heads/qa/inventory-active-stock-integrated-v15-post-v148-compile-once-20270101' && github.event.created == true && github.event.deleted == false && github.event.forced == false && github.run_attempt == '1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - name: Checkout exact isolated source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Verify exact source and first-created isolated scope
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = Levanll/InventoryLedger
+          test "$GITHUB_ACTIONS" = true
+          test "$GITHUB_EVENT_NAME" = push
+          test "$GITHUB_REF" = refs/heads/qa/inventory-active-stock-integrated-v15-post-v148-compile-once-20270101
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$GITHUB_WORKFLOW_SHA" = "$GITHUB_SHA"
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$RUNNER_OS" = Linux
+          test "$RUNNER_ARCH" = X64
+          observed="$(id -u)" || exit 2
+          test "$observed" != 0
+          test -z "${QA_READ_TOKEN+x}${GH_TOKEN+x}${GITHUB_TOKEN+x}"
+          [[ "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ ]]
+          python3 - <<'PY'
+          import json,os,pathlib
+          with pathlib.Path(os.environ["GITHUB_EVENT_PATH"]).open("rb") as f: raw=f.read(262145)
+          assert 0<len(raw)<=262144
+          def unique(pairs):
+              out={}
+              for k,v in pairs:
+                  assert k not in out
+                  out[k]=v
+              return out
+          e=json.loads(raw,object_pairs_hook=unique)
+          assert e["before"]=="0"*40 and e["after"]==os.environ["GITHUB_SHA"]
+          assert e["ref"]==os.environ["GITHUB_REF"] and e["repository"]["full_name"]=="Levanll/InventoryLedger"
+          assert e["created"] is True and e["deleted"] is False and e["forced"] is False
+          PY
+          base=91ddf02d6c75c6a6f43d07227bbafdd2aa0ead9a
+          [[ "$base" =~ ^[0-9a-f]{40}$ ]] || exit 2
+          observed="$(git rev-parse HEAD)" || exit 2
+          test "$observed" = "$GITHUB_SHA"
+          observed="$(git show -s --format=%P HEAD)" || exit 2
+          test "$observed" = "$base"
+          observed="$(git rev-parse "$base^{tree}")" || exit 2
+          test "$observed" = feb05dc6ea7bf9ee53d396998a444ef9632527bc
+          observed="$(git ls-tree -r "$base" | wc -l)" || exit 2
+          test "$observed" = 289
+          observed="$(git ls-tree -r HEAD | wc -l)" || exit 2
+          test "$observed" = 291
+          expected="$(printf 'A\t%s\nA\t%s' '.github/workflows/qa-active-stock-integrated-v15-post-v148-compile.yml' 'app/src/androidTest/java/cn/levanll/inventory/ActiveStockResponsiveActivityTest.kt')" || exit 2
+          changed="$(git diff --name-status --no-renames "$base" HEAD)" || exit 2
+          test "$changed" = "$expected"
+          status_output="$(git status --porcelain --untracked-files=all)" || exit 2
+          test -z "$status_output"
+          observed="$(git hash-object 'app/src/main/java/cn/levanll/inventory/ui/InventoryScreen.kt')" || exit 2
+          test "$observed" = 'e8495c6ea9966023093c8214a2aa7c5ba8f30fca'
+          observed="$(git ls-tree HEAD -- 'app/src/main/java/cn/levanll/inventory/ui/InventoryScreen.kt' | cut -d' ' -f1)" || exit 2
+          test "$observed" = 100644
+          observed="$(git hash-object 'app/src/main/java/cn/levanll/inventory/ui/ActiveStockRowLayout.kt')" || exit 2
+          test "$observed" = '1bb9a175b7146cecd8f7fd25bbeb427f39b74e9c'
+          observed="$(git ls-tree HEAD -- 'app/src/main/java/cn/levanll/inventory/ui/ActiveStockRowLayout.kt' | cut -d' ' -f1)" || exit 2
+          test "$observed" = 100644
+          observed="$(git hash-object 'app/src/test/java/cn/levanll/inventory/ui/ActiveStockRowLayoutTest.kt')" || exit 2
+          test "$observed" = 'faf41ea496247aaa376f5b713727ce57fd8cd5d7'
+          observed="$(git ls-tree HEAD -- 'app/src/test/java/cn/levanll/inventory/ui/ActiveStockRowLayoutTest.kt' | cut -d' ' -f1)" || exit 2
+          test "$observed" = 100644
+          observed="$(git hash-object 'app/src/androidTest/java/cn/levanll/inventory/ActiveStockResponsiveActivityTest.kt')" || exit 2
+          test "$observed" = '5d62654ab977b9458e243f644e4e807e6625c1f7' || exit 2
+          observed="$(git ls-tree HEAD -- 'app/src/androidTest/java/cn/levanll/inventory/ActiveStockResponsiveActivityTest.kt' | cut -d' ' -f1)" || exit 2
+          test "$observed" = 100644 || exit 2
+          observed="$(git hash-object 'app/src/main/java/cn/levanll/inventory/domain/ItemJournalModels.kt')" || exit 2
+          test "$observed" = '3002c553d70c971660e256c307f40465d824a989'
+          observed="$(git ls-tree HEAD -- 'app/src/main/java/cn/levanll/inventory/domain/ItemJournalModels.kt')" || exit 2
+          test "$observed" = "$(printf '100644 blob 3002c553d70c971660e256c307f40465d824a989\tapp/src/main/java/cn/levanll/inventory/domain/ItemJournalModels.kt')"
+          observed="$(git hash-object 'app/src/main/java/cn/levanll/inventory/domain/ItemJournalReader.kt')" || exit 2
+          test "$observed" = '8ff8aa0d9eecd0f5bfa655a39a54681398aed807'
+          observed="$(git ls-tree HEAD -- 'app/src/main/java/cn/levanll/inventory/domain/ItemJournalReader.kt')" || exit 2
+          test "$observed" = "$(printf '100644 blob 8ff8aa0d9eecd0f5bfa655a39a54681398aed807\tapp/src/main/java/cn/levanll/inventory/domain/ItemJournalReader.kt')"
+          observed="$(git hash-object 'app/src/main/java/cn/levanll/inventory/ui/ItemJournalDialog.kt')" || exit 2
+          test "$observed" = '5e61b3060cd47ca084833e0d542ad6269e7c98b5'
+          observed="$(git ls-tree HEAD -- 'app/src/main/java/cn/levanll/inventory/ui/ItemJournalDialog.kt')" || exit 2
+          test "$observed" = "$(printf '100644 blob 5e61b3060cd47ca084833e0d542ad6269e7c98b5\tapp/src/main/java/cn/levanll/inventory/ui/ItemJournalDialog.kt')"
+          observed="$(git hash-object 'app/src/main/java/cn/levanll/inventory/ui/ItemJournalPresentation.kt')" || exit 2
+          test "$observed" = '3c8118d912813d1b860915d6146b1e6a5fe879b6'
+          observed="$(git ls-tree HEAD -- 'app/src/main/java/cn/levanll/inventory/ui/ItemJournalPresentation.kt')" || exit 2
+          test "$observed" = "$(printf '100644 blob 3c8118d912813d1b860915d6146b1e6a5fe879b6\tapp/src/main/java/cn/levanll/inventory/ui/ItemJournalPresentation.kt')"
+          observed="$(git hash-object 'app/src/main/java/cn/levanll/inventory/ui/ItemJournalUiController.kt')" || exit 2
+          test "$observed" = 'e9c39c8c3ac0b0fc895396a1e514f502351ba2dd'
+          observed="$(git ls-tree HEAD -- 'app/src/main/java/cn/levanll/inventory/ui/ItemJournalUiController.kt')" || exit 2
+          test "$observed" = "$(printf '100644 blob e9c39c8c3ac0b0fc895396a1e514f502351ba2dd\tapp/src/main/java/cn/levanll/inventory/ui/ItemJournalUiController.kt')"
+          observed="$(git hash-object 'app/src/test/java/cn/levanll/inventory/domain/ItemJournalModelsTest.kt')" || exit 2
+          test "$observed" = 'd880ec98e50b2576764c0ad00e86c61d61eae88a'
+          observed="$(git ls-tree HEAD -- 'app/src/test/java/cn/levanll/inventory/domain/ItemJournalModelsTest.kt')" || exit 2
+          test "$observed" = "$(printf '100644 blob d880ec98e50b2576764c0ad00e86c61d61eae88a\tapp/src/test/java/cn/levanll/inventory/domain/ItemJournalModelsTest.kt')"
+          observed="$(git hash-object 'app/src/test/java/cn/levanll/inventory/ui/ItemJournalPresentationTest.kt')" || exit 2
+          test "$observed" = '60f177982f6de222e2b05851477959a58c41b252'
+          observed="$(git ls-tree HEAD -- 'app/src/test/java/cn/levanll/inventory/ui/ItemJournalPresentationTest.kt')" || exit 2
+          test "$observed" = "$(printf '100644 blob 60f177982f6de222e2b05851477959a58c41b252\tapp/src/test/java/cn/levanll/inventory/ui/ItemJournalPresentationTest.kt')"
+          observed="$(git hash-object 'app/src/test/java/cn/levanll/inventory/ui/ItemJournalUiControllerTest.kt')" || exit 2
+          test "$observed" = 'eb457af634745512ca75a773cf1cbe4f0f788308'
+          observed="$(git ls-tree HEAD -- 'app/src/test/java/cn/levanll/inventory/ui/ItemJournalUiControllerTest.kt')" || exit 2
+          test "$observed" = "$(printf '100644 blob eb457af634745512ca75a773cf1cbe4f0f788308\tapp/src/test/java/cn/levanll/inventory/ui/ItemJournalUiControllerTest.kt')"
+          observed="$(git ls-tree HEAD -- '.github/workflows/qa-active-stock-integrated-v15-post-v148-compile.yml' | cut -d' ' -f1)" || exit 2
+          test "$observed" = 100644
+          observed="$(git hash-object app/build.gradle.kts)" || exit 2
+          test "$observed" = eb3260979a1cdf675dad5e2559d92487c9da243b
+          observed="$(git hash-object app/src/main/AndroidManifest.xml)" || exit 2
+          test "$observed" = c1f1efe0e66279abd171582dc71ba14f667e74f0
+          test ! -e app/build
+          test ! -L app/build
+          test ! -e app/src/debug/AndroidManifest.xml
+          test ! -L app/src/debug/AndroidManifest.xml
+          test ! -e app/src/androidTest/AndroidManifest.xml
+          test ! -L app/src/androidTest/AndroidManifest.xml
+          tree_output="$(git rev-parse HEAD^{tree})" || exit 2
+          printf 'QA_ACTIVE_STOCK_FORMAL_HEAD=%s\nQA_ACTIVE_STOCK_FORMAL_TREE=%s\n' "$GITHUB_SHA" "$tree_output"
+      - name: Setup Java 17
+        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '17.0.21+2'
+      - name: Setup Gradle 8.9
+        uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a
+        with:
+          gradle-version: '8.9'
+          cache-disabled: true
+      - name: Verify SDK and run formal product Kotlin AndroidTest and JVM only
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk="${ANDROID_SDK_ROOT:-${ANDROID_HOME:?Android SDK is unavailable}}"
+          test -f "$sdk/platforms/android-34/android.jar"
+          test -d "$sdk/build-tools/34.0.0"
+          gradle --no-daemon --no-build-cache --stacktrace :app:compileDebugKotlin :app:compileReleaseKotlin :app:testDebugUnitTest :app:compileDebugAndroidTestKotlin
+      - name: Verify full 468 JVM and exact 45 named including four active stock planner cases
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os,re,stat,tempfile,xml.etree.ElementTree as ET
+          from pathlib import Path
+          MAX_FILE=2*1024*1024
+          MAX_TOTAL=16*1024*1024
+          MAX_REPORTS=512
+          def need(ok):
+              if not ok: raise RuntimeError("JUnit report gate HOLD")
+          expected={
+              "cn.levanll.inventory.domain.ItemJournalModelsTest":{
+                  "finiteRealBitsAndIntegerValuesArePreservedWithoutConversion",
+                  "exactKindAndReasonTokensStayIndependentAndUnknownTokensAreNotExposed",
+                  "strictUtf8UsesByteBoundRejectsMalformedAndPreservesValidText",
+                  "zeroFiftyFiftyOneAndExcessRequireActualLookahead",
+                  "allRowsIncludingSentinelMustOwnExactItemAndHaveUniquePositiveIdsAndReferences",
+                  "strictTimestampThenIdDescendingUsesComparisonsNotOverflowOrReordering",
+                  "returnedPrefixIsAnIndependentReadOnlyCopyAndFlagsDoNotClaimCompleteness",
+                  "recordedBarcodePreservesPrintableAsciiIncludingLeadingZerosAndSymbols",
+                  "recordedBarcodeSeparatesMissingFromUnavailableAndNeverTruncatesOrNormalizes",
+              },
+              "cn.levanll.inventory.ui.ItemJournalPresentationTest":{
+                  "exactIntegerAndRoundTripRealNeverRoundOrAttachUnits",
+                  "recordedLocalTimeHasMillisOffsetAndLocaleNeutralFormat",
+                  "subMinuteZoneOffsetsKeepRawEpochInsteadOfTruncatedOffset",
+                  "extremeOrOutOfRangeLocalYearUsesExactRawTimestampWithoutInventingDate",
+                  "movementFilterUsesRecordedKindNotReasonOrDeltaAndPreservesOrder",
+                  "filteredEmptyAndNoLoadedRowsHaveDifferentLoadedDenominators",
+                  "fullLoadedWindowDenominatorDoesNotEstimateOlderHistory",
+                  "staleProductFilterCallbackMutatesOnlyItsOriginalSelectionOwner",
+              },
+              "cn.levanll.inventory.ui.ItemJournalUiControllerTest":{
+                  "exactSnapshotMembershipAndVisibleGroupOwnOnlyRenderedRow",
+                  "duplicateAdmissionAndFreshPriorityRejectOldSnapshotEvenAfterSameFilterReturns",
+                  "lateOldReadAndCloseCannotOwnNewItemOrRereadGeneration",
+                  "delayedFailureAndHigherPriorityPreemptDoNotPublishOrReopen",
+                  "unsupportedWrongIdAndReadFailureAreExplicitAndRereadIsNotAutomatic",
+                  "localCancellationAndDisposedLifetimeCannotProduceReady",
+                  "pausedEpochRejectsOldRenderedEntryAndLateReadAfterResumeWithSameSnapshot",
+                  "synchronousLoadingObserverCannotAttachOldJobOverReplacement",
+                  "synchronousClosedObserverKeepsNewJobAndAdmissionReentryCannotReviveOldOpen",
+              },
+              "cn.levanll.inventory.domain.StocktakeChecklistTest":{
+                  "separateDuplicateNamesCategoriesAndUnitsIncludingKeptZero",
+                  "uncheckedFilterPreservesScopeDenominatorMarksAndStableRows",
+                  "uncheckedFilterRefreshKeepsOnlyExactMarksAndResetsAfterFailure",
+                  "exactRenderedStateAndRowRejectCopiedStaleToggleAndEqualRefreshAba",
+                  "refreshDropsChangedRemovedAndQuantityAbaHistoryRevisionButKeepsExactPeer",
+                  "failedReadAndResetDoNotRetainReviewOrAcceptLateResult",
+                  "boundedAndUnambiguousSnapshotsAndExactDecimalFormatting",
+                  "publishedRowsPathAndIdsAreDetachedFromSuppliedContainers",
+              },
+              "cn.levanll.inventory.ui.StocktakeChecklistControllerTest":{
+                  "detachedNonCancellableReadCannotReplaceNewOwnerOrMarkIt",
+                  "blockingGateAndRouteExitRetireMarksBeforeLaterAdmission",
+                  "filterCallbackIsExactGateOwnedAndNeverReadsOrChangesMarks",
+                  "stocktakeChildOwnsExactRouteAndRetiresSettingsUpdateRoot",
+              },
+              "cn.levanll.inventory.ui.ActiveStockRowLayoutTest":{
+                  "fullRowUsesMeasuredWidthsAndTouchMinimum",
+                  "actionOnlyBoundaryAndLongQuantityStack",
+                  "fontAndFractionalLabelWidthsDriveDecision",
+                  "missingOrInvalidMeasurementsNeverClaimFit",
+              },
+              "cn.levanll.inventory.ui.StatsHeaderLayoutTest":{
+                  "normalPhoneAndNarrowWindowStack",
+                  "largerFontsRequestMoreRoom",
+                  "unknownGeometryUsesStackedLayout",
+              },
+          }
+          def integer(s):
+              need(type(s) is str and re.fullmatch(r"0|[1-9][0-9]{0,7}",s))
+              return int(s)
+          def identity(st):
+              return (st.st_dev,st.st_ino,st.st_mode,st.st_size,st.st_mtime_ns)
+          def bounded(report, remaining):
+              st=report.lstat()
+              need(stat.S_ISREG(st.st_mode) and 0<st.st_size<=min(MAX_FILE,remaining))
+              fd=os.open(report,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)
+              with os.fdopen(fd,"rb") as src:
+                  need(identity(os.fstat(src.fileno()))==identity(st))
+                  raw=src.read(st.st_size+1)
+                  need(len(raw)==st.st_size and identity(os.fstat(src.fileno()))==identity(st))
+              need(identity(report.lstat())==identity(st))
+              return raw
+          def parse_xml(raw):
+              text=raw.decode("utf-8",errors="strict")
+              need("\x00" not in text and not text.startswith("\ufeff"))
+              need("<!DOCTYPE" not in text.upper() and "<!ENTITY" not in text.upper())
+              if text.startswith("<?xml"):
+                  decl=re.match(r"""<\?xml[ \t\r\n]+version[ \t\r\n]*=[ \t\r\n]*(["\'])1\.0\1(?:[ \t\r\n]+encoding[ \t\r\n]*=[ \t\r\n]*(["\'])(?i:utf-8)\2)?(?:[ \t\r\n]+standalone[ \t\r\n]*=[ \t\r\n]*(["\'])(?:yes|no)\3)?[ \t\r\n]*\?>""",text)
+                  need(decl is not None)
+              return ET.fromstring(text)
+          def verify_reports(root):
+              need(root.is_dir() and not root.is_symlink() and root.absolute()==root.resolve(strict=True))
+              reports=[]
+              entries=0
+              # Bound the number of XML reports before collecting/sorting.
+              with os.scandir(root) as scan:
+                  for entry in scan:
+                      entries+=1
+                      need(entries<=2048)
+                      if entry.name.startswith("TEST-") and entry.name.endswith(".xml"):
+                          need(len(reports)<MAX_REPORTS)
+                          reports.append(root/entry.name)
+              need(reports)
+              found={k:set() for k in expected}
+              all_cases=set()
+              count=failures=errors=skips=raw_bytes=0
+              for report in sorted(reports):
+                  raw=bounded(report,MAX_TOTAL-raw_bytes)
+                  raw_bytes+=len(raw)
+                  suite=parse_xml(raw)
+                  need(suite.tag=="testsuite" and not suite.findall(".//testsuite"))
+                  need(all(child.tag in ("properties","testcase","system-out","system-err") for child in suite))
+                  for child in suite:
+                      if child.tag=="properties":
+                          need(all(p.tag=="property" and len(p)==0 for p in child))
+                      elif child.tag in ("system-out","system-err"):
+                          need(len(child)==0)
+                  cases=suite.findall("testcase")
+                  need(len(cases)==integer(suite.get("tests")) and 0<len(cases)<=10000)
+                  need(len(suite.findall(".//testcase"))==len(cases))
+                  need(not any(suite.findall(".//"+tag) for tag in ("failure","error","skipped")))
+                  need(all(integer(suite.get(k))==0 for k in ("failures","errors","skipped")))
+                  owner=suite.get("name")
+                  need(type(owner) is str and owner)
+                  for case in cases:
+                      need(all(child.tag in ("system-out","system-err") and len(child)==0 for child in case))
+                      cls,name=case.get("classname"),case.get("name")
+                      need(type(cls) is str and type(name) is str and cls and name)
+                      key=(cls,name)
+                      need(key not in all_cases)
+                      all_cases.add(key)
+                      if cls in expected or owner in expected:
+                          need(cls==owner and cls in expected and report.name=="TEST-"+cls+".xml")
+                          need(name in expected[cls])
+                          found[cls].add(name)
+                  count+=len(cases)
+                  need(count<=20000)
+              need(found==expected and count==468)
+              return count
+
+          # Source-only synthetic parser fixtures, never in actual Gradle reports.
+          def self_test():
+              def write(folder,owner,names):
+                  root=ET.Element("testsuite",name=owner,tests=str(len(names)),failures="0",errors="0",skipped="0")
+                  for name in names:
+                      ET.SubElement(root,"testcase",classname=owner,name=name)
+                  path=folder/("TEST-"+owner+".xml")
+                  path.write_bytes(ET.tostring(root))
+                  return root,path
+              def rejected(fn):
+                  try: fn()
+                  except (RuntimeError,ET.ParseError,OSError,UnicodeError):return
+                  raise AssertionError("synthetic negative was accepted")
+              with tempfile.TemporaryDirectory() as tmp:
+                  folder=Path(tmp)
+                  saved={}
+                  for owner,names in expected.items():
+                      tree,path=write(folder,owner,sorted(names))
+                      saved[path]=path.read_bytes()
+                  _,other=write(folder,"qa.Other",[f"baseline_{i}" for i in range(423)])
+                  need(verify_reports(folder)==468)
+                  path=next(iter(saved))
+                  def mutate(fn):
+                      root=ET.fromstring(saved[path])
+                      fn(root)
+                      path.write_bytes(ET.tostring(root))
+                      rejected(lambda:verify_reports(folder))
+                      path.write_bytes(saved[path])
+                  def nested_case(root):
+                      nested=ET.SubElement(root,"wrapper")
+                      nested.append(ET.Element("testcase",classname="qa.Other",name="hidden"))
+                  mutate(nested_case)
+                  for tag in ("failure","error","skipped"):
+                      mutate(lambda root,t=tag:ET.SubElement(ET.SubElement(root,"wrapper"),t))
+                      mutate(lambda root,t=tag:ET.SubElement(ET.SubElement(root.find("testcase"),"wrapper"),t))
+                  mutate(lambda root:root.set("tests","999"))
+                  mutate(lambda root:root.set("skipped","1"))
+                  mutate(lambda root:root.find("testcase").set("name","unexpected"))
+                  mutate(lambda root:root.find("testcase").set("name",root.findall("testcase")[1].get("name")))
+                  mutate(lambda root:ET.SubElement(root,"testsuite"))
+                  path.write_bytes(b"<!DOCTYPE testsuite [<!ENTITY e 'x'>]>"+saved[path])
+                  rejected(lambda:verify_reports(folder));path.write_bytes(saved[path])
+                  content=saved[path].decode("utf-8")
+                  valid_decl='<?xml version="1.0" encoding="UTF-8"?>'+content
+                  path.write_bytes(valid_decl.encode("utf-8"))
+                  need(verify_reports(folder)==468)
+                  for bad in (
+                      ('<!DOCTYPE testsuite [<!ENTITY e "x">]>'+content).encode("utf-16-le"),
+                      ('<!DOCTYPE testsuite [<!ENTITY e "x">]>'+content).encode("utf-16-be"),
+                      content.encode("utf-16"),
+                      ('<?xml version="1.0" encoding="ISO-8859-1"?>'+content).encode("ascii"),
+                      b"\xff"+saved[path], b"\x00"+saved[path], b"\xef\xbb\xbf"+saved[path]):
+                      path.write_bytes(bad);rejected(lambda:verify_reports(folder))
+                  path.write_bytes(saved[path])
+                  path.unlink()
+                  rejected(lambda:verify_reports(folder))
+                  path.symlink_to(other)
+                  rejected(lambda:verify_reports(folder));path.unlink()
+                  path.write_bytes(saved[path])
+                  with other.open("wb") as out:out.truncate(MAX_FILE+1)
+                  rejected(lambda:verify_reports(folder))
+                  write(folder,"qa.Other",[f"baseline_{i}" for i in range(423)])
+                  rejected(lambda:bounded(other,1))
+                  # Use a small synthetic remaining allowance to prove that
+                  # per-file admission cannot exceed aggregate remaining bytes.
+                  need(verify_reports(folder)==468)
+                  real=folder/"real"
+                  real.mkdir()
+                  (real/"reports").mkdir()
+                  alias=folder/"alias"
+                  alias.symlink_to(real,target_is_directory=True)
+                  rejected(lambda:verify_reports(alias/"reports"))
+                  # Exactly 468, not merely >= expected; both under/overflow HOLD.
+                  write(folder,"qa.Other",[f"baseline_{i}" for i in range(422)])
+                  rejected(lambda:verify_reports(folder))
+                  write(folder,"qa.Other",[f"baseline_{i}" for i in range(424)])
+                  rejected(lambda:verify_reports(folder))
+              print("QA_COMPOSITE_JUNIT_PARSER_FIXTURES=PASS")
+          self_test()
+          count=verify_reports(Path("app/build/test-results/testDebugUnitTest"))
+          need(count==468)
+          print("QA_COMPOSITE_STATS_HEADER_JVM=3/3;ZERO_SKIP")
+          print("QA_COMPOSITE_STOCKTAKE_MODEL_JVM=8/8;ZERO_SKIP")
+          print("QA_COMPOSITE_STOCKTAKE_CONTROLLER_JVM=4/4;ZERO_SKIP")
+          print("QA_COMPOSITE_BARCODE_MODEL_JVM=9/9;NEW=2;REGRESSION=7;ZERO_SKIP")
+          print("QA_COMPOSITE_JOURNAL_PRESENTATION_JVM=8/8;NEW=4;REGRESSION=4;ZERO_SKIP")
+          print("QA_COMPOSITE_JOURNAL_CONTROLLER_JVM=9/9;ZERO_SKIP")
+          print("QA_ACTIVE_STOCK_PLANNER_JVM=4/4;ZERO_SKIP")
+          print(f"QA_COMPOSITE_FULL_JVM={count};FAILURES=0;ERRORS=0;SKIPS=0")
+          print("QA_ACTIVE_STOCK_INTEGRATED_JVM_468_NAMED45=PASS")
+          PY
+      - name: Confirm no APK assembly, device operation or upload
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -z "${QA_READ_TOKEN+x}${GH_TOKEN+x}${GITHUB_TOKEN+x}" || exit 2
+          observed="$(git rev-parse HEAD)" || exit 2
+          test "$observed" = "$GITHUB_SHA" || exit 2
+          status_output="$(git status --porcelain --untracked-files=all)" || exit 2
+          test -z "$status_output" || exit 2
+          if test -d app/build/outputs; then
+            found="$(find app/build/outputs -type f -name '*.apk' -print)" || exit 2
+            test -z "$found" || exit 2
+          fi
+          echo QA_ACTIVE_STOCK_INTEGRATED_V15_COMPILE_ONLY_NO_APK=PASS
