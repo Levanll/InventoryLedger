@@ -1,0 +1,36 @@
+{
+  "old": {
+    "cert_sha256": "8a15bedb28f4b45fec8151a8a017c2a4ae91fee42b04d15b2d3c4a8226251fbd",
+    "version": "1.4.7",
+    "source": "b99b03d6729c59636435e85e4587a7d5d8f76895",
+    "tag": "v1.4.7",
+    "release_id": 505020061,
+    "asset_id": 976508318,
+    "signed_sha256": "e1006595f14145b9312b849575386a3965b72cd7bfe254bb0810a7646465173c",
+    "signed_bytes": 3074443,
+    "asset_name": "InventoryLedger-1.4.7.apk",
+    "target_commitish": "b99b03d6729c59636435e85e4587a7d5d8f76895",
+    "tag_ref_sha": "b99b03d6729c59636435e85e4587a7d5d8f76895",
+    "tag_ref_type": "commit",
+    "draft": false,
+    "prerelease": false
+  },
+  "new": {
+    "cert_sha256": "8a15bedb28f4b45fec8151a8a017c2a4ae91fee42b04d15b2d3c4a8226251fbd",
+    "version": "1.4.8",
+    "source": "8b00d922195b6fee65ffdda16cd2c72eac1e2bdc",
+    "tag": "v1.4.8",
+    "release_id": 506299466,
+    "asset_id": 982822983,
+    "signed_sha256": "94a157334669f25c6d6edff0c85ac800899fcdfab5d64b06a93d99a613025597",
+    "signed_bytes": 3090827,
+    "asset_name": "InventoryLedger-1.4.8.apk",
+    "target_commitish": "8b00d922195b6fee65ffdda16cd2c72eac1e2bdc",
+    "tag_ref_sha": "8b00d922195b6fee65ffdda16cd2c72eac1e2bdc",
+    "tag_ref_type": "absent",
+    "draft": true,
+    "prerelease": false
+  },
+  "candidate_branch": "main",
+  "legacy_code": 13
+}
