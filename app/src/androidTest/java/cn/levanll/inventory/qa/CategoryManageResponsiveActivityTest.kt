@@ -103,52 +103,93 @@ class CategoryManageResponsiveActivityTest {
             check(input.read()==-1)
         }
     }
+    // Diagnostic marks are local finite labels only. The optional P4
+    // observer records the same short-circuit checks in their original
+    // order; no additional device command, getter, wait or data read.
+    private fun setupPredicate(mark:((String)->Unit)?,label:String,predicate:()->Boolean):Boolean {
+        mark?.invoke(label)
+        return predicate()
+    }
+
     @Suppress("DEPRECATION")
-    private fun physicalProfile(p:Profile):Boolean {
+    private fun physicalProfile(p:Profile,mark:((String)->Unit)?=null):Boolean {
+        mark?.invoke("DISPLAY_LOOKUP")
         val display=checkNotNull(checkNotNull(ctx.getSystemService(DisplayManager::class.java))
             .getDisplay(Display.DEFAULT_DISPLAY))
         val size=Point()
+        mark?.invoke("REAL_SIZE_READ")
         display.getRealSize(size)
+        mark?.invoke("WINDOW_CONTEXT")
         val windowContext=ctx.createDisplayContext(display)
             .createWindowContext(WindowManager.LayoutParams.TYPE_APPLICATION,null)
+        mark?.invoke("MAXIMUM_READ")
         val maximum=checkNotNull(windowContext.getSystemService(WindowManager::class.java)).maximumWindowMetrics
+        mark?.invoke("BOUNDS_READ")
         val b=maximum.bounds
-        return display.displayId==Display.DEFAULT_DISPLAY&&size.x==p.width&&size.y==p.height&&
-            b.width()==p.width&&b.height()==p.height&&maximum.density==1f&&p.width<p.height
+        return setupPredicate(mark,"DISPLAY_ID"){display.displayId==Display.DEFAULT_DISPLAY}&&
+            setupPredicate(mark,"REAL_WIDTH"){size.x==p.width}&&
+            setupPredicate(mark,"REAL_HEIGHT"){size.y==p.height}&&
+            setupPredicate(mark,"BOUNDS_WIDTH"){b.width()==p.width}&&
+            setupPredicate(mark,"BOUNDS_HEIGHT"){b.height()==p.height}&&
+            setupPredicate(mark,"MAX_DENSITY"){maximum.density==1f}&&
+            setupPredicate(mark,"PORTRAIT_SIZE"){p.width<p.height}
     }
 
-    private fun actualActivityProfile(activity:CategoryManageQaActivity,p:Profile) {
+    private fun actualActivityProfile(activity:CategoryManageQaActivity,p:Profile,mark:((String)->Unit)?=null) {
+        mark?.invoke("ACT_CONFIG_READ")
         val config=activity.resources.configuration
-        check(abs(config.screenWidthDp-p.width)<=1&&config.densityDpi==160&&config.fontScale==p.scale&&
-            config.orientation==Configuration.ORIENTATION_PORTRAIT&&physicalProfile(p))
-        check(!activity.isInMultiWindowMode&&!activity.isInPictureInPictureMode&&
-            activity.display?.displayId==Display.DEFAULT_DISPLAY)
+        check(setupPredicate(mark,"ACT_CONFIG_WIDTH"){abs(config.screenWidthDp-p.width)<=1}&&
+            setupPredicate(mark,"ACT_CONFIG_DENSITY"){config.densityDpi==160}&&
+            setupPredicate(mark,"ACT_CONFIG_FONT"){config.fontScale==p.scale}&&
+            setupPredicate(mark,"ACT_CONFIG_ORIENTATION"){config.orientation==Configuration.ORIENTATION_PORTRAIT}&&
+            physicalProfile(p,mark?.let{report->{label:String->report("ACT_PHYSICAL_"+label)}}))
+        check(setupPredicate(mark,"ACT_NOT_MULTI_WINDOW"){!activity.isInMultiWindowMode}&&
+            setupPredicate(mark,"ACT_NOT_PIP"){!activity.isInPictureInPictureMode}&&
+            setupPredicate(mark,"ACT_DISPLAY_ID"){activity.display?.displayId==Display.DEFAULT_DISPLAY})
+        mark?.invoke("ACT_MAXIMUM_READ")
         val maximum=activity.windowManager.maximumWindowMetrics
+        mark?.invoke("ACT_CURRENT_READ")
         val current=activity.windowManager.currentWindowMetrics
+        mark?.invoke("ACT_CURRENT_BOUNDS_READ")
         val b=current.bounds
-        check(maximum.bounds==b&&b.width()==p.width&&b.height()==p.height&&b.width()<b.height()&&
-            maximum.density==1f&&current.density==1f)
+        check(setupPredicate(mark,"ACT_MAXIMUM_EQUALS_CURRENT"){maximum.bounds==b}&&
+            setupPredicate(mark,"ACT_WINDOW_WIDTH"){b.width()==p.width}&&
+            setupPredicate(mark,"ACT_WINDOW_HEIGHT"){b.height()==p.height}&&
+            setupPredicate(mark,"ACT_WINDOW_PORTRAIT"){b.width()<b.height()}&&
+            setupPredicate(mark,"ACT_MAX_DENSITY"){maximum.density==1f}&&
+            setupPredicate(mark,"ACT_CURRENT_DENSITY"){current.density==1f})
         // API34 window bounds include decoration areas; Configuration height can exclude bars.
+        mark?.invoke("ACT_INSETS_READ")
         val inset=current.windowInsets.getInsetsIgnoringVisibility(
             WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
-        check(inset.left>=0&&inset.top>=0&&inset.right>=0&&inset.bottom>=0&&
-            b.width()-inset.left-inset.right>0&&b.height()-inset.top-inset.bottom>0)
-        check(config.screenHeightDp in (b.height()-inset.top-inset.bottom-1)..(b.height()+1))
+        check(setupPredicate(mark,"ACT_INSET_LEFT"){inset.left>=0}&&
+            setupPredicate(mark,"ACT_INSET_TOP"){inset.top>=0}&&
+            setupPredicate(mark,"ACT_INSET_RIGHT"){inset.right>=0}&&
+            setupPredicate(mark,"ACT_INSET_BOTTOM"){inset.bottom>=0}&&
+            setupPredicate(mark,"ACT_INSET_AVAILABLE_WIDTH"){b.width()-inset.left-inset.right>0}&&
+            setupPredicate(mark,"ACT_INSET_AVAILABLE_HEIGHT"){b.height()-inset.top-inset.bottom>0})
+        check(setupPredicate(mark,"ACT_CONFIG_HEIGHT"){config.screenHeightDp in (b.height()-inset.top-inset.bottom-1)..(b.height()+1)})
     }
 
-    private fun screen(p:Profile) {
+    private fun screen(p:Profile,mark:((String)->Unit)?=null) {
+        mark?.invoke("SCREEN_SIZE_COMMAND")
         shell("wm size ${p.width}x${p.height}")
+        mark?.invoke("SCREEN_FONT_COMMAND")
         shell("settings put system font_scale ${p.scale}")
+        mark?.invoke("SCREEN_DEADLINE")
         val deadline=SystemClock.elapsedRealtime()+10000
         do {
+            mark?.invoke("SCREEN_CONFIG_READ")
             val c=ctx.resources.configuration
-            if(abs(c.screenWidthDp-p.width)<=1 && c.densityDpi==160 && c.fontScale==p.scale&&
-                c.orientation==Configuration.ORIENTATION_PORTRAIT&&physicalProfile(p))return
+            if(setupPredicate(mark,"SCREEN_CONFIG_WIDTH"){abs(c.screenWidthDp-p.width)<=1}&&
+                setupPredicate(mark,"SCREEN_CONFIG_DENSITY"){c.densityDpi==160}&&
+                setupPredicate(mark,"SCREEN_CONFIG_FONT"){c.fontScale==p.scale}&&
+                setupPredicate(mark,"SCREEN_CONFIG_ORIENTATION"){c.orientation==Configuration.ORIENTATION_PORTRAIT}&&
+                physicalProfile(p,mark?.let{report->{label:String->report("SCREEN_PHYSICAL_"+label)}}))return
             SystemClock.sleep(100)
         } while(SystemClock.elapsedRealtime()<deadline)
         error("QA profile not admitted")
     }
-
 
     private suspend fun seed(db:AppDatabase,at:Long):Fixture {
         db.withTransaction {
@@ -252,17 +293,26 @@ class CategoryManageResponsiveActivityTest {
                 for((profileIndex,profile) in profiles.withIndex()){
                     val pp="P${profileIndex+1}"
                     stage(pp+"_SETUP")
-                    screen(profile)
+                    val setupPhase=java.util.concurrent.atomic.AtomicReference("SCREEN_ENTER")
+                    val setupMark:((String)->Unit)?=if(profileIndex==3){{label:String->setupPhase.set(label)}}else null
+                    var setupComplete=false
+                    try {
+                    screen(profile,setupMark)
+                    setupMark?.invoke("ACTIVITY_LAUNCH")
                     ActivityScenario.launch(CategoryManageQaActivity::class.java).use{scenario->
                         lateinit var vm:MainViewModel
                         var closeCount=0
+                        setupMark?.invoke("ACTIVITY_ON_ACTIVITY")
                         scenario.onActivity{activity->
-                            actualActivityProfile(activity,profile)
+                            actualActivityProfile(activity,profile,setupMark)
+                            setupMark?.invoke("ACTIVITY_VIEWMODEL")
                             vm=ViewModelProvider(activity)[MainViewModel::class.java]
+                            setupMark?.invoke("ACTIVITY_SET_CONTENT")
                             activity.setContent {
                                 InventoryTheme { CategoryManageScreen(vm,onClose={closeCount++}) }
                             }
                         }
+                        setupMark?.invoke("ACTIVITY_BEFORE_LANGUAGE")
                         fun ready() {
                             compose.waitUntil(20000){
                                 val inv=vm.inventory.value
@@ -516,6 +566,7 @@ class CategoryManageResponsiveActivityTest {
                         }
                         for(lang in listOf(Lang.ZH,Lang.EN)){
                             val prefix=pp+"_"+lang.name
+                            setupComplete=true
                             stage(prefix+"_LANGUAGE")
                             compose.runOnIdle{I18n.set(lang)};compose.waitForIdle()
                             scenario.onActivity{actualActivityProfile(it,profile)}
@@ -568,6 +619,22 @@ class CategoryManageResponsiveActivityTest {
                         button(back.fetchSemanticsNode(),viewport());tap(back)
                         compose.runOnIdle{check(closeCount==1)}
                         stable(Lang.EN,1)
+                    }
+                    } catch(t:Throwable){
+                        try {
+                            if(profileIndex==3&&!setupComplete){
+                                // Emit only the last finite attempted setup condition
+                                // (on poll timeout, the last short-circuited condition).
+                                // No raw exception, configuration values or data.
+                                inst.sendStatus(2,Bundle().apply{
+                                    putString("qa_category_manage_setup_failure",setupPhase.get())
+                                })
+                            }
+                        } finally {
+                            // Best effort only: even if reporting throws, preserve
+                            // the original test failure; no fallback or retry.
+                            throw t
+                        }
                     }
                 }
                 stage("MODE_COVERAGE");check(seenInline&&seenWrapped)
